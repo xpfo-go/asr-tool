@@ -1,0 +1,30 @@
+# 入口与数据契约
+
+以下描述当前接口。适用范围和待定行为见 [用户场景与产品边界](../01-requirements/01-product-scope.md)。
+
+## CLI 与转写 Skill
+
+| 入口 | 调用与结果 | 兼容边界 |
+| --- | --- | --- |
+| `asr-tool <文件>` | 文件路径是必填输入。支持 `-o`、`-f`、`-p`、`-l`、`-m` 和 `--no-speakers`。默认在原文件旁输出文本 | 显式 `-f` 优先于输出扩展名。原文件受覆盖保护。退出码 `0/1/2/3/4` 对应成功、参数或输入、FFmpeg、模型、转写或输出错误 |
+| 文件 JSON | `segments` 提供 `start`、`end`、`text` 和说话人等字段，时间单位为秒。根字段 `duration` 给出输入总时长，`speakers_available` 表示有无可用的说话人分析 | `speaker: null` 与 `overlap` 保留未知和重叠证据。可能有近似时间、复核原因、纠错前后文本与诊断，保留已经被桌面端及评测工具读取的字段语义 |
+| `asr-tool --live` | macOS 默认麦克风，`Ctrl-C` 停止，JSONL 可通过 `-o` 写文件。运行状态有 `run_start` 和 `run_end` | 同一 utterance 的 provisional、revision、final 使用同一 `utterance_id`，`revision` 递增。消费者以 final 为最终版本 |
+| 转写 Skill | 将用户提供的本地路径、语言和格式映射到 CLI，长文以文件交付 | 沿用 CLI 行为。麦克风实时采集通过 `--live` 进入 |
+
+[CLI 实现](../../src/main.cpp) · [输出编码](../../src/output.cpp) · [CLI 需求](../REQUIREMENTS.md) · [转写 Skill](../../SKILL.md)
+
+## Swift 与桌面引擎
+
+| 方向 | 当前实现 |
+| --- | --- |
+| App → 引擎 stdin | 每行一条 `START`、`STOP` 或 `QUIT`。辅助进程在空闲时等待开始指令，完成一轮后准备下一轮。关闭 stdin 也能结束 |
+| 引擎 stdout → App | 约定每行一个 UTF-8 JSON 对象。`ready`、`run_start`、`capture_stopped`、`run_end`、`error` 表示进程或会话进展。转写事件复用 CLI 的 utterance 字段。当前已在回放中观察到普通日志混入 stdout，Swift 会忽略无法解码的行。 [实测](../04-testing/03-acceptance-records.md) |
+| 引擎 stderr → App | 当前持续排空并丢弃。异常以事件、进程退出或前台超时向 App 报告，排障时应保留可复核且不含转写正文的错误类型 |
+| App → bundled CLI | 文件任务向 CLI 传文件、术语和临时 JSON 路径。Swift 接收结构化结果后生成面向用户的段落文本 |
+
+设计提到版本化 JSONL。当前桌面命令、状态与文本事件没有显式协议版本，事件也未携带跨运行的会话 ID。Swift 用进程 generation 屏蔽旧进程事件，用 session ID 与 utterance generation 屏蔽旧纠错。现阶段将 helper 与 App 作为同一构建产物验证。需要演进事件字段时，先补一轮进程契约测试，再决定是否增加版本或会话标识。 [进程实现](../../src/desktop_service.cpp) · [Swift 解码](../../macos/Sources/ASRDictation/EngineService.swift)
+
+## 文字保护与输出副作用
+
+- 写入目标以当前焦点、PID、可写文本区及选区作为依据。修改范围仅限本次听写在原始选区内写入的文本。键入、鼠标改动、移动光标或切换应用使本次自动写入失效。输入成功时剪贴板保持原值，悬浮模式有非空结果时在完成后复制一次。 [输入写入](../../macos/Sources/ASRDictation/TextInsertion.swift) · [会话完成](../../macos/Sources/ASRDictation/AppController.swift)
+- 本地识别和远程校对分别完成。实时服务只接收当前段、受限上下文和术语，会议服务只接收段落 ID、文字和术语。时间、说话人与重叠标记留在本地。候选失效或服务失败时，应保留本地结果。数字与否定保护的当前差距见验收记录。 [纠错传输](../../macos/Sources/DictationCore/CorrectionClient.swift) · [失败记录](../04-testing/03-acceptance-records.md)

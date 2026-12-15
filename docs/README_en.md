@@ -4,7 +4,11 @@
 
 **v2.0.0-rc** is a prerelease with local meeting transcription and live audio review.
 
-Local speech-to-text for meetings recorded on one device, with mixed-language transcription, speaker labels, and conservative correction. Audio, transcripts, and voice embeddings stay on your machine.
+See the [project documentation index](INDEX.md) for development status, architecture, and acceptance tests.
+
+Local speech-to-text for meetings recorded on one device, with mixed-language transcription, speaker labels, and conservative correction. The CLI keeps audio, transcripts, and voice embeddings on your machine.
+
+Build the native macOS app from source. Hold Right Option to dictate into a focused input field and release to finish. The floating panel copies its result when dictation ends. File transcription saves beside the recording and picks an unused name. Text correction is off by default. Settings can enable local Ollama or a Codex provider. [Desktop setup and usage](../macos/README.md)
 
 File transcription automatically levels audio to help recognize quiet speech. Speaker analysis keeps the original audio. No additional settings are needed.
 

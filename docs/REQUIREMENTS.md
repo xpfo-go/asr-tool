@@ -1,5 +1,7 @@
 # asr-tool 需求与实现约束
 
+本文定义 CLI 与转写 Skill 的现有约束。桌面端场景和共同验收入口见 [用户场景与产品边界](01-requirements/01-product-scope.md)。
+
 本工具处理单设备录制的多人会议，面向本地命令行及 Claude Code / Codex Skill。
 优先验证 Apple Silicon；Linux/Windows 保留现有 CUDA/CPU 构建路径。
 
