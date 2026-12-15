@@ -237,7 +237,10 @@ if(BUILD_TESTING)
             $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>)
     endforeach()
     add_dependencies(audio_test fake_ffmpeg)
-    add_test(NAME audio COMMAND audio_test "$<TARGET_FILE_DIR:fake_ffmpeg>")
+    add_test(NAME audio COMMAND ${CMAKE_COMMAND}
+        "-DAUDIO_TEST=$<TARGET_FILE:audio_test>"
+        "-DFAKE_FFMPEG_DIRECTORY=$<TARGET_FILE_DIR:fake_ffmpeg>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_validation.cmake")
     add_executable(streaming_test tests/streaming_test.cpp src/streaming.cpp src/live.cpp src/meeting.cpp)
     target_include_directories(streaming_test PRIVATE include)
     target_include_directories(streaming_test SYSTEM PRIVATE ${sherpa_headers_SOURCE_DIR})

@@ -165,7 +165,7 @@ AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volum
     // 用 FFmpeg 转换为临时 WAV 文件
     auto temp_path = impl_->temp_directory.path() / "audio.wav";
 
-    (void)printf("[INFO] 转换音频格式: %s\n", path.filename().u8string().c_str());
+    (void)std::fprintf(stderr, "[INFO] 转换音频格式: %s\n", path.filename().u8string().c_str());
     int ret = run_ffmpeg(path, temp_path, normalize_volume);
     if (ret != 0) {
         throw std::runtime_error("FFmpeg 转换失败 (退出码: " +
@@ -226,8 +226,8 @@ AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volum
     total_duration_seconds_ =
         static_cast<double>(impl_->data_size) / (sizeof(float) * SAMPLE_RATE);
 
-    (void)printf("[INFO] 音频已就绪 (采样率: %d Hz, 频道: %d)\n",
-                 SAMPLE_RATE, CHANNELS);
+    (void)std::fprintf(stderr, "[INFO] 音频已就绪 (采样率: %d Hz, 频道: %d)\n",
+                       SAMPLE_RATE, CHANNELS);
 }
 
 AudioReader::~AudioReader() = default;
