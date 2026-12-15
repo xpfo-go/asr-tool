@@ -18,7 +18,7 @@
 
 ## 2026-12-16 macOS 候选构建与公开回放
 
-M2 Pro、16 GB、macOS 15.4.1。候选使用 Whisper large-v3-turbo Q8、Silero VAD、Zipformer 中英流式模型。Sherpa-ONNX v1.13.8 静态归档通过本机代理下载，SHA-256 与上游发布值 `3d7f9b8a496694af13d9802c33b8133231e397bdef302f543d19468765e83136` 一致。
+M2 Pro、16 GB、macOS 15.4.1。候选构建自 `1bffba6` 上的桌面工作区，源码随后记录于 `1871623`。模型为 Whisper large-v3-turbo Q8、Silero VAD、Zipformer 中英流式模型。Sherpa-ONNX v1.13.8 静态归档通过本机代理下载，SHA-256 与上游发布值 `3d7f9b8a496694af13d9802c33b8133231e397bdef302f543d19468765e83136` 一致。
 
 | 用例 | 结果 | 依据 |
 | --- | --- | --- |
