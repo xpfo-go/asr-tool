@@ -208,6 +208,18 @@ target_compile_definitions(${ASR_TARGET_NAME} PRIVATE ASR_VERSION="${ASR_APP_VER
 install(TARGETS ${ASR_TARGET_NAME} RUNTIME DESTINATION bin)
 install(FILES docs/THIRD_PARTY_NOTICES.txt DESTINATION bin)
 
+if(APPLE)
+    add_executable(asr_desktop_service EXCLUDE_FROM_ALL src/desktop_service.cpp
+        src/audio.cpp src/live_capture.mm src/live.cpp src/streaming.cpp
+        src/transcriber.cpp src/meeting.cpp src/diarizer.cpp src/speaker_refinement.cpp
+        src/model_manager.cpp src/output.cpp src/platform.cpp)
+    target_include_directories(asr_desktop_service PRIVATE include)
+    target_link_libraries(asr_desktop_service PRIVATE whisper asr_sherpa
+        "-framework CoreML" "-framework Metal" "-framework MetalKit"
+        "-framework Accelerate" "-framework AVFoundation" "-framework CoreAudio")
+    target_compile_options(asr_desktop_service PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Threads REQUIRED)

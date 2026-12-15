@@ -1,0 +1,120 @@
+import XCTest
+@testable import DictationCore
+
+private final class StubTransport: URLProtocol {
+    static var respond: ((URLRequest) throws -> (Int, Data))?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        do {
+            let (status, data) = try Self.respond!(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    override func stopLoading() {}
+}
+
+final class CorrectionClientTests: XCTestCase {
+    private func client() -> CorrectionClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubTransport.self]
+        return CorrectionClient(session: URLSession(configuration: configuration))
+    }
+    private func config() throws -> CorrectionConfiguration {
+        try CorrectionConfiguration(baseURL: "https://example.test/v1", apiKey: "test-only")
+    }
+    func testHTTPFailureDoesNotReturnErrorBodyAsText() async throws {
+        StubTransport.respond = { request in
+            XCTAssertEqual(request.url?.path, "/v1/responses")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-only")
+            return (401, Data(#"{"output_text":"must not be inserted"}"#.utf8))
+        }
+        do {
+            _ = try await client().correct(text: "原文", context: [], terms: "", configuration: config())
+            XCTFail("HTTP failures must preserve the caller's ASR text")
+        } catch CorrectionError.rejected(let status) { XCTAssertEqual(status, 401) }
+    }
+    func testLocalCorrectionUsesLoopbackWithoutCredentials() async throws {
+        var remoteLookups = 0
+        let config = try XCTUnwrap(CorrectionMode.local.configuration {
+            remoteLookups += 1
+            return try self.config()
+        })
+        XCTAssertNil(try CorrectionMode.off.configuration {
+            remoteLookups += 1
+            return try self.config()
+        })
+        XCTAssertEqual(remoteLookups, 0)
+        StubTransport.respond = { request in
+            XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:11434/v1/chat/completions")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let body: Data
+            if let data = request.httpBody { body = data }
+            else {
+                let stream = try XCTUnwrap(request.httpBodyStream)
+                stream.open()
+                defer { stream.close() }
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 1024)
+                while true {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    if count < 0 { throw try XCTUnwrap(stream.streamError) }
+                    if count == 0 { break }
+                    data.append(contentsOf: buffer.prefix(count))
+                }
+                body = data
+            }
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(json["model"] as? String, "gemma3:4b")
+            XCTAssertEqual(json["stream"] as? Bool, false)
+            return (200, Data(#"{"choices":[{"message":{"content":"空车载重。"}}]}"#.utf8))
+        }
+        let result = try await client().correct(text: "空车载动。", context: [], terms: "空车载重", configuration: config)
+        XCTAssertEqual(result, "空车载重。")
+    }
+    func testMeetingResponseCannotReassignParagraphs() async throws {
+        let paragraphs = [MeetingParagraph(id: 10, start: 1, end: 2, speaker: "speaker_1", overlap: false, text: "明天开会。"),
+                          MeetingParagraph(id: 11, start: 2, end: 3, speaker: "speaker_2", overlap: false, text: "我不同意。")]
+        StubTransport.respond = { _ in
+            let reversed = "[{\"id\":11,\"text\":\"明天开会。\"},{\"id\":10,\"text\":\"我不同意。\"}]"
+            return (200, try JSONSerialization.data(withJSONObject: ["status": "completed", "output_text": reversed]))
+        }
+        do {
+            _ = try await client().correctMeeting(paragraphs, terms: "", configuration: config())
+            XCTFail("Reordered IDs must reject the batch")
+        } catch CorrectionError.invalidResponse {}
+    }
+    func testLocalMeetingReturnsValidatedParagraphsFromStructuredResponse() async throws {
+        let configuration = try XCTUnwrap(CorrectionMode.local.configuration { try self.config() })
+        let original = MeetingParagraph(id: 5, start: 1, end: 2, speaker: "speaker_1", overlap: true,
+                                        text: "对比空车载动的数据。")
+        StubTransport.respond = { _ in
+            let edits = #"{"paragraphs":[{"id":5,"text":"对比空车载重的数据。"}]}"#
+            let response = ["choices": [["message": ["content": edits]]]]
+            return (200, try JSONSerialization.data(withJSONObject: response))
+        }
+        let result = try await client().correctMeeting([original], terms: "空车载重", configuration: configuration)
+        XCTAssertEqual(result.first?.text, "对比空车载重的数据。")
+        XCTAssertEqual(result.first?.speaker, original.speaker)
+        XCTAssertEqual(result.first?.start, original.start)
+        XCTAssertEqual(result.first?.end, original.end)
+        XCTAssertEqual(result.first?.overlap, original.overlap)
+    }
+    func testMeetingLightEditPreservesMetadataAndRejectsFacts() async throws {
+        let paragraphs = [MeetingParagraph(id: 0, start: 1, end: 2, speaker: "speaker_1", overlap: false, text: "嗯，明天下午三点开会。"),
+                          MeetingParagraph(id: 1, start: 2, end: 3, speaker: "speaker_2", overlap: true, text: "费用是300元。")]
+        StubTransport.respond = { _ in
+            let edits = "[{\"id\":0,\"text\":\"明天下午三点开会。\"},{\"id\":1,\"text\":\"费用是500元。\"}]"
+            return (200, try JSONSerialization.data(withJSONObject: ["status": "completed", "output_text": edits]))
+        }
+        let result = try await client().correctMeeting(paragraphs, terms: "", configuration: config())
+        XCTAssertEqual(result[0].text, "明天下午三点开会。")
+        XCTAssertEqual(result[1].text, "费用是300元。")
+        XCTAssertEqual(result[0].speaker, paragraphs[0].speaker)
+        XCTAssertEqual(result[1].start, paragraphs[1].start)
+        XCTAssertEqual(result[1].overlap, paragraphs[1].overlap)
+    }
+}

@@ -11,6 +11,7 @@ on:
       - tests/**
       - include/**
       - src/**
+      - macos/**
       - scripts/**
       - install.sh
       - README.md
@@ -25,6 +26,7 @@ on:
       - tests/**
       - include/**
       - src/**
+      - macos/**
       - scripts/**
       - install.sh
       - README.md
@@ -169,6 +171,14 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Test and package macOS desktop app
+        if: runner.os == 'macOS'
+        env:
+          ASR_CODESIGN_IDENTITY: '-'
+        run: |
+          swift test --package-path macos --jobs 4
+          bash scripts/build-macos-app.sh build
 
       - name: Prepare Output (Linux)
         if: runner.os == 'Linux'

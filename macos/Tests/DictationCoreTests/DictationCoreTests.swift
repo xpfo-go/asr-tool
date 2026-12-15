@@ -1,0 +1,161 @@
+import XCTest
+@testable import DictationCore
+
+final class DictationCoreTests: XCTestCase {
+    private func event(_ type: String, id: Int = 1, revision: Int, text: String, reason: String = "") throws -> ASREvent {
+        let data = try JSONSerialization.data(withJSONObject: ["type": type, "utterance_id": id,
+            "revision": revision, "text": text, "reason": reason])
+        return try JSONDecoder().decode(ASREvent.self, from: data)
+    }
+    func testStaleCorrectionCannotReplaceNewASR() throws {
+        var transcript = Transcript()
+        let old = try XCTUnwrap(transcript.receive(event("provisional", revision: 1, text: "项目近度", reason: "endpoint"), correctionEnabled: true))
+        let new = try XCTUnwrap(transcript.receive(event("final", revision: 2, text: "项目进度"), correctionEnabled: true))
+        XCTAssertFalse(transcript.correct(old, with: "旧结果"))
+        XCTAssertTrue(transcript.correct(new, with: "项目进度。"))
+        _ = try transcript.receive(event("provisional", revision: 100, text: "迟到"), correctionEnabled: true)
+        XCTAssertEqual(transcript.text, "项目进度。")
+        transcript.seal()
+        XCTAssertFalse(transcript.correct(new, with: "已结束"))
+    }
+    func testStreamingDoesNotRequestUntilEndpointOrFinal() throws {
+        var transcript = Transcript()
+        XCTAssertNil(try transcript.receive(event("provisional", revision: 1, text: "你好"), correctionEnabled: true))
+        XCTAssertNotNil(try transcript.receive(event("provisional", revision: 2, text: "你好", reason: "endpoint"), correctionEnabled: true))
+        XCTAssertNil(try transcript.receive(event("final", revision: 3, text: "你好"), correctionEnabled: true))
+        XCTAssertNil(try transcript.receive(event("final", id: 2, revision: 1, text: "不开网络"), correctionEnabled: false))
+    }
+    func testTextCorrectionPreservesFactsInLiveAndMeetingResults() throws {
+        let edits = [
+            ("不要付款 500 元。", "付款 5000 元。"),
+            ("Please do not approve the payment today.", "Please approve the payment today."),
+            ("We can’t ship today.", "We can ship today."),
+            ("No payment today. Ship the order.", "Payment today. No ship the order."),
+            ("The payment is five hundred dollars.", "The payment is six hundred dollars."),
+            ("温度为 −２.５ 度。", "温度为 ２.５ 度。"),
+            ("发货日期是 2026-12-16。", "发货日期是 2026-12-17。"),
+            ("费用是壹佰元。", "费用是壹仟元。"),
+            ("金额是 50%。", "金额是 50。"),
+            ("We approved the order.", "We cancelled the order and will issue a refund."),
+        ]
+        for (original, candidate) in edits {
+            var transcript = Transcript()
+            let task = try XCTUnwrap(transcript.receive(event("final", revision: 1, text: original), correctionEnabled: true))
+            XCTAssertFalse(transcript.correct(task, with: candidate), "\(original) → \(candidate)")
+            XCTAssertEqual(transcript.text, original)
+            XCTAssertFalse(MeetingDocument.isLightEdit(original, candidate), "\(original) → \(candidate)")
+        }
+    }
+    func testLightEditsCanRepairTerminologyAndPunctuation() throws {
+        let edits = [
+            ("嗯，费用是 500 元", "费用是 500 元。"),
+            ("We can’t approve the cicle change", "We can't approve the cycle change."),
+            ("预算是 １００ 元", "预算是 100 元。"),
+        ]
+        for (original, candidate) in edits {
+            var transcript = Transcript()
+            let task = try XCTUnwrap(transcript.receive(event("final", revision: 1, text: original), correctionEnabled: true))
+            XCTAssertTrue(transcript.correct(task, with: candidate), "\(original) → \(candidate)")
+            XCTAssertEqual(transcript.text, candidate)
+            XCTAssertTrue(MeetingDocument.isLightEdit(original, candidate), "\(original) → \(candidate)")
+        }
+    }
+    func testOrderedParagraphsAndContext() throws {
+        var transcript = Transcript()
+        _ = try transcript.receive(event("final", id: 2, revision: 1, text: "第二段"), correctionEnabled: false)
+        _ = try transcript.receive(event("final", revision: 1, text: "第一段"), correctionEnabled: false)
+        let task = try XCTUnwrap(transcript.receive(event("final", id: 3, revision: 1, text: "第三段"), correctionEnabled: true))
+        XCTAssertEqual(task.context, ["第一段", "第二段"])
+        XCTAssertEqual(transcript.text, "第一段\n第二段\n第三段")
+        XCTAssertFalse(transcript.correct(task, with: ""))
+        XCTAssertFalse(transcript.correct(task, with: "\u{0}bad"))
+    }
+    func testUTF16OwnedRangeAndUserEditProtection() throws {
+        var anchor = try XCTUnwrap(InsertionAnchor(value: "前🙂后", selection: NSRange(location: 3, length: 0)))
+        XCTAssertEqual(anchor.replacement(current: "前🙂后", selection: NSRange(location: 3, length: 0), text: "语音"), NSRange(location: 3, length: 0))
+        XCTAssertEqual(anchor.expectedValue, "前🙂语音后")
+        XCTAssertEqual(anchor.replacement(current: anchor.expectedValue, selection: anchor.expectedSelection, text: "修正语音"), NSRange(location: 3, length: 2))
+        XCTAssertEqual(anchor.expectedValue, "前🙂修正语音后")
+        XCTAssertNil(anchor.replacement(current: anchor.expectedValue, selection: NSRange(location: 0, length: 0), text: "不能覆盖"))
+        XCTAssertNil(anchor.replacement(current: anchor.expectedValue + "手动文字", selection: anchor.expectedSelection, text: "不能覆盖"))
+        XCTAssertNil(InsertionAnchor(value: "🙂", selection: NSRange(location: 1, length: 0)))
+    }
+    func testSelectedTextIsReplacedOnlyWithinAnchor() throws {
+        var anchor = try XCTUnwrap(InsertionAnchor(value: "before selected after", selection: NSRange(location: 7, length: 8)))
+        XCTAssertNotNil(anchor.replacement(current: anchor.expectedValue, selection: anchor.expectedSelection, text: "new"))
+        XCTAssertEqual(anchor.expectedValue, "before new after")
+    }
+    func testShortcutOnlyListensWhileHeld() {
+        var shortcut = ShortcutGesture()
+        shortcut.press(at: 0, recording: false)
+        XCTAssertEqual(shortcut.release(), .none)
+        shortcut.press(at: 1, recording: true)
+        XCTAssertEqual(shortcut.tick(at: 2), .none)
+        XCTAssertEqual(shortcut.release(), .stop)
+        shortcut.press(at: 3, recording: false)
+        XCTAssertEqual(shortcut.tick(at: 3.1), .none)
+        XCTAssertEqual(shortcut.tick(at: 3.2), .start)
+        XCTAssertEqual(shortcut.release(), .stop)
+        shortcut.press(at: 4, recording: false)
+        XCTAssertEqual(shortcut.otherKey(), .none)
+        XCTAssertEqual(shortcut.tick(at: 5), .none)
+        XCTAssertEqual(shortcut.release(), .none)
+        shortcut.press(at: 6, recording: false)
+        XCTAssertEqual(shortcut.tick(at: 6.2), .start)
+        XCTAssertEqual(shortcut.otherKey(), .stop)
+        XCTAssertEqual(shortcut.release(), .none)
+        XCTAssertEqual(shortcut.tick(at: 7), .none)
+    }
+    func testCodexTOMLAndAuthImport() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = #"""
+        model_provider = "wrong"
+        profile = "work"
+        [profiles.work]
+        model_provider = "gateway"
+        [model_providers.gateway]
+        base_url = 'https://example.test/v1/'
+        wire_api = "responses"
+        # A real TOML parser must handle quoted keys and unrelated multiline values.
+        [unrelated]
+        "a.b" = """multiline
+        value"""
+        """#
+        try config.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+        try Data(#"{"OPENAI_API_KEY":"synthetic-test-key"}"#.utf8).write(to: root.appendingPathComponent("auth.json"))
+        let loaded = try CodexConfiguration.load(root: root, environment: [:])
+        XCTAssertEqual(loaded.endpoint.absoluteString, "https://example.test/v1/responses")
+        XCTAssertEqual(loaded.apiKey, "synthetic-test-key")
+        XCTAssertEqual(loaded.model, "gpt-5.6-luna")
+        try Data(#"{"tokens":{"access_token":"not-an-api-key"}}"#.utf8).write(to: root.appendingPathComponent("auth.json"))
+        XCTAssertThrowsError(try CodexConfiguration.load(root: root, environment: [:]))
+    }
+    func testEndpointValidation() throws {
+        XCTAssertThrowsError(try CorrectionConfiguration(baseURL: "http://example.test/v1", apiKey: "test"))
+        XCTAssertThrowsError(try CorrectionConfiguration(baseURL: "https://example.test/v1?key=secret", apiKey: "test"))
+        XCTAssertThrowsError(try CorrectionConfiguration(baseURL: "https://user:password@example.test", apiKey: "test"))
+        XCTAssertThrowsError(try CorrectionConfiguration(baseURL: "https://example.test", apiKey: "test\nheader"))
+        XCTAssertEqual(try CorrectionConfiguration(baseURL: "http://127.0.0.1:8080/v1", apiKey: "test", responsesAPI: false).endpoint.path, "/v1/chat/completions")
+    }
+    func testResponsesSSERequiresCompletedOutput() throws {
+        let stream = #"data: {"type":"response.output_text.delta","delta":"partial"}"# + "\n\n" +
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"完成。"}]}]}}"# + "\n\n"
+        XCTAssertEqual(try CorrectionClient.decode(Data(stream.utf8)), "完成。")
+        XCTAssertThrowsError(try CorrectionClient.decode(Data(#"data: {"type":"response.output_text.delta","delta":"partial"}"#.utf8)))
+        XCTAssertThrowsError(try CorrectionClient.decode(Data(#"{"status":"incomplete","output_text":"截断"}"#.utf8)))
+        XCTAssertEqual(try CorrectionClient.decode(Data(#"{"choices":[{"message":{"content":"你好。"}}]}"#.utf8)), "你好。")
+    }
+    func testMeetingKeepsSpeakerAndTime() throws {
+        let data = Data(#"{"speakers_available":true,"segments":[{"text":"第一句","start":1,"end":2,"speaker":"speaker_1"},{"text":"接着说。","start":2,"end":3,"speaker":"speaker_1"},{"text":"不同意。","start":4,"end":5,"speaker":"speaker_2"}]}"#.utf8)
+        let document = try MeetingDocument(data: data)
+        XCTAssertEqual(document.paragraphs.count, 2)
+        XCTAssertEqual(document.text, "[00:00:01] [说话人 1] 第一句接着说。\n[00:00:04] [说话人 2] 不同意。\n")
+        XCTAssertTrue(MeetingDocument.isLightEdit("嗯，明天下午三点开会。", "明天下午三点开会。"))
+        XCTAssertFalse(MeetingDocument.isLightEdit("费用是300元。", "费用是500元。"))
+        XCTAssertFalse(MeetingDocument.isLightEdit("明天下午三点开会。", "明天下午四点开会。"))
+        XCTAssertFalse(MeetingDocument.isLightEdit("这个项目不能延期。", "这个项目可以延期。"))
+        XCTAssertFalse(MeetingDocument.isLightEdit("明天下午开会。", "会议决定下个月统一执行新的采购政策。"))
+    }
+}
