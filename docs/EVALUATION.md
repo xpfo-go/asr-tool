@@ -3346,3 +3346,38 @@ Run the script using `.cache/evaluation/venv/bin/python` from the repository
 root. No speech-separation model was found in the inspected project cache or
 Whisper model directory. A fresh proxy connection to Hugging Face failed during
 TLS handshake, so no separation model was downloaded or evaluated here.
+
+### Language context across long pauses (2026-12-17)
+
+The file transcriber now clears its previous confident language when a gap
+between planned windows exceeds five seconds, using the existing boundary for
+clearing text history. At exactly five seconds and across continuous windows,
+previous language remains available to the decoder. This threshold is a design
+choice inherited from text-history handling, not an empirically optimized
+language-switch threshold. The decoder still decides language from each window.
+A controlled decoder test reproduced the prior carryover across a nine-second
+gap and verifies reset, the five-second boundary, and continuous-window
+continuity. The previous implementation failed the reset test.
+
+A network-denied paired CLI replay used Whisper large-v3-turbo Q8 with Metal,
+no speakers, and the same constructed 58.472-second audio for both versions.
+It joins a 13.3-second ASCEND mixed-language development excerpt and a
+3.936-second CoVoST English development recording, repeating both with
+8-second silent gaps. Both runs produced byte-identical JSON and identified the
+recording as mixed. This sample did not expose a changed language decision. It
+cannot establish a recognition gain or rule out regressions after long pauses
+in a single-language conversation. The model outputs themselves contain errors.
+Observed elapsed times were 16.49 and 7.77 seconds in sequential runs, with
+sampled process-tree RSS peaks of 1,040,154,624 and 1,066,483,712 bytes and
+normal macOS pressure. These are not a controlled performance comparison.
+
+The script, both CLI outputs, logs, resource measurements and constructed audio
+are retained under `.cache/evaluation/language-gap-regression/`. The audio
+SHA-256 is `8f30883e475346f24da432bb301b49e793f17f60f49b13bf0cc817054741a2fa`,
+the script SHA-256 is
+`d57d31c022b4013efa2e889b45dd5d95efd72f6b18d5ae7d05742dad15ae9324`,
+and each output SHA-256 is
+`b3fd217e12e3bf8fc74c6c6cfb52e46e45da99ea4fd5a5a5865517ea9d2127e8`.
+The before and after executable SHA-256 values are
+`a8d8af37438a643184251e567bea61b4ab14e734e5469d7667d3ba78fe657461` and
+`45fdf739528f36d1b8d35ea1b81c4e1b2f53a083686aec32cbf44245005a8497`.
