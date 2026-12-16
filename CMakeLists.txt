@@ -127,6 +127,7 @@ add_executable(${ASR_TARGET_NAME}
     src/platform.cpp
     src/audio.cpp
     src/transcriber.cpp
+    src/whisper_decoder.cpp
     src/output.cpp
     src/meeting.cpp
     src/diarizer.cpp
@@ -211,7 +212,7 @@ install(FILES docs/THIRD_PARTY_NOTICES.txt DESTINATION bin)
 if(APPLE)
     add_executable(asr_desktop_service EXCLUDE_FROM_ALL src/desktop_service.cpp
         src/audio.cpp src/live_capture.mm src/live.cpp src/streaming.cpp
-        src/transcriber.cpp src/meeting.cpp src/diarizer.cpp src/speaker_refinement.cpp
+        src/transcriber.cpp src/whisper_decoder.cpp src/meeting.cpp src/diarizer.cpp src/speaker_refinement.cpp
         src/model_manager.cpp src/output.cpp src/platform.cpp)
     target_include_directories(asr_desktop_service PRIVATE include)
     target_link_libraries(asr_desktop_service PRIVATE whisper asr_sherpa
@@ -287,7 +288,7 @@ if(BUILD_TESTING)
     add_test(NAME live COMMAND live_test)
     set_tests_properties(live PROPERTIES TIMEOUT 15)
     add_executable(live_replay_candidate EXCLUDE_FROM_ALL tests/evaluation/live_replay.cpp
-        src/live.cpp src/streaming.cpp src/audio.cpp src/transcriber.cpp src/meeting.cpp
+        src/live.cpp src/streaming.cpp src/audio.cpp src/transcriber.cpp src/whisper_decoder.cpp src/meeting.cpp
         src/diarizer.cpp src/speaker_refinement.cpp src/model_manager.cpp src/output.cpp src/platform.cpp)
     target_include_directories(live_replay_candidate PRIVATE include)
     target_link_libraries(live_replay_candidate PRIVATE whisper asr_sherpa Threads::Threads)

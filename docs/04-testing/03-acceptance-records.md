@@ -295,6 +295,10 @@ App 从子进程 stderr 读取已完成的转写窗口和复核窗口，将百�
 
 运行目录为 `.cache/evaluation/macos-firered-sdk-ort116-threads1-ascend-dev/` 与 `.cache/evaluation/macos-firered-sdk-ort116-threads4-ascend-dev/`。前者候选二进制 SHA-256 为 `cecb1b9643a9644d07344bd123a062babec01ec4a194a48dd99c348ac919e97d`，后者为 `abbfe94ddf65e0e8ee3cca88c72bfd3fcd314775938fe76a310722e0f096724e`。运行清单记录同一组模型权重哈希。逐窗口 JSON 含各自计时字段，因此文件哈希不同，识别文字经逐组逐窗口比较一致。
 
+### Whisper 解码代码拆分
+
+将 Whisper 分词和单窗口解码移到独立源码文件，原窗口规划、重试和结果组装仍使用相同数据。CLI、桌面 helper 和实时回放目标均成功构建，11 项 CTest 通过。同一机器禁网运行 `ascend-spk7-ses1-mixed-dev`，最终候选与拆分前 CLI 的完整任务结果 JSON 逐字段一致，四条窗口进度也一致。候选 CLI SHA-256 为 `af62b75ac8f2da26703cae0de1f7f310e4226ede855b0f6d4610ab250a747784`，结果 SHA-256 为 `45f25a7937d5b44e4bce6411aea5ad0eb099b58b2a9ac14dc70978c1ba2126b7`。运行耗时 16.31 秒，采样进程树峰值 RSS 为 1,365,016,576 字节，系统内存压力峰值为 1。记录位于 `.cache/evaluation/macos-whisper-decoder-final/`，对照位于 `.cache/evaluation/macos-progress-reviewed-cli/`。该对照覆盖一个开发录音，桌面 helper 本次验证到构建，模型替换能力尚未完成。
+
 ## 2026-12-16 本机纠错模型替换实验
 
 桌面纠错客户端此前会接受 Chat Completions 中标记为 `length` 的截断文本。现有响应包含结束原因时，只有 `stop` 可作为纠错结果，缺少该字段的兼容服务仍按原约定处理。先用测试复现 `length`、`content_filter` 和 `tool_calls` 被错误接受，再修复并运行 46 项 Swift 测试，全部通过。局部 HTTP 替身覆盖本机纠错入口拒绝截断响应，真实服务截断和用户界面回退尚待实测。
