@@ -3394,6 +3394,57 @@ The summary files have SHA-256 values
 `808a186f4b2d0f0da77c19032028d86a988f0d298b213d8b80ebefc8415646c3`.
 The reference and hypothesis fingerprints match the full meeting baseline above.
 
+### Overlap localization across development meetings (2026-12-17)
+
+To assess whether existing diarization can select regions for separation, a
+zero-collar timeline comparison counts an overlap whenever at least two distinct
+speaker labels are active. Unknown labels are excluded. The reference uses
+AliMeeting utterance boundaries. The R8001 timeline is from the current full
+CLI result, including speaker refinement. The other four timelines use the
+standalone default diarizer without refinement, with the same segmentation and
+embedding models. These are development recordings and the two pipelines are
+not directly interchangeable.
+
+| Recording | Duration | Reference overlap | At least three speakers | Precision | Recall |
+|---|---:|---:|---:|---:|---:|
+| R8001_M8004 | 1573.85 s | 456.34 s | 90.35 s | 82.97% | 71.12% |
+| R8007_M8011 | 1861.55 s | 442.78 s | 76.39 s | 80.07% | 79.86% |
+| R8009_M8018 | 1654.66 s | 116.30 s | 0 s | 58.35% | 51.84% |
+| R8009_M8019 | 1973.93 s | 187.34 s | 0 s | 70.79% | 66.64% |
+| R8009_M8020 | 1910.44 s | 125.30 s | 0 s | 77.08% | 58.50% |
+
+The pooled wall-clock counts are 936.58 seconds true positive, 270.98 seconds
+false positive and 391.48 seconds false negative, yielding 77.56% precision and
+70.52% recall. Restricting predictions to nonnegative confidence or the -2
+sentinel gives 78.08% precision and 63.83% recall. Speaker labels need not match
+the reference for this binary test, so it does not establish correct identity.
+A separate 10 ms sample-grid calculation agrees with every timeline count to
+within 0.1 seconds per cell. The four standalone inference runs were network
+denied, with normal sampled host pressure and at most 508,411,904 bytes of
+sampled process-tree RSS. The 8018 run was repeated and produced the same
+timeline hash. R8001 is the earlier complete product run.
+
+The six previously selected short separation clips were compared with these
+full-recording predictions. Each of the three overlap clips contained predicted
+overlap, and the three single-speaker clips did not. The clips were selected
+using reference boundaries and this retrospective observation cannot estimate
+continuous trigger behavior. Earlier separation scores include a regression on
+one overlap clip and weak-speaker loss. A two-output separator also cannot
+fully separate the 166.74 seconds of three-or-more-speaker overlap in the two
+high-overlap recordings. No automatic separation rule is adopted.
+
+Input identities, full output timelines, logs, model and binary fingerprints,
+and resource samples are in `.cache/evaluation/overlap-gate-8011-dev/`,
+`overlap-gate-8018-dev/`, and `overlap-gate-remaining-dev/`. Calculators,
+per-recording reports, grid cross-checks and clip analysis are in
+`.cache/evaluation/r8001-overlap-detector/`. The five report SHA-256 values in
+table order are `37990857ba2579907ab25ebb3c8181a682186e3dee71d9aebe2fb2871a47c571`,
+`1111aca737606dd03ad029215280e1a26b6d8f4fd45a7a65bd805fed77cbf2d9`,
+`af6fe92ed6b28ea0a73abc909871c3678a7f67d19142946181e26fcf8f1e2003`,
+`7efcbca540c9c7946963f8908aabe80e678da020f870b710c7e68ce9f9f7b93f`, and
+`00a0ac60e880aba0120ee33390acf03ce8b8496a1e9bb907aae69d154a5434c2`.
+Clip analysis SHA-256 is `af9b8b66591705c33ba999830345532821f5e3b95fab3c50e9f99b47699a42c8`.
+
 ### MossFormer2 two-speaker separation smoke test (2026-12-17)
 
 ModelScope's MossFormer2 checkpoint describes an 8 kHz mono input and two
