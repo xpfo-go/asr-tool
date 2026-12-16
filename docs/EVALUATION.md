@@ -528,6 +528,41 @@ SHA-256 values are `e5ef850ce31db3075cfbdca85d71f86d5907d9ba30df8e2dc2c48eee9c89
 `25a597ea8be4eeb9f188ba753fd5f70a1454f8e425e2be673dc9cacd10dcc4e9` and
 `5063c9e8225a3cb28e2bf29b443f111d47b8dd210e000ded8677da574a5229a4`.
 
+#### Shared FireRed single-thread memory screen (2026-12-17)
+
+The developer-only shared-flow executable was rebuilt from the same source and
+objects with FireRed CPU threads changed from four to one, including its
+reported setting. Model weights, input, VAD and decoding settings were held
+constant. On the already completed `spk7-ses3` recording, the one-thread and
+four-thread outputs had identical text and segments, with CER 37/214 and
+English word errors 9/17. Sampled peak process-tree RSS was 1,850,376,192
+versus 1,985,871,872 bytes, and elapsed time was 22.50 versus 15.39 seconds.
+These were separate sequential runs and do not establish sustained resource
+behavior or equivalence for all recordings.
+
+The one-thread candidate then completed `spk20-ses1`, which had twice stopped
+under the four-thread shared-flow evaluation. Its shared-flow result had
+27/266 character errors and 18/35 English word errors. The earlier four-thread
+SDK path on matching audio and reference hashes had 32/266 and 18/35. The
+paths differ in preprocessing and assembly, and the shared-flow thread comparison
+above covers one other recording, so the difference cannot be attributed to
+thread count. The completed one-thread run took 26.21 seconds, with sampled
+peak RSS 1,988,427,776 bytes and pressure level 1. Including this result, five
+shared-flow recordings total 165/1530 character errors and 75/198 English word
+errors, against 173/1530 and 78/198 for the SDK paths. These are selected
+development recordings, with one shared-flow recording run at one thread and
+the other four at four threads, so this is not a uniform eleven-recording result.
+
+The next recording, `spk7-ses1`, stopped at memory pressure level 2 after
+17.33 seconds, with sampled peak RSS 2,201,911,296 bytes. No completed output
+or score was included. The one-thread approach did not complete the remaining
+set. The model remains a developer-only candidate, and the product configuration
+was not changed. The candidate source, binary, run scripts, outputs, scores,
+logs and manifest are in `.cache/evaluation/firered-shared-one-thread-screen/`.
+The source and binary SHA-256 values are
+`d30efe30c005d8b3f98e721dfd643641273c026fa87fd966891e77c6200391a1` and
+`dde31a1085e9d46bce6f032e69d5c03cd1a06e1efb8802cf72a018b8fb608e13`.
+
 ### English word scoring on mixed speech (2026-12-17)
 
 The evaluation report now includes `english_wer` and its insertion, deletion,
