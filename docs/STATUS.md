@@ -27,6 +27,8 @@ Qwen3 0.6B 会议纠错逐段实验中，12 条响应仅 5 条结构和 ID 正�
 
 实时翻译有仓库内实验性 JSONL 管道，可选英译中或中译英，译文按原文版本输出候选并报告失败。正式入口、自动双向识别与稳定字幕尚未接入。真实模型回放暴露新增“时间”的译文错误，普通端点的 1.6 秒静音等待也需要优化。 [管道验证](EVALUATION.md#experimental-live-translation-pipe-2026-12-17) 本机 Qwen3 0.6B 在十条合成中英短句上出现数额、时间、否定和内容遗漏错误。 [实验记录](EVALUATION.md#qwen3-06b-text-translation-screen-2026-12-17)
 
+文本无更新即生成提前候选的离线模拟，在英文和混说开发样本中选中过早截断的句子，未启用。下一步需结合实际声学停顿与意群标注评估延迟和完整性。 [筛查记录](EVALUATION.md#text-stability-preview-screen-2026-12-17)
+
 实验翻译管道在推理超时后重启模型，并在启动失败或模型意外退出后由下一条有效语句触发重启。受影响区间会报告错误，后续语句可继续翻译。真实 OPUS 故障注入中，恢复后首条译文耗时约 2.12–2.13 秒，含冷启动。 [超时恢复](EVALUATION.md#translation-recovery-after-an-inference-timeout-2026-12-17) · [进程故障恢复](EVALUATION.md#translation-recovery-after-worker-failure-2026-12-17)
 
 OPUS-MT 双向模型完成同一组短句筛查，单句 CPU 推理为 0.232–0.423 秒。中文转英文出现币种和订单数量错误，真实会议质量及上游许可仍待核实。 [实验记录](EVALUATION.md#opus-mt-bilingual-translation-screen-2026-12-17)

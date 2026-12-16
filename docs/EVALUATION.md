@@ -1960,6 +1960,42 @@ SHA-256 `9784973f78f4398479fae6ff230fc1f066bf6a4a06b56aa079bfbdfde9d3be67`,
 `400bec84e22e0f34c71e9955112bc22c7104ac68ba8bce0a1763c8d86fdf3918` and
 `6aef52cf7c0288835ded258dedc5af37e8e85512c51f4d090c50424503b7a629`.
 
+### Text-stability preview screen (2026-12-17)
+
+An offline simulation tested whether an unchanged streaming hypothesis can
+trigger an earlier translation candidate without changing ASR endpointing.
+For each utterance, the simulation selected the first nonempty provisional
+text followed by no newer provisional event for 0.6, 0.8 or 1.0 seconds. If no
+such interval occurred before the endpoint, it used the endpoint text. It
+compared the selected source text and endpoint source text with the same
+reference. The simulation uses captured event timestamps and does not run a
+translator or determine when an acoustic phrase actually ended.
+
+On the 30 English development recordings from the integrated English-model
+CLI replay, the endpoint source had 102/333 normalized word errors. The 0.6 s
+policy selected earlier text in 19 utterances, with 164/333 errors. The 0.8 s
+policy selected earlier text in seven utterances, with 104/333 errors. At 1.0 s
+it selected three, with 102/333 errors. For the 0.8 s policy, the observed
+source-event lead ranged from 0.137 to 3.060 s. In row 563, the preview was
+“IT'S NICE WALK THOUGH” while the endpoint continued with trees and a river.
+The first preview therefore omitted an audible part of the sentence.
+
+The same simulation on the previously recorded 58.46 s ASCEND mixed-speech
+development replay selected earlier text in all seven utterances. At 0.8 s,
+the concatenated first previews had 308/387 character errors versus 135/387
+for endpoint source text. These are comparisons of complete concatenated
+sources, so unfinished partial hypotheses count as omissions. They do not
+measure the usefulness of incremental subtitles. In this sample, a lack of
+text updates alone cannot reliably identify a complete phrase. This screen does
+not justify enabling the policy. Acoustic pause information and sentence-level
+meaning require separate measurement on longer, independently annotated audio.
+
+Scripts, per-recording texts and scores are retained in
+`.cache/evaluation/translation-preview-screen/`. English summary SHA-256 is
+`f3dcdebe5e00f822dff365765c650456f0048ba66d5ca5b606b48df0570e2cc4` and mixed
+result SHA-256 is
+`488dfca5744f37e6db47f390757f1d8c22c7a5cb611b43b4e1c65673ec370a6c`.
+
 The initial live path was screened with paced replays of three ASCEND
 development cases. The replay used the production streaming Zipformer bilingual
 model for provisional text and the local `ggml-large-v3-turbo-q8_0.bin` model
