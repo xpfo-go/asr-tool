@@ -3,6 +3,7 @@
 #include "cancellation.hpp"
 #include "speech_detector.hpp"
 #include "speech_decoder.hpp"
+#include "speaker_diarizer.hpp"
 #include "types.hpp"
 #include <filesystem>
 #include <memory>
@@ -16,7 +17,8 @@ public:
                          Backend backend,
                          bool speakers = true,
                          std::unique_ptr<SpeechDetector> detector = nullptr,
-                         std::unique_ptr<SpeechDecoder> decoder = nullptr);
+                         std::unique_ptr<SpeechDecoder> decoder = nullptr,
+                         std::unique_ptr<SpeakerDiarizer> diarizer = nullptr);
     ~Transcriber();
 
     TranscriptionResult transcribe(const std::filesystem::path& audio_path,

@@ -1,5 +1,6 @@
 #include "transcriber.hpp"
 #include "speech_decoder.hpp"
+#include "speaker_diarizer.hpp"
 #include "temporary_directory.hpp"
 
 #include <algorithm>
@@ -87,6 +88,27 @@ private:
     int malformed_call_;
     bool empty_;
 };
+
+class Diarizer final : public SpeakerDiarizer {
+public:
+    explicit Diarizer(bool fail_refine = false, bool fail_analyze = false)
+        : fail_refine_(fail_refine), fail_analyze_(fail_analyze) {}
+    std::vector<SpeakerTurn> analyze(const std::vector<float>& samples, std::string& warning,
+                                     std::string& model_name) override {
+        if (samples.size() != 16000) throw std::runtime_error("Wrong speaker input");
+        if (fail_analyze_) throw std::runtime_error("analysis failed");
+        model_name = "test-speaker-model";
+        warning = "test speaker warning";
+        return {{0, 1000, 0, 0.9}};
+    }
+    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+        turns[0].speaker = 1;
+        if (fail_refine_) throw std::runtime_error("refinement failed");
+    }
+private:
+    bool fail_refine_;
+    bool fail_analyze_;
+};
 }
 
 int main(int argc, char** argv) {
@@ -102,6 +124,30 @@ int main(int argc, char** argv) {
     TemporaryDirectory directory(std::filesystem::temp_directory_path());
     const auto audio = directory.path() / "transcriber.wav";
     write_fixture(audio);
+    Transcriber with_diarizer("fake", "auto", "", Backend::CPU, true,
+                              std::make_unique<Detector>(), std::make_unique<Decoder>(),
+                              std::make_unique<Diarizer>());
+    const auto diarized = with_diarizer.transcribe_samples(std::vector<float>(16000));
+    if (!diarized.success || !diarized.speakers_available ||
+        diarized.speaker_model != "test-speaker-model" || diarized.speaker_turns.size() != 1 ||
+        diarized.speaker_turns[0].speaker != 1 || diarized.segments.empty() ||
+        diarized.segments[0].speaker != 1 ||
+        std::find(diarized.warnings.begin(), diarized.warnings.end(), "test speaker warning") == diarized.warnings.end())
+        throw std::runtime_error("Injected speaker model must drive attribution and preserve warnings");
+    Transcriber failed_refinement("fake", "auto", "", Backend::CPU, true,
+                                 std::make_unique<Detector>(), std::make_unique<Decoder>(),
+                                 std::make_unique<Diarizer>(true));
+    const auto refinement_result = failed_refinement.transcribe_samples(std::vector<float>(16000));
+    if (!refinement_result.success || refinement_result.speaker_turns.size() != 1 ||
+        refinement_result.speaker_turns[0].speaker != 0 || refinement_result.warnings.size() < 2)
+        throw std::runtime_error("Failed refinement must retain original speaker turns and warn");
+    Transcriber failed_analysis("fake", "auto", "", Backend::CPU, true,
+                               std::make_unique<Detector>(), std::make_unique<Decoder>(),
+                               std::make_unique<Diarizer>(false, true));
+    const auto analysis_result = failed_analysis.transcribe_samples(std::vector<float>(16000));
+    if (!analysis_result.success || analysis_result.speakers_available ||
+        analysis_result.full_text != "hello" || analysis_result.warnings.empty())
+        throw std::runtime_error("Failed speaker analysis must preserve transcription and warn");
     auto decoder = std::make_unique<Decoder>();
     auto* observed = decoder.get();
     Transcriber transcriber("fake", "auto", "", Backend::CPU, false,

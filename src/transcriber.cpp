@@ -38,6 +38,24 @@ struct WindowResult {
     bool local_review = false;
 };
 
+class NativeSpeakerDiarizer final : public SpeakerDiarizer {
+public:
+    explicit NativeSpeakerDiarizer(std::filesystem::path model_dir) : model_dir_(std::move(model_dir)) {}
+
+    std::vector<SpeakerTurn> analyze(const std::vector<float>& samples, std::string& warning,
+                                     std::string& model_name) override {
+        return diarize(samples, model_dir_, warning, model_name);
+    }
+
+    void refine(const std::vector<float>& samples, std::vector<SpeakerTurn>& turns,
+                std::string& warning) override {
+        refine_diarization(samples, model_dir_, turns, warning);
+    }
+
+private:
+    std::filesystem::path model_dir_;
+};
+
 void record_review(TranscriptionResult& result, const SpeechWindow& window,
                    const DecodeResult& original, const DecodeResult& candidate,
                    const std::string& guard, bool score_supported, bool selected) {
@@ -62,6 +80,7 @@ void record_review(TranscriptionResult& result, const SpeechWindow& window,
 struct Transcriber::Impl {
     std::unique_ptr<SpeechDecoder> decoder;
     std::unique_ptr<SpeechDetector> vad;
+    std::unique_ptr<SpeakerDiarizer> diarizer;
     std::string language;
     std::string prompt;
     std::filesystem::path model_path;
@@ -72,12 +91,17 @@ struct Transcriber::Impl {
 Transcriber::Transcriber(const std::string& model_path, const std::string& language,
                          const std::string& prompt, Backend backend, bool speakers,
                          std::unique_ptr<SpeechDetector> detector,
-                         std::unique_ptr<SpeechDecoder> decoder)
+                         std::unique_ptr<SpeechDecoder> decoder,
+                         std::unique_ptr<SpeakerDiarizer> diarizer)
     : impl_(std::make_unique<Impl>()) {
     impl_->language = language;
     impl_->prompt = prompt;
     impl_->model_path = model_path;
     impl_->speakers = speakers;
+    if (speakers) {
+        impl_->diarizer = diarizer ? std::move(diarizer)
+                                   : std::make_unique<NativeSpeakerDiarizer>(impl_->model_path.parent_path());
+    }
     impl_->decoding_settings.threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 8);
     impl_->decoding_settings.acoustic_timestamps = speakers;
     impl_->decoding_settings.requested_language = language;
@@ -149,7 +173,6 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     if (!ready_) {
         return result;
     }
-    const auto model_dir = impl_->model_path.parent_path();
     error_message_.clear();
     if (samples.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) {
         error_message_ = "Audio exceeds the VAD sample limit; split the recording before transcription";
@@ -181,7 +204,14 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     std::vector<SpeakerTurn> turns;
     if (impl_->speakers) {
         std::string error;
-        turns = diarize(original_samples, model_dir, error, result.speaker_model);
+        try {
+            turns = impl_->diarizer->analyze(original_samples, error, result.speaker_model);
+        } catch (const OperationCancelled&) {
+            throw;
+        } catch (const std::exception&) {
+            result.speaker_model.clear();
+            error = "说话人分析失败，转写将继续";
+        }
         check_cancelled(cancelled);
         result.speaker_turns = turns;
         result.speakers_available = !turns.empty();
@@ -195,7 +225,15 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     // Freeze ASR windows before reviewing labels so speaker corrections cannot alter the words.
     if (!turns.empty()) {
         std::string error;
-        refine_diarization(original_samples, model_dir, turns, error);
+        auto refined = turns;
+        try {
+            impl_->diarizer->refine(original_samples, refined, error);
+            turns = std::move(refined);
+        } catch (const OperationCancelled&) {
+            throw;
+        } catch (const std::exception&) {
+            error = "说话人复核失败，保留原始归属";
+        }
         check_cancelled(cancelled);
         result.speaker_turns = turns;
         if (!error.empty()) {
