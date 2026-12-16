@@ -203,6 +203,29 @@ def score(reference, hypothesis, speakers=True):
               "review_reasons": {}, "language": hypothesis["language"]}
     if speakers:
         result["attributed_timeline"] = diarization_scores(reference["turns"], segments, duration)
+    if "paragraphs" in hypothesis:
+        paragraphs = hypothesis["paragraphs"]
+        source_end = round(hypothesis["duration"] * 1000)
+        paragraph_turns = []
+        for index, paragraph in enumerate(paragraphs):
+            start, end = paragraph["start_ms"], paragraph["end_ms"]
+            if type(start) is not int or type(end) is not int or not 0 <= start <= end <= source_end:
+                raise ValueError(f"Invalid paragraph interval at index {index}")
+            if type(paragraph["id"]) is not int or paragraph["id"] != index:
+                raise ValueError(f"Invalid paragraph ID at index {index}")
+            if start < end:
+                paragraph_turns.append({"start": start / 1000, "end": end / 1000,
+                                        "speaker": paragraph.get("speaker")})
+        result["paragraph_count"] = len(paragraphs)
+        if speakers:
+            result["paragraph_timeline"] = diarization_scores(reference["turns"], paragraph_turns, duration)
+        if reference["text"] is not None:
+            text = " ".join(paragraph["text"] for paragraph in paragraphs)
+            words = error_counts(reference["text"], text)
+            characters = error_counts(reference["text"], text, characters=True)
+            result.update(paragraph_wer=words["error_rate"], paragraph_word_errors=words["errors"],
+                          paragraph_cer=characters["error_rate"],
+                          paragraph_character_errors=characters["errors"])
     result["review_seconds"] = covered_seconds(segments, lambda s: s.get("needs_review", False))
     result["unattributed_seconds"] = covered_seconds(segments, lambda s: s["speaker"] is None)
     result["overlap_seconds"] = annotation(reference["turns"], duration).get_overlap().duration()

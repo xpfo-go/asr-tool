@@ -118,8 +118,12 @@ def summarize(reports):
         cases = [r for r in reports if r["domain"] == domain]
         result = {"cases": len(cases), "audio_seconds": sum(r["duration"] for r in cases)}
         for metric, errors, length in (("cer", "character_errors", "reference_characters"),
-                                       ("chronological_wer", "word_errors", "reference_words")):
-            scored = [r for r in cases if length in r]
+                                       ("chronological_wer", "word_errors", "reference_words"),
+                                       ("paragraph_cer", "paragraph_character_errors", "reference_characters"),
+                                       ("paragraph_wer", "paragraph_word_errors", "reference_words")):
+            scored = [r for r in cases if errors in r and length in r]
+            if metric.startswith("paragraph_") and not scored:
+                continue
             count = sum(r[length] for r in scored)
             total = sum(r[errors] for r in scored)
             worst = max((r for r in scored if r[metric] is not None),
@@ -128,8 +132,10 @@ def summarize(reports):
                               "errors": total, "reference_units": count,
                               "worst_case": worst["id"] if worst else None,
                               "worst_error_rate": worst[metric] if worst else None}
-        for timeline in ("raw_diarization", "attributed_timeline"):
+        for timeline in ("raw_diarization", "attributed_timeline", "paragraph_timeline"):
             scored = [r[timeline] for r in cases if timeline in r]
+            if timeline == "paragraph_timeline" and not scored:
+                continue
             length = sum(r["reference_speaker_seconds"] for r in scored)
             errors = sum(r["missed_seconds"] + r["false_alarm_seconds"] + r["confusion_seconds"]
                          for r in scored)

@@ -25,6 +25,26 @@ import soundfile as sf
 
 
 class EvaluationTest(unittest.TestCase):
+    def test_scores_published_paragraphs_and_segment_attribution_separately(self):
+        turns = [{"start": 0, "end": 2, "speaker": "a"}, {"start": 1, "end": 3, "speaker": "b"}]
+        reference = {"id": "meeting", "split": "dev", "duration": 3, "text": "Let's start",
+                     "language": "en", "turns": turns}
+        hypothesis = {"text": "Let's start", "language": "en", "duration": 3, "segments": [
+            dict(turns[0], text="Let's "), dict(turns[1], text="start")], "paragraphs": [
+            {"id": 0, "text": "Let's", "start_ms": 0, "end_ms": 2000, "speaker": "x"},
+            {"id": 1, "text": "stop", "start_ms": 1000, "end_ms": 3000, "speaker": None}]}
+        report = score(reference, hypothesis)
+        self.assertEqual(report["attributed_timeline"]["der"], 0)
+        self.assertEqual(report["paragraph_timeline"]["der"], .5)
+        self.assertEqual(report["paragraph_timeline"]["missed_seconds"], 2)
+        self.assertEqual(report["chronological_wer"], 0)
+        self.assertEqual(report["paragraph_wer"], .5)
+        self.assertEqual(summarize([report])["meeting-en"]["paragraph_timeline"]["der"], .5)
+        self.assertNotIn("paragraph_timeline", score(reference, hypothesis, speakers=False))
+        hypothesis["paragraphs"][1]["end_ms"] = 3001
+        with self.assertRaisesRegex(ValueError, "paragraph interval"):
+            score(reference, hypothesis)
+
     def test_diarization_only_scores_overlap_and_unknown_without_text_claims(self):
         reference = {"id": "meeting", "split": "dev", "duration": 3, "domain": "meeting",
                      "text": "not transcribed", "turns": [
