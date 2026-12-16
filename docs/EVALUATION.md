@@ -3014,3 +3014,34 @@ the summary SHA-256 is
 `2c7cf938a7b98e13a2f985883cc47a60b77a0d8cefda6bdf67bf5017de91a5b3`,
 and the VAD model SHA-256 is
 `2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987`.
+
+#### File-task controller death at model stages (2026-12-17)
+
+With the `514b2fa` task-worker parent check, a local macOS CLI build and the
+58.46-second ASCEND development recording were run with network denied and a
+private temporary task directory. The probe killed the controller immediately
+after observing a selected log message and measured until the child PID no
+longer existed. Each condition was run once.
+
+| Observed message before controller kill | Worker exit after kill | Task state before another task acquires the lease | Task staging directory |
+|---|---:|---|---|
+| Whisper model loading | 0.997 s | `running` | remained |
+| Transcription language selected | 0.755 s | `running` | remained |
+
+The second log occurs before the decoding loop. Its timing does not establish
+that the kill landed inside an inference call. Both samples used a responsive
+worker and do not bound cancellation during a blocked model load or inference.
+After an ungraceful controller exit, the current status command does not change
+`running` until a subsequent task acquires the worker lease and marks interrupted
+work. The controller-owned staging directory also survives because its destructor
+did not run. The probe isolated its directories and did not delete any existing
+user data. A recovery mechanism must identify project-owned staging data before
+removing it, and preserve the lease's protection against concurrent workers.
+
+The probe, logs and JSON are retained in `.cache/evaluation/task-parent-exit-phases/`.
+The probe SHA-256 is
+`0854d9992766c597d76009e3b9245bcc7aed7b9a2a1ffd132c0c516dc8895f8c`,
+the result SHA-256 is
+`276c73d5e76356262fc365966f893eb5dc209753ca72f2afa7927907c3df7f2a`,
+and the tested executable SHA-256 is
+`26048cb0020c65b5a96b214339ae5be8dab4ada56db78687cddf45adc593abc4`.
