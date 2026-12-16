@@ -1707,6 +1707,12 @@ complete transcript or score was produced. The log and manifest are retained in
 `.cache/evaluation/ali-firered-greedy-level-r8007-dev/`. The required paired
 meeting comparison remains open.
 
+A later retry started with normal reported system pressure and approximately
+1.5 GiB Docker backend RSS. It stopped at 51.34 seconds on pressure level 2,
+with a 2.35 GiB sampled process-tree peak. Docker backend RSS at the subsequent
+inspection was approximately 6.1 GiB. No score was produced. The retry manifest
+and log are retained in `.cache/evaluation/ali-firered-greedy-level-r8007-retry-dev/`.
+
 ## Number Formatting Probe
 
 The GitHub `asr-models` release's `itn_zh_number.fst` was tested separately with
