@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -109,6 +110,48 @@ private:
     bool fail_refine_;
     bool fail_analyze_;
 };
+
+class InvalidDiarizer final : public SpeakerDiarizer {
+public:
+    InvalidDiarizer(SpeakerTurn invalid, bool during_refinement)
+        : invalid_(invalid), during_refinement_(during_refinement) {}
+    std::vector<SpeakerTurn> analyze(const std::vector<float>&, std::string&,
+                                     std::string& model_name) override {
+        model_name = "invalid-model";
+        return {during_refinement_ ? SpeakerTurn{0, 1000, 0, 0.9} : invalid_};
+    }
+    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+        turns[0] = invalid_;
+    }
+private:
+    SpeakerTurn invalid_;
+    bool during_refinement_;
+};
+
+class UnsortedDiarizer final : public SpeakerDiarizer {
+public:
+    explicit UnsortedDiarizer(bool& received_ordered) : received_ordered_(received_ordered) {}
+    std::vector<SpeakerTurn> analyze(const std::vector<float>&, std::string&,
+                                     std::string&) override {
+        return {{500, 1000, 1}, {0, 500, 0}};
+    }
+    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+        received_ordered_ = turns[0].start_ms == 0 && turns[1].start_ms == 500;
+        turns = {{500, 1000, 1}, {0, 500, 0}};
+    }
+private:
+    bool& received_ordered_;
+};
+
+class EmptyRefinementDiarizer final : public SpeakerDiarizer {
+public:
+    std::vector<SpeakerTurn> analyze(const std::vector<float>&, std::string&, std::string&) override {
+        return {{0, 1000, 0}};
+    }
+    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+        turns.clear();
+    }
+};
 }
 
 int main(int argc, char** argv) {
@@ -148,6 +191,41 @@ int main(int argc, char** argv) {
     if (!analysis_result.success || analysis_result.speakers_available ||
         analysis_result.full_text != "hello" || analysis_result.warnings.empty())
         throw std::runtime_error("Failed speaker analysis must preserve transcription and warn");
+    const std::vector<SpeakerTurn> invalid_turns = {
+        {std::numeric_limits<double>::quiet_NaN(), 500, 0, 0.9},
+        {0, std::numeric_limits<double>::infinity(), 0, 0.9},
+        {-1, 500, 0, 0.9}, {500, 500, 0, 0.9}, {0, 1001, 0, 0.9},
+        {0, 500, -2, 0.9}, {0, 500, 0, std::numeric_limits<double>::quiet_NaN()}
+    };
+    for (const auto& invalid : invalid_turns) {
+        for (const bool during_refinement : {false, true}) {
+            Transcriber transcriber("fake", "auto", "", Backend::CPU, true,
+                                    std::make_unique<Detector>(), std::make_unique<Decoder>(),
+                                    std::make_unique<InvalidDiarizer>(invalid, during_refinement));
+            const auto result = transcriber.transcribe_samples(std::vector<float>(16000));
+            if (!result.success || result.full_text != "hello" || result.warnings.empty() ||
+                result.speakers_available != during_refinement ||
+                (during_refinement && (result.speaker_turns.size() != 1 ||
+                                       result.speaker_turns[0].speaker != 0)) ||
+                (!during_refinement && (!result.speaker_turns.empty() || !result.speaker_model.empty())))
+                throw std::runtime_error("Invalid speaker turns must preserve transcription and valid attribution");
+        }
+    }
+    bool refinement_received_ordered = false;
+    Transcriber unordered("fake", "auto", "", Backend::CPU, true,
+                         std::make_unique<Detector>(), std::make_unique<Decoder>(),
+                         std::make_unique<UnsortedDiarizer>(refinement_received_ordered));
+    const auto ordered = unordered.transcribe_samples(std::vector<float>(16000));
+    if (!ordered.success || !refinement_received_ordered || ordered.speaker_turns.size() != 2 ||
+        ordered.speaker_turns[0].start_ms != 0 || ordered.speaker_turns[1].start_ms != 500)
+        throw std::runtime_error("Speaker turns must be ordered after adapter analysis and refinement");
+    Transcriber empty_refinement("fake", "auto", "", Backend::CPU, true,
+                                std::make_unique<Detector>(), std::make_unique<Decoder>(),
+                                std::make_unique<EmptyRefinementDiarizer>());
+    const auto preserved = empty_refinement.transcribe_samples(std::vector<float>(16000));
+    if (!preserved.success || !preserved.speakers_available || preserved.speaker_turns.size() != 1 ||
+        preserved.warnings.empty())
+        throw std::runtime_error("Empty refinement must retain the original speaker turns and warn");
     auto decoder = std::make_unique<Decoder>();
     auto* observed = decoder.get();
     Transcriber transcriber("fake", "auto", "", Backend::CPU, false,

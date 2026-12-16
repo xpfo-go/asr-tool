@@ -7,9 +7,11 @@
 #include "whisper_decoder.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 
 namespace {
@@ -17,6 +19,21 @@ namespace {
 using DecodeResult = SpeechDecodeResult;
 
 constexpr double SAMPLE_RATE = 16000.0;
+
+bool valid_speaker_turns(const std::vector<SpeakerTurn>& turns, double duration_ms) {
+    return std::all_of(turns.begin(), turns.end(), [duration_ms](const SpeakerTurn& turn) {
+        return std::isfinite(turn.start_ms) && std::isfinite(turn.end_ms) &&
+               std::isfinite(turn.confidence) && turn.start_ms >= 0 &&
+               turn.end_ms > turn.start_ms && turn.end_ms <= duration_ms &&
+               turn.speaker >= -1 && turn.original_speaker >= -1;
+    });
+}
+
+void sort_speaker_turns(std::vector<SpeakerTurn>& turns) {
+    std::stable_sort(turns.begin(), turns.end(), [](const SpeakerTurn& left, const SpeakerTurn& right) {
+        return left.start_ms < right.start_ms;
+    });
+}
 #ifdef ASR_EXPERIMENT_VAD_THRESHOLD
 constexpr float VAD_THRESHOLD = ASR_EXPERIMENT_VAD_THRESHOLD;
 #else
@@ -206,9 +223,14 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         std::string error;
         try {
             turns = impl_->diarizer->analyze(original_samples, error, result.speaker_model);
+            if (!valid_speaker_turns(turns, result.duration_seconds * 1000.0)) {
+                throw std::runtime_error("Invalid speaker analysis output");
+            }
+            sort_speaker_turns(turns);
         } catch (const OperationCancelled&) {
             throw;
         } catch (const std::exception&) {
+            turns.clear();
             result.speaker_model.clear();
             error = "说话人分析失败，转写将继续";
         }
@@ -228,6 +250,10 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         auto refined = turns;
         try {
             impl_->diarizer->refine(original_samples, refined, error);
+            if (refined.empty() || !valid_speaker_turns(refined, result.duration_seconds * 1000.0)) {
+                throw std::runtime_error("Invalid speaker refinement output");
+            }
+            sort_speaker_turns(refined);
             turns = std::move(refined);
         } catch (const OperationCancelled&) {
             throw;
