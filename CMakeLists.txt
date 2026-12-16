@@ -305,6 +305,14 @@ if(BUILD_TESTING)
     target_compile_options(live_replay_candidate PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
         $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>)
+    add_executable(vad_transcriber_candidate EXCLUDE_FROM_ALL tests/evaluation/vad_transcriber.cpp
+        src/audio.cpp src/transcriber.cpp src/speech_detector.cpp src/vad.cpp src/whisper_decoder.cpp
+        src/meeting.cpp src/diarizer.cpp src/speaker_refinement.cpp src/output.cpp)
+    target_include_directories(vad_transcriber_candidate PRIVATE include)
+    target_link_libraries(vad_transcriber_candidate PRIVATE whisper asr_sherpa Threads::Threads)
+    target_compile_options(vad_transcriber_candidate PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
+        $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>)
     get_target_property(asr_sources ${ASR_TARGET_NAME} SOURCES)
     get_target_property(asr_libraries ${ASR_TARGET_NAME} LINK_LIBRARIES)
     foreach(candidate IN ITEMS whisper_vad_candidate whisper_no_history_candidate)
