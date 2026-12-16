@@ -66,6 +66,14 @@ public:
         result.confidence = calls == 1 ? original_ : candidate_;
         result.repetitive = repetitive_ && calls == 1;
         if (!empty_ && calls != malformed_call_) result.tokens = {{result.text, 0, 1000, 0, true}};
+        if (invalid_timing_call == calls && !result.tokens.empty()) {
+            result.tokens[0].start_ms = std::numeric_limits<double>::quiet_NaN();
+            result.tokens[0].end_ms = std::numeric_limits<double>::quiet_NaN();
+        }
+        if (unrepairable_timing_call == calls) {
+            result.tokens = {{"hel", 0, 1000, 0}, {"lo", 1000, 1000, 1}};
+            result.text = "hello";
+        }
         if (split_utf8 && calls == 1) {
             result.text = "你好";
             result.tokens = {{std::string("\xe4\xbd", 2), 0, 500, 0, false},
@@ -81,6 +89,8 @@ public:
     bool cancel_retry = false;
     bool* cancel_during_decode = nullptr;
     int invalid_utf8_call = 0;
+    int invalid_timing_call = 0;
+    int unrepairable_timing_call = 0;
     bool split_utf8 = false;
 private:
     bool repetitive_;
@@ -226,6 +236,32 @@ int main(int argc, char** argv) {
     if (!preserved.success || !preserved.speakers_available || preserved.speaker_turns.size() != 1 ||
         preserved.warnings.empty())
         throw std::runtime_error("Empty refinement must retain the original speaker turns and warn");
+    auto untimed_decoder = std::make_unique<Decoder>();
+    untimed_decoder->invalid_timing_call = 1;
+    Transcriber untimed("fake", "auto", "", Backend::CPU, false,
+                       std::make_unique<Detector>(), std::move(untimed_decoder));
+    const auto repaired = untimed.transcribe_samples(std::vector<float>(16000));
+    if (!repaired.success || repaired.full_text != "hello" || repaired.segments.size() != 1 ||
+        repaired.segments[0].start_ms != 0 || repaired.segments[0].end_ms != 1000 ||
+        std::find(repaired.segments[0].review_reasons.begin(), repaired.segments[0].review_reasons.end(),
+                  "timing_approximate") == repaired.segments[0].review_reasons.end())
+        throw std::runtime_error("Invalid adapter timing must retain text with approximate timing");
+    auto broken_timing_decoder = std::make_unique<Decoder>();
+    broken_timing_decoder->unrepairable_timing_call = 1;
+    Transcriber broken_timing("fake", "auto", "", Backend::CPU, false,
+                             std::make_unique<Detector>(), std::move(broken_timing_decoder));
+    if (broken_timing.transcribe_samples(std::vector<float>(16000)).success)
+        throw std::runtime_error("Unrepairable timing must not silently discard text");
+    auto retry_timing_decoder = std::make_unique<Decoder>(true, 0.2, 0.9);
+    retry_timing_decoder->unrepairable_timing_call = 2;
+    Transcriber retry_timing("fake", "auto", "", Backend::CPU, false,
+                            std::make_unique<Detector>(), std::move(retry_timing_decoder));
+    const auto retained = retry_timing.transcribe_samples(std::vector<float>(16000));
+    if (!retained.success || retained.full_text != "hello" || retained.decoding_reviews.empty() ||
+        std::find(retained.decoding_reviews[0].rejection_reasons.begin(),
+                  retained.decoding_reviews[0].rejection_reasons.end(), "inconsistent_decode") ==
+            retained.decoding_reviews[0].rejection_reasons.end())
+        throw std::runtime_error("Unrepairable retry timing must preserve the first transcript");
     auto decoder = std::make_unique<Decoder>();
     auto* observed = decoder.get();
     Transcriber transcriber("fake", "auto", "", Backend::CPU, false,

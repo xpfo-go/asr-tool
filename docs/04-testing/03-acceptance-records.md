@@ -93,6 +93,12 @@ Qwen3 0.6B 历史实测的听写候选曾把 `<think>` 标记写入交付文本�
 
 同一 75.48 秒 ASCEND 开发录音在禁网环境重跑 FireRed，完整 JSON 与修改前结果逐字段一致，耗时 30.48 秒、采样进程树峰值 RSS 1,976,729,600 字节，系统内存压力峰值为 1，资源数据和日志位于 `.cache/evaluation/macos-decoder-text-contract/`。该轮记录的 Whisper 二进制未正确重编译，故撤销该轮 Whisper 回归结论，后续重新构建与验证见上方记录。此检查验证文本与片段的对应关系，时间定位准确性仍需另行验证。
 
+## 2026-12-17 解码器时间边界
+
+共享转写流程复用已有时间修复逻辑，处理模型返回的非有限、重叠或越界时间，并将修复后的文本标记为近似时间。修复后仍无法形成音频范围内、单调且非空的时间区间时，首稿返回失败，重试保留可用首稿。模拟解码器先复现 NaN 时间造成文字丢失，再验证修复、不可修复首稿和重试回退。完整构建及 16 项 CTest 通过。
+
+禁网重跑 75.48 秒 ASCEND 开发录音，默认 Whisper 的完整 JSON 与前一版逐字段一致，FireRed 评测适配器的完整 JSON 与此前结果逐字段一致。FireRed 采样进程树峰值 RSS 为 1,975,959,552 字节，内存压力峰值为 1。Whisper 二进制 SHA-256 为 `d2b7ecd13eb15a178a4bd994e32b3d7c34e0a524cdf5c7e55511b86e463860f4`，FireRed 为 `20da1e66b5f4a7512bc2f111c4dc865ba0aa8d56102f026379606bb84bb8a092`。日志和结果位于 `.cache/evaluation/decoder-timing-whisper/` 和 `.cache/evaluation/decoder-timing-firered/`。时间异常使用模拟适配器验证，真实模型验证覆盖正常输出，跨会议时间精度仍待评测。
+
 ## 2026-12-17 FireRed 真实模型注入验证
 
 macOS 评测程序通过 `SpeechDecoder` 将 FireRed AED int8 接入现有文件转写流程。模型文件在推理前后核验指纹，解码达到已知 token 预算时拒绝输出，术语参数不被接受。75.48 秒 ASCEND 开发录音在禁网下生成 4 个窗口段落，均标记近似时间和缺失置信度。此程序不进入正常 CLI、桌面或 MCP。 [研究与对照](../EVALUATION.md#firered-aed-through-the-shared-transcription-flow-2026-12-17)

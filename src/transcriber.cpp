@@ -48,6 +48,19 @@ bool has_consistent_text(const DecodeResult& decoded) {
     return text == decoded.text;
 }
 
+bool normalize_decoder_timing(DecodeResult& decoded, double duration_ms) {
+    if (!decoded.success) return true;
+    repair_token_timestamps(decoded.tokens, duration_ms);
+    double previous_end = 0;
+    for (const auto& token : decoded.tokens) {
+        if (!std::isfinite(token.start_ms) || !std::isfinite(token.end_ms) ||
+            token.start_ms < previous_end || token.end_ms <= token.start_ms ||
+            token.end_ms > duration_ms) return false;
+        previous_end = token.end_ms;
+    }
+    return true;
+}
+
 struct WindowResult {
     DecodeResult decoded;
     SpeechPromptContext prompt;
@@ -303,7 +316,8 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                                               impl_->language, prompt, impl_->decoding_settings,
                                               0, previous_language, cancelled);
         ++result.decoded_windows;
-        if (!has_consistent_text(decoded)) {
+        if (!has_consistent_text(decoded) ||
+            !normalize_decoder_timing(decoded, window.audio.end_ms - window.audio.start_ms)) {
             error_message_ = "解码器文本与时间片段不一致，无法生成完整结果";
             return result;
         }
@@ -314,10 +328,11 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
         if (review) {
             ++result.retried_windows;
-            const auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
+            auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
                                             decoded.success ? decoded.language : impl_->language,
                                             prompt, settings, decoded.success);
-            const bool consistent = has_consistent_text(retry);
+            const bool consistent = has_consistent_text(retry) &&
+                normalize_decoder_timing(retry, window.audio.end_ms - window.audio.start_ms);
             const auto guard = !consistent ? "inconsistent_decode" :
                 (decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "");
             const bool safe = guard.empty();
@@ -379,7 +394,8 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const auto& settings = impl_->decoding_settings;
             auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
                                       decoded.language, saved.prompt, settings, true);
-            const bool consistent = has_consistent_text(retry);
+            const bool consistent = has_consistent_text(retry) &&
+                normalize_decoder_timing(retry, window.audio.end_ms - window.audio.start_ms);
             const auto guard = consistent ? correction_rejection_reason(decoded.text, retry.text)
                                           : "inconsistent_decode";
             const bool safe = guard.empty();

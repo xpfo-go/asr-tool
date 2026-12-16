@@ -13,7 +13,9 @@ struct SpeechPromptContext {
 };
 
 struct SpeechDecodeResult {
-    // Successful results must concatenate to text, including whitespace.
+    // Successful token text must concatenate to text, including whitespace.
+    // Token times are relative to the input window, in milliseconds. Invalid
+    // times may be approximated and marked for review by the transcription flow.
     std::vector<TimedText> tokens;
     std::vector<ScoredToken> scores;
     std::string text;
