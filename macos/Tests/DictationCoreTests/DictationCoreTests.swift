@@ -65,6 +65,19 @@ final class DictationCoreTests: XCTestCase {
             XCTAssertTrue(MeetingDocument.isLightEdit(original, candidate), "\(original) → \(candidate)")
         }
     }
+    func testReasoningMarkupCannotBeInsertedIntoTranscript() throws {
+        let original = "My name is Liu Shu and my English name is"
+        let candidate = "<think>\n\n</think>\n\nMy name is Liu Shu and my English name is."
+        var transcript = Transcript()
+        let task = try XCTUnwrap(transcript.receive(event("final", revision: 1, text: original), correctionEnabled: true))
+        XCTAssertFalse(transcript.correct(task, with: candidate))
+        XCTAssertEqual(transcript.text, original)
+        XCTAssertFalse(MeetingDocument.isLightEdit(original, candidate))
+        XCTAssertTrue(MeetingDocument.isLightEdit("Use <think> in the example.", "Use <think> in the example."))
+        XCTAssertFalse(MeetingDocument.isLightEdit(original, "<THINK >" + original))
+        XCTAssertFalse(MeetingDocument.isLightEdit(original, original + "</think>"))
+        XCTAssertTrue(MeetingDocument.isLightEdit("Use <think> in this example", "Use <think> in this example."))
+    }
     func testOrderedParagraphsAndContext() throws {
         var transcript = Transcript()
         _ = try transcript.receive(event("final", id: 2, revision: 1, text: "第二段"), correctionEnabled: false)

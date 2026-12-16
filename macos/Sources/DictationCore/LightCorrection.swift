@@ -6,6 +6,7 @@ enum LightCorrection {
     private static let chinese = try! NSRegularExpression(pattern: #"\p{Han}"#)
     private static let latinSpans = try! NSRegularExpression(pattern: #"\p{Latin}(?:[^\p{Han}]*\p{Latin})?"#)
     private static let nonLatin = try! NSRegularExpression(pattern: #"[^\p{Latin}]"#)
+    private static let reasoningTags = try! NSRegularExpression(pattern: #"</?think\s*>"#)
 
     static func allows(_ original: String, _ candidate: String) -> Bool {
         let cleaned = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,7 +18,8 @@ enum LightCorrection {
         let source = normalized(original)
         let proposed = normalized(cleaned)
         guard matches(quantities, source) == matches(quantities, proposed),
-              matches(negations, source) == matches(negations, proposed)
+              matches(negations, source) == matches(negations, proposed),
+              matches(reasoningTags, source) == matches(reasoningTags, proposed)
         else { return false }
         if chinese.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil {
             let spokenLatinSpans = normalizedLatinSpans(source)
