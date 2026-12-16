@@ -32,6 +32,7 @@ JSON
 fi
 printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"queued"}'
 echo '[INFO] 转写: 1/2 (50%)' >&2
+echo '[INFO] 转写: 2/2 (100%) [自动选优完成]' >&2
 printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
 """#)
         let finished = expectation(description: "task result is published")
@@ -54,6 +55,7 @@ printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
         await fulfillment(of: [finished], timeout: 5)
         XCTAssertTrue(updates.contains("正在本地转写录音"))
         XCTAssertTrue(updates.contains("正在转写录音 50%"))
+        XCTAssertTrue(updates.contains("正在转写录音 100%"))
     }
 
     func testCancellingWindowProgressStopsTheNativeTask() async throws {

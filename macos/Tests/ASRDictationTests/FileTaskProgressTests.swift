@@ -4,6 +4,7 @@ import XCTest
 final class FileTaskProgressTests: XCTestCase {
     func testRecognizesCompletedWindowsAndRetries() {
         XCTAssertEqual(FileTaskProgress.message(from: "[INFO] 转写: 3/11 (26%)"), "正在转写录音 26%")
+        XCTAssertEqual(FileTaskProgress.message(from: "[INFO] 转写: 4/11 (37%) [自动选优完成]"), "正在转写录音 37%")
         XCTAssertEqual(FileTaskProgress.message(from: "[INFO] 自动选优: 2/11"), "正在复核录音 2/11")
     }
 

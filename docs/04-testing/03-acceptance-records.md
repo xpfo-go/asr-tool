@@ -270,6 +270,8 @@ App 从子进程 stderr 读取已完成的转写窗口和复核窗口，将百�
 
 签名候选禁网回放 S1 产生“正在本地转写录音”与“正在转写录音 100%”两条 App 进度回调，任务库最终状态为 succeeded，关键句及归档正常。11 项 CTest 和完整 45 项 Swift 测试通过。App SHA-256 为 `6e02f18f91481e48117ea6fed7baee2d981e1b19259364ba329676a8fefedc9d`。日志 SHA-256 为 `2236e0a4b0790df06fe21b8e7907717524c54db4a99de01ce7a9f16046074762`。证据位于 `.cache/evaluation/macos-desktop-progress-final/`。
 
+后续检查发现 CLI 在低置信窗口的进度行附带 `[自动选优完成]`，桌面解析器此前会忽略该行。已按 CLI 实际输出修复。先通过解析器和子进程替身复现丢失的 100% 进度，再验证普通与附带后缀的行都能更新桌面回调，46 项 Swift 测试通过。新构建的签名 App 与真实低置信音频组合仍待回放验证。
+
 新增 2 项 FloatingPanelTests 直接调用“结束听写”按钮的 AppKit target-action，核对活动任务时按钮显示、完成时隐藏，以及点击后停止回调触发一次。FileTranscriptionTaskTests 进一步验证进度回调会取消正在运行的任务子进程。系统 UI 自动化没有枚举到该菜单栏 App 的浮窗，真实鼠标点按和长任务中实时观察进度仍待实机确认。
 
 ### FireRed AED 单线程资源复跑

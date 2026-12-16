@@ -3,7 +3,7 @@ import DictationCore
 
 enum FileTaskProgress {
     private static let transcription = try! NSRegularExpression(
-        pattern: #"^\[INFO\] 转写: ([0-9]+)/([0-9]+) \(([0-9]+)%\)$"#)
+        pattern: #"^\[INFO\] 转写: ([0-9]+)/([0-9]+) \(([0-9]+)%\)(?: \[自动选优完成\])?$"#)
     private static let review = try! NSRegularExpression(
         pattern: #"^\[INFO\] 自动选优: ([0-9]+)/([0-9]+)$"#)
 
