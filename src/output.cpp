@@ -50,8 +50,9 @@ bool valid_numbers(const TranscriptionResult& result) {
     }
     for (const auto& review : result.decoding_reviews) {
         if (!valid_time(review.start_ms) || !valid_time(review.end_ms) ||
-            review.end_ms < review.start_ms || !std::isfinite(review.original_score) ||
-            !std::isfinite(review.candidate_score)) return false;
+            review.end_ms < review.start_ms ||
+            (review.original_score && !std::isfinite(*review.original_score)) ||
+            (review.candidate_score && !std::isfinite(*review.candidate_score))) return false;
     }
     return true;
 }
@@ -261,9 +262,13 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
                 write_json_string(os, review.original_text);
                 os << ", \"candidate_text\": ";
                 write_json_string(os, review.candidate_text);
-                os << ", \"original_score\": " << std::setprecision(6) << review.original_score
-                   << ", \"candidate_score\": " << review.candidate_score
-                   << ", \"selected\": " << (review.selected ? "true" : "false")
+                os << ", \"original_score\": ";
+                if (review.original_score) os << std::setprecision(6) << *review.original_score;
+                else os << "null";
+                os << ", \"candidate_score\": ";
+                if (review.candidate_score) os << std::setprecision(6) << *review.candidate_score;
+                else os << "null";
+                os << ", \"selected\": " << (review.selected ? "true" : "false")
                    << ", \"rejection_reasons\": [";
                 for (size_t j = 0; j < review.rejection_reasons.size(); ++j) {
                     if (j) os << ", ";

@@ -36,8 +36,8 @@ struct DecodingReview {
     double end_ms = 0.0;
     std::string original_text;
     std::string candidate_text;
-    double original_score = 0.0;
-    double candidate_score = 0.0;
+    std::optional<double> original_score;
+    std::optional<double> candidate_score;
     bool selected = false;
     std::vector<std::string> rejection_reasons;
 };

@@ -9,6 +9,7 @@
 | `asr-tool <文件>` | 文件路径是必填输入。支持 `-o`、`-f`、`-p`、`-l`、`-m` 和 `--no-speakers`。默认在原文件旁输出文本，重名时追加序号 | 显式 `-f` 优先于输出扩展名。原文件路径与指向原文件的路径返回 1，其他已占用的 `-o` 路径返回 4。退出码 `0/1/2/3/4` 对应成功、参数或输入、FFmpeg、模型、转写或输出错误 |
 | macOS 文件取消 | 文件任务可用 `Ctrl-C` 或向 CLI 发送 `SIGTERM` 取消。取消返回 130，可对同一原音重试 | FFmpeg 转码被取消时回收子进程并清理暂存。ASR 支持协作中止，VAD 和说话人分析在阶段返回时检查取消。最终成稿发布前再次检查取消 |
 | 文件 JSON | `segments` 提供 `start`、`end`、`text` 和说话人等字段，时间单位为秒。根字段 `duration` 给出输入总时长，`speakers_available` 表示有无可用的说话人分析 | `speaker: null` 与 `overlap` 保留未知和重叠证据。`confidence` 为数值或 `null`，缺失置信度的段落标记 `needs_review` 并带 `confidence_unavailable` 原因。可能有近似时间、纠错前后文本与诊断 |
+| 文件 JSON 的 `decoding_reviews` | 记录窗口候选及是否采纳 | `original_score` 和 `candidate_score` 为数值或 `null`。比较分数增益时双方评分均须存在 |
 | 文件 JSON 的 `paragraphs` | 每段包含稿件内的 `id`、`start_ms`、`end_ms`、`speaker`、`overlap`、`timing` 和 `text`。同一份结果的 CLI 文本与桌面使用这些段落 | ID 从 0 开始，作用域为本次稿件。区间对应输入音轨的毫秒轴，结束点排除在外。`estimated` 表示解码定位，`approximate` 表示段内至少一处依赖补齐或插值 |
 | 文件 JSON 的 `source.sha256` | macOS CLI 对输入文件字节计算 SHA-256，转写结束时复核后写入。桌面读取同一字段并在回听前再次核对 | 素材由调用方提供。JSON 仅包含小写十六进制指纹。转写中发现素材变化时返回 4，无稿件发布。旧 JSON 和其他平台的该字段可能缺失 |
 | 桌面 `.asr.json` | 保留最终 `paragraphs`、`duration`、`speakers_available`、`source.sha256`，另有 `source.file_name` 和 `correction_fallback` | 文件名只存 basename，用于在稿件旁寻找原音。桌面和 Agent 均可按相同段落区间回听。内部诊断使用 CLI JSON |

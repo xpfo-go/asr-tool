@@ -425,6 +425,7 @@ void test_missing_confidence(const std::filesystem::path& directory) {
           std::find(result.segments[0].review_reasons.begin(), result.segments[0].review_reasons.end(),
                     "confidence_unavailable") != result.segments[0].review_reasons.end(),
           "missing confidence must be visible for review");
+    result.decoding_reviews.push_back({0, 1000, "hello", "hullo", std::nullopt, std::nullopt, false, {}});
     const auto output = directory / "missing-confidence.json";
     std::filesystem::remove(output);
     check(write_output(result, OutputFormat::Json, output), "missing confidence must serialize");
@@ -432,6 +433,8 @@ void test_missing_confidence(const std::filesystem::path& directory) {
     const std::string json(std::istreambuf_iterator<char>(file), {});
     check(json.find("\"confidence\": null") != std::string::npos,
           "missing confidence must be JSON null");
+    check(json.find("\"original_score\": null, \"candidate_score\": null") != std::string::npos,
+          "missing review scores must be JSON null");
     result.segments[0].confidence = 0.0;
     check(result.segments[0].confidence.has_value(), "zero confidence must remain available");
     file.close();

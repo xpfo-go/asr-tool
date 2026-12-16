@@ -6,8 +6,6 @@
 #include "speech_detector.hpp"
 #include "whisper_decoder.hpp"
 
-#include <whisper.h>
-
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -16,7 +14,7 @@
 
 namespace {
 
-using whisper_decoder::DecodeResult;
+using DecodeResult = SpeechDecodeResult;
 
 constexpr double SAMPLE_RATE = 16000.0;
 #ifdef ASR_EXPERIMENT_VAD_THRESHOLD
@@ -27,7 +25,7 @@ constexpr float VAD_THRESHOLD = 0.5f;
 
 struct WindowResult {
     DecodeResult decoded;
-    whisper_decoder::PromptContext prompt;
+    SpeechPromptContext prompt;
     std::vector<std::string> reasons;
     bool local_review = false;
 };
@@ -54,7 +52,7 @@ void record_review(TranscriptionResult& result, const SpeechWindow& window,
 }  // namespace
 
 struct Transcriber::Impl {
-    std::unique_ptr<whisper_decoder::Decoder> decoder;
+    std::unique_ptr<SpeechDecoder> decoder;
     std::unique_ptr<SpeechDetector> vad;
     std::string language;
     std::string prompt;
@@ -65,7 +63,8 @@ struct Transcriber::Impl {
 
 Transcriber::Transcriber(const std::string& model_path, const std::string& language,
                          const std::string& prompt, Backend backend, bool speakers,
-                         std::unique_ptr<SpeechDetector> detector)
+                         std::unique_ptr<SpeechDetector> detector,
+                         std::unique_ptr<SpeechDecoder> decoder)
     : impl_(std::make_unique<Impl>()) {
     impl_->language = language;
     impl_->prompt = prompt;
@@ -88,7 +87,8 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
         error_message_ = "本地 VAD 模型缺失或损坏，请运行 asr-tool --prepare-models";
         return;
     }
-    impl_->decoder = std::make_unique<whisper_decoder::Decoder>(model_path, backend, speakers);
+    impl_->decoder = decoder ? std::move(decoder)
+                             : std::make_unique<whisper_decoder::Decoder>(model_path, backend, speakers);
     if (!impl_->decoder->is_ready()) {
         error_message_ = "无法加载模型: " + model_path;
         return;
@@ -209,7 +209,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         if (window.audio.start_ms - previous_end > 5000.0) {
             history.clear();
         }
-        whisper_decoder::PromptContext prompt{history, impl_->prompt};
+        SpeechPromptContext prompt{history, impl_->prompt};
         const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
         const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
         const auto& settings = impl_->decoding_settings;
@@ -218,7 +218,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                                               0, previous_language, cancelled);
         ++result.decoded_windows;
         const auto confident_language = decoded.confident_language;
-        bool review = !decoded.success || decoded.confidence < settings.review_threshold || decoded.repetitive;
+        bool review = !decoded.success || (decoded.confidence && *decoded.confidence < settings.review_threshold) || decoded.repetitive;
         bool correction_rejected = false;
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
         if (review) {
@@ -229,7 +229,8 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const auto guard = decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "";
             const bool safe = guard.empty();
             const bool score_supported =
-                retry.confidence > decoded.confidence + settings.correction_confidence_gain;
+                retry.confidence && decoded.confidence &&
+                *retry.confidence > *decoded.confidence + settings.correction_confidence_gain;
             const bool selected = retry.success && (!decoded.success ||
                 (safe && !retry.repetitive && retry.repetition <= decoded.repetition &&
                  score_supported));
@@ -241,7 +242,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                 }
                 decoded = retry;
             }
-            review = decoded.confidence < settings.review_threshold || decoded.repetitive;
+            review = (decoded.confidence && *decoded.confidence < settings.review_threshold) || decoded.repetitive;
             correction_rejected = retry.success && !safe;
         }
         if (!decoded.success) {
@@ -251,7 +252,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         if (!review && !confident_language.empty()) previous_language = confident_language;
         const size_t accepted_begin = result.full_text.size();
         std::vector<std::string> reasons;
-        if (decoded.confidence < settings.review_threshold) reasons.push_back("low_asr_confidence");
+        if (decoded.confidence && *decoded.confidence < settings.review_threshold) reasons.push_back("low_asr_confidence");
         if (decoded.repetitive) reasons.push_back("repetition");
         if (correction_rejected) reasons.push_back("correction_rejected");
         append_decoded_window(result, decoded.tokens, window, turns, decoded.confidence,
@@ -286,10 +287,11 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                                                 settings.retry_beam_size, {}, cancelled);
             const auto guard = correction_rejection_reason(decoded.text, retry.text);
             const bool safe = guard.empty();
-            const bool local_support = retry.confidence >= decoded.confidence &&
+            const bool local_support = retry.confidence && decoded.confidence && *retry.confidence >= *decoded.confidence &&
                 local_correction_is_supported(decoded.scores, retry.scores);
             const bool score_supported =
-                retry.confidence > decoded.confidence + settings.correction_confidence_gain || local_support;
+                (retry.confidence && decoded.confidence &&
+                 *retry.confidence > *decoded.confidence + settings.correction_confidence_gain) || local_support;
             const bool selected = retry.success && safe && !retry.repetitive &&
                                   retry.repetition <= decoded.repetition && score_supported;
             record_review(result, window, decoded, retry, guard, score_supported, selected);

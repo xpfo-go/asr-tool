@@ -57,6 +57,7 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
     auto* ctx = ctx_;
     check_cancelled(cancelled);
     DecodeResult result;
+    result.confidence = 0.0;
     auto params = whisper_full_default_params(beam_size > 0 ? WHISPER_SAMPLING_BEAM_SEARCH
                                                            : WHISPER_SAMPLING_GREEDY);
     params.language = language.c_str();

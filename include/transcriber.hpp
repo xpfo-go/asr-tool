@@ -2,6 +2,7 @@
 
 #include "cancellation.hpp"
 #include "speech_detector.hpp"
+#include "speech_decoder.hpp"
 #include "types.hpp"
 #include <filesystem>
 #include <memory>
@@ -14,7 +15,8 @@ public:
                          const std::string& prompt,
                          Backend backend,
                          bool speakers = true,
-                         std::unique_ptr<SpeechDetector> detector = nullptr);
+                         std::unique_ptr<SpeechDetector> detector = nullptr,
+                         std::unique_ptr<SpeechDecoder> decoder = nullptr);
     ~Transcriber();
 
     TranscriptionResult transcribe(const std::filesystem::path& audio_path,

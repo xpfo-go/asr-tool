@@ -285,6 +285,12 @@ if(BUILD_TESTING)
     target_include_directories(whisper_decoder_test PRIVATE include src)
     target_link_libraries(whisper_decoder_test PRIVATE whisper)
     add_test(NAME whisper_decoder COMMAND whisper_decoder_test)
+    add_executable(transcriber_decoder_test tests/transcriber_decoder_test.cpp
+        src/audio.cpp src/transcriber.cpp src/speech_detector.cpp src/vad.cpp src/whisper_decoder.cpp
+        src/meeting.cpp src/diarizer.cpp src/speaker_refinement.cpp)
+    target_include_directories(transcriber_decoder_test PRIVATE include)
+    target_link_libraries(transcriber_decoder_test PRIVATE whisper asr_sherpa Threads::Threads)
+    add_test(NAME transcriber_decoder COMMAND transcriber_decoder_test)
     add_executable(speech_detector_test tests/speech_detector_test.cpp src/speech_detector.cpp src/vad.cpp)
     target_include_directories(speech_detector_test PRIVATE include)
     target_link_libraries(speech_detector_test PRIVATE whisper asr_sherpa)
