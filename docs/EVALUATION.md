@@ -503,6 +503,31 @@ and resource records are in `.cache/evaluation/firered-shared-ascend-continued/`
 The script SHA-256 is `2dd152630a76f2cf097a17242a49034704d8b3ed8a90d01542173cc1b98edc04`.
 It overwrites its per-case files if rerun, so preserve them before resuming.
 
+#### Further continuation attempt (2026-12-17)
+
+The seven unfinished recordings were scheduled in a new output directory,
+preserving the earlier completed and interrupted files. The binary SHA-256
+and complete input manifest matched the preceding continuation. The first
+recording, `spk20-ses1`, reached the second of four transcription windows
+before macOS memory pressure reached level 2. The resource guard stopped the
+process after 13.41 seconds. Sampled peak process-tree RSS was 1,874,558,976
+bytes. No complete result was produced or scored, and the four-recording
+aggregate above remains unchanged. The same recording had also been stopped
+by the guard in the preceding attempt. Memory pressure is host-wide, and this
+observation does not establish the cause of the pressure or a safe lower-memory
+configuration.
+
+The developer-only FireRed decoder currently holds one Sherpa recognizer for
+the transcription and creates an offline stream for each window. Further
+evaluation needs a measured approach that reduces peak memory or a host state
+with sufficient headroom, while retaining identical audio, windowing and
+scoring for comparison. The new script, manifest, interrupted model log and
+runner log are in `.cache/evaluation/firered-shared-ascend-remaining/`. Their
+SHA-256 values are `e5ef850ce31db3075cfbdca85d71f86d5907d9ba30df8e2dc2c48eee9c892ce9`,
+`ec9948859422a30fa8ddea8527defe7fc113a97cdd576910147eb236cbe8a619`,
+`25a597ea8be4eeb9f188ba753fd5f70a1454f8e425e2be673dc9cacd10dcc4e9` and
+`5063c9e8225a3cb28e2bf29b443f111d47b8dd210e000ded8677da574a5229a4`.
+
 ### English word scoring on mixed speech (2026-12-17)
 
 The evaluation report now includes `english_wer` and its insertion, deletion,

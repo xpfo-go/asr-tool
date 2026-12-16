@@ -83,6 +83,8 @@ MCP 文件任务可传术语提示，真实 CLI 集成已验证提示词和说�
 
 共享流程与此前 SDK 路径在四条 ASCEND 开发录音上的字符错误分别为 138/1264 和 141/1264，英文词错误为 57/163 和 60/163。其余回放两次因本机内存压力中止，尚无完整集合结论。 [实验记录](EVALUATION.md#continuation-on-shorter-recordings-2026-12-17)
 
+再次续跑剩余录音时，首条在第二个转写窗口触发本机内存压力保护，未得到完整结果。评测需降低峰值内存或等待足够的本机资源，已保留中止日志。 [实验记录](EVALUATION.md#further-continuation-attempt-2026-12-17)
+
 混说评测增加英文词错误数与 `english_wer`，用于观察英文词粘连。单条 ASCEND 开发录音的 FireRed 得分为 46/68，配对 Whisper 为 71/68。参考稿含未知标记，两个路径的模型与配置不同，此结果用于开发排查。 [计分规则](04-testing/04-benchmark.md#计分与计时) · [研究记录](EVALUATION.md#english-word-scoring-on-mixed-speech-2026-12-17)
 
 本地 Qwen3 0.6B 的英文空格恢复实验未产生可采纳的修复。添加提示示例后有三处改动字母，被完整性检查拒绝，五个已正确单词对照保持原样。 [实验记录](EVALUATION.md#qwen3-06b-word-spacing-screen-2026-12-17)
