@@ -2797,3 +2797,45 @@ Scripts, model checks, input WAVs, outputs and resource logs are retained under
 Mixed output SHA-256 values are
 `149c6c7c5853764ea5b0e5d58ba32c91f32e0e27f02feccf2bc7258aa09b9639` and
 `4bd02967a0d41745b10702e424ddd2d5cfe652f4182f2c1d556af11a31818fc5`.
+
+#### English-only streaming candidate
+
+The English-only Sherpa Zipformer 2023-06-26 int8 model was screened on the
+same 30 English development recordings and with the same unpaced procedure.
+Its normalized WER was 102/333 (30.63%), compared with 150/333 (45.05%) for
+the bilingual baseline. It recovered the full reference sentence for row 320
+and “Screw the round cap on as tight as needed” for row 4115, but still missed
+words and names elsewhere. Total inference was 7.26 seconds for the fixed audio
+and sampled peak RSS was 261,292,032 bytes, with pressure level 1. This model
+does not handle Chinese speech, and the screen does not test automatic language
+routing, mixed speech, real-time latency or independent acceptance data. It is a
+candidate for a user-selected English path, not a replacement for the bilingual
+default. The model card declares Apache-2.0. [Model](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26)
+
+The pinned model revision was `672fbf1b30579d6585301139bb363f42a0ad4a24`.
+The downloaded ONNX files matched published LFS hashes. Scripts, outputs and
+resource logs are under `.cache/evaluation/starling-stream-screen/` and weights
+are under `.cache/evaluation/english-stream-model/`. The result JSON SHA-256 is
+`fa273d53ad4b3da52b07cae110531a58b8a440e2f552b11598eb7b0024e5cca2`.
+
+Five selected recordings were also replayed at audio speed through the actual
+CLI live pipeline with `-l en` and the real Whisper reviewer. For the candidate,
+an isolated model directory mapped its files to the filenames expected by the
+current streaming loader. The loader also received the existing bilingual BPE
+vocabulary, though no hotwords were supplied. This is a research substitution,
+not a supported model installation or a mixed-language test. The capture
+substitute signals stop immediately at the end of each file. Both model runs
+on each recording used the same input and review configuration, but execution
+timing and reviewer outcomes varied from earlier experiments.
+
+Final normalized WER across the five selected cases was 11/55 for the baseline
+and 1/55 for the English candidate. The difference came from row 4620, where
+the baseline finalized “SONGS” after rejecting review and the candidate accepted
+the full reviewed sentence. Four other paired final outputs matched. All ten
+runs completed with network denied. Sampled peak RSS ranged from 1,255,849,984
+to 1,496,514,560 bytes and memory pressure remained at level 1. These cases were
+selected to investigate known errors, and the short stop-at-EOF setup cannot
+establish production accuracy, automatic language selection or meeting latency.
+The CLI event logs, scripts, model mapping and resource records are retained in
+`.cache/evaluation/english-live-screen/`, with records SHA-256
+`598c045c1a4b5351d1e989aed0f9d55466871e7f02b166b01da776ac5870d5fd`.
