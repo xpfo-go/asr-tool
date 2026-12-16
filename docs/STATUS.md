@@ -29,7 +29,7 @@ OPUS-MT 双向模型完成同一组短句筛查，单句 CPU 推理为 0.232–0
 
 OPUS-MT 币种上下文实验中，10 条金额句的人工显式人民币版本均保留人民币及金额。另一组反例显示，擅自补充人民币可能改变美元金额或非币种内容，尚未形成可用于产品的自动处理规则。 [实验记录](EVALUATION.md#opus-mt-currency-context-screen-2026-12-17)
 
-CoVoST 2 英译中验证集抽取 30 条进行离线筛查，候选出现无中生有的货币单位和术语改写，参考译文也有错误。一个真实录音经 CLI 转写后再单独翻译复现了货币单位错误。实时翻译链和会议场景验收仍待完成。 [实验记录](EVALUATION.md#covost-2-english-to-chinese-development-screen-2026-12-17)
+CoVoST 2 英译中验证集抽取 30 条进行离线筛查。初次实验遗漏模型要求的目标语言标记，导致一条真实录音的译文凭空加入货币单位。补充标记后该错误消失，另有术语改写和操作指令误译，参考译文也有错误。实时翻译链和会议场景验收仍待完成。 [实验记录](EVALUATION.md#target-language-token-follow-up)
 
 Qwen3 1.7B Q8 翻译实验在首条响应后触发本机内存压力保护，未完成十条对比。Ollama 无法直接将该 Q8 权重转换为 Q4。 [实验记录](EVALUATION.md#qwen3-17b-translation-load-screen-2026-12-17)
 

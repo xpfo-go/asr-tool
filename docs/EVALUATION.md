@@ -2122,6 +2122,11 @@ and the result SHA-256 is `0fa4659effa349d3edcaac213bdff0f6dd4d6e3a07f5fbf732e1a
 
 ### OPUS-MT bilingual translation screen (2026-12-17)
 
+**Correction:** The English-to-Chinese inputs in this screen omitted the target
+language token required by the model card. A paired follow-up using
+`>>cmn_Hans<<` is recorded in the CoVoST 2 screen below. The earlier outputs
+remain as evidence of that configuration, not a properly configured baseline.
+
 The same ten synthetic sentences above were translated with Marian models
 `Helsinki-NLP/opus-mt-zh-en` and `Helsinki-NLP/opus-mt-en-zh`, downloaded from
 ModelScope and checked against its file hashes. The `pytorch_model.bin` SHA-256
@@ -2473,6 +2478,7 @@ source transcripts or translation quality. The upstream TSV archive SHA-256 is
 
 The prior OPUS-MT English-to-Chinese model was run offline on the 30 reference
 source sentences, using CPU with four PyTorch threads and `max_new_tokens=128`.
+This first run omitted the target-language token required by the model card.
 All generations ended in EOS. Model loading took 0.816 seconds, individual
 inference took 0.170–0.423 seconds with a 0.240-second median and 0.356-second
 nearest-rank P95. The complete process took 11.025 seconds and sampled peak
@@ -2515,3 +2521,37 @@ The OPUS weights SHA-256 is
 The reference data is retained for local research and has not been added to
 the repository. The candidate remains unsuitable for stable subtitles pending
 better critical-fact handling and broader evaluation.
+
+#### Target-language token follow-up
+
+The model card requires an initial target-language token. The earlier
+English-to-Chinese probes omitted it. `>>cmn_Hans<<` is present in the local
+tokenizer vocabulary as token 5, distinct from unknown token 1. The same 30
+source sentences were rerun with that token prepended, all other inference
+settings and the local weights held constant. [Model card](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh)
+
+Twenty-two outputs differed from the untagged run. The tagged translation of
+“She gave them each a half to make them work together” became “她给她们每人一半
+让他们一起工作”, removing the invented monetary unit. Feeding the actual CLI
+JSON text from the selected recording to the tagged model separately produced
+the same corrected output. “Lisp Machine Manual” became “Lisp 机器手册”, while
+“Metal Party” still became “金属党”. The tagged output for “Screw the round cap
+on as tight as needed” was “去他的圆帽,只要需要就紧”, which fails to convey
+the instruction. These examples do not establish an overall quality rate or
+that all facts are preserved.
+
+All 30 generations ended in EOS. Model loading took 0.821 seconds and
+individual inference took 0.166–0.422 seconds, with a 0.247-second median
+and 0.325-second nearest-rank P95. The process took 10.331 seconds, sampled
+peak process-tree RSS was 732,119,040 bytes and memory pressure remained at
+level 1. The separate tagged inference on the actual CLI text took 0.216 seconds
+after loading. The experiment is sequential and does not measure the complete
+real-time pipeline.
+
+The tagged inputs, outputs, scripts and resource logs are in
+`.cache/evaluation/covost2-opus-en-zh-tagged-dev/`. The 30-result JSON SHA-256
+is `cb451caef919413eac0868fb40898b59e0a0a7b3c1a527178ddd34109209fcd2`.
+The separate CLI-text translation JSON SHA-256 is
+`99074a353140b104e3a72b7d4a8439178690b311e836115cf6526d6472e8d247`.
+The 30 samples remain a development screen. Translation publication and the
+meeting acceptance criteria remain unverified.
