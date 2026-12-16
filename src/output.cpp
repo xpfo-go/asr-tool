@@ -1,6 +1,7 @@
 #include "output.hpp"
 
 #include "live.hpp"
+#include "meeting.hpp"
 #include "types.hpp"
 #include "temporary_directory.hpp"
 
@@ -127,15 +128,15 @@ void write_json_string(std::ostream& os, const std::string& text) {
     os << '"';
 }
 
-std::string speaker_label(const Segment& segment, bool available) {
+std::string speaker_label(int speaker, bool overlap, bool available) {
     if (!available) {
         return "";
     }
-    if (segment.overlap) {
+    if (overlap) {
         return "[重叠发言] ";
     }
-    return segment.speaker < 0 ? "[说话人不确定] " :
-           "[说话人 " + std::to_string(segment.speaker + 1) + "] ";
+    return speaker < 0 ? "[说话人不确定] " :
+           "[说话人 " + std::to_string(speaker + 1) + "] ";
 }
 
 void write_to_stream(std::ostream& os, const TranscriptionResult& result,
@@ -143,32 +144,12 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
     switch (format) {
         case OutputFormat::Text: {
             if (!result.segments.empty()) {
-                Segment paragraph;
-                const auto flush = [&]() {
-                    const auto text = trim_copy(paragraph.text);
-                    if (text.empty()) return;
+                for (const auto& paragraph : transcript_paragraphs(result.segments)) {
                     if (result.speakers_available)
-                        os << '[' << ms_to_vtt_time(paragraph.start_ms) << "] ";
-                    os << speaker_label(paragraph, result.speakers_available) << text << '\n';
-                };
-                for (const auto& seg : result.segments) {
-                    if (trim_copy(seg.text).empty()) continue;
-                    const bool same_speaker = paragraph.speaker == seg.speaker && paragraph.overlap == seg.overlap;
-                    if (!paragraph.text.empty() && same_speaker &&
-                        seg.start_ms >= paragraph.end_ms && seg.start_ms - paragraph.end_ms <= 1500.0 &&
-                        seg.end_ms - paragraph.start_ms <= 30000.0) {
-                        const auto last = static_cast<unsigned char>(paragraph.text.back());
-                        const auto first = static_cast<unsigned char>(seg.text.front());
-                        if (last < 128 && first < 128 && std::isalnum(last) && std::isalnum(first))
-                            paragraph.text += ' ';
-                        paragraph.text += seg.text;
-                        paragraph.end_ms = seg.end_ms;
-                    } else {
-                        flush();
-                        paragraph = seg;
-                    }
+                        os << '[' << ms_to_vtt_time(paragraph.audio.start_ms) << "] ";
+                    os << speaker_label(paragraph.speaker, paragraph.overlap, result.speakers_available)
+                       << paragraph.text << '\n';
                 }
-                flush();
             } else {
                 const std::string text = trim_copy(result.full_text);
                 if (!text.empty()) {
@@ -218,6 +199,25 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
                 os << "\n";
             }
             os << "  ],\n";
+
+            const auto paragraphs = transcript_paragraphs(result.segments);
+            os << "  \"paragraphs\": [";
+            for (size_t i = 0; i < paragraphs.size(); ++i) {
+                const auto& paragraph = paragraphs[i];
+                if (i) os << ',';
+                os << "\n    {\"id\": " << i
+                   << ", \"start_ms\": " << std::llround(paragraph.audio.start_ms)
+                   << ", \"end_ms\": " << std::llround(paragraph.audio.end_ms)
+                   << ", \"speaker\": ";
+                if (paragraph.speaker < 0) os << "null";
+                else write_json_string(os, "speaker_" + std::to_string(paragraph.speaker + 1));
+                os << ", \"overlap\": " << (paragraph.overlap ? "true" : "false")
+                   << ", \"timing\": \"" << (paragraph.approximate_timing ? "approximate" : "estimated")
+                   << "\", \"text\": ";
+                write_json_string(os, paragraph.text);
+                os << '}';
+            }
+            os << "\n  ],\n";
 
             os << "  \"language\": ";
             write_json_string(os, result.language);
@@ -302,7 +302,7 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
                 os << "}";
             }
             os << "\n  ],\n";
-            os << "  \"duration\": " << std::fixed << std::setprecision(2)
+            os << "  \"duration\": " << std::fixed << std::setprecision(3)
                << result.duration_seconds << "\n";
             os << "}\n";
             break;
@@ -314,7 +314,7 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
                 os << (i + 1) << "\n";
                 os << ms_to_srt_time(seg.start_ms) << " --> "
                    << ms_to_srt_time(seg.end_ms) << "\n";
-                os << speaker_label(seg, result.speakers_available) << seg.text << "\n\n";
+                os << speaker_label(seg.speaker, seg.overlap, result.speakers_available) << seg.text << "\n\n";
             }
             break;
         }
@@ -325,7 +325,7 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
                 const auto& seg = result.segments[i];
                 os << ms_to_vtt_time(seg.start_ms) << " --> "
                    << ms_to_vtt_time(seg.end_ms) << "\n";
-                write_vtt_text(os, speaker_label(seg, result.speakers_available) + seg.text);
+                write_vtt_text(os, speaker_label(seg.speaker, seg.overlap, result.speakers_available) + seg.text);
                 os << "\n\n";
             }
             break;

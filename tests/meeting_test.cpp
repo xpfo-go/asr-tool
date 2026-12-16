@@ -315,6 +315,18 @@ void test_readable_text(const std::filesystem::path& directory) {
           "paragraphs preserve wording, unknown speakers, language spacing, and long pauses");
     check(result.segments.size() == 7 && result.segments[0].needs_review,
           "readable rendering must not rewrite diagnostic segments");
+
+    result.duration_seconds = 7;
+    result.segments[1].review_reasons = {"timing_approximate"};
+    const auto json_path = directory / "readable.json";
+    check(write_output(result, OutputFormat::Json, json_path), "write structured transcript");
+    std::ifstream json_file(json_path);
+    const std::string json((std::istreambuf_iterator<char>(json_file)), {});
+    check(json.find("\"paragraphs\": [") != std::string::npos &&
+          json.find("{\"id\": 0, \"start_ms\": 0, \"end_ms\": 1000, \"speaker\": \"speaker_1\", \"overlap\": false, \"timing\": \"approximate\", \"text\": \"Hello world.\"}") != std::string::npos &&
+          json.find("{\"id\": 2, \"start_ms\": 1500, \"end_ms\": 2000, \"speaker\": null, \"overlap\": false, \"timing\": \"estimated\", \"text\": \"Unknown.\"}") != std::string::npos &&
+          json.find("{\"id\": 4, \"start_ms\": 6000, \"end_ms\": 7000") != std::string::npos,
+          "JSON must expose the same paragraphs, millisecond intervals, and timing quality");
 }
 
 void test_output(const std::filesystem::path& directory) {

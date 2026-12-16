@@ -158,4 +158,28 @@ final class DictationCoreTests: XCTestCase {
         XCTAssertFalse(MeetingDocument.isLightEdit("这个项目不能延期。", "这个项目可以延期。"))
         XCTAssertFalse(MeetingDocument.isLightEdit("明天下午开会。", "会议决定下个月统一执行新的采购政策。"))
     }
+
+    func testMeetingReadsCanonicalParagraphsWithoutRegrouping() throws {
+        let data = Data(#"""
+        {"duration":5,"speakers_available":true,
+         "segments":[{"text":"internal text","start":0,"end":4}],
+         "paragraphs":[
+          {"id":0,"start_ms":1250,"end_ms":2300,"speaker":"speaker_1","overlap":false,"timing":"estimated","text":"先说这一句。"},
+          {"id":1,"start_ms":2300,"end_ms":4200,"speaker":"speaker_1","overlap":false,"timing":"approximate","text":"再说下一句。"}]}
+        """#.utf8)
+        let document = try MeetingDocument(data: data)
+        XCTAssertEqual(document.paragraphs.map(\.id), [0, 1])
+        XCTAssertEqual(document.paragraphs.map(\.start), [1.25, 2.3])
+        XCTAssertEqual(document.paragraphs.map(\.end), [2.3, 4.2])
+        XCTAssertEqual(document.paragraphs.map(\.timing), [.estimated, .approximate])
+        XCTAssertEqual(document.text, "[00:00:01] [说话人 1] 先说这一句。\n[00:00:02] [说话人 1] 再说下一句。\n")
+    }
+
+    func testMeetingRejectsInvalidCanonicalInterval() {
+        let data = Data(#"""
+        {"duration":2,"segments":[],
+         "paragraphs":[{"id":0,"start_ms":1000,"end_ms":3000,"overlap":false,"timing":"estimated","text":"正文"}]}
+        """#.utf8)
+        XCTAssertThrowsError(try MeetingDocument(data: data))
+    }
 }

@@ -1,12 +1,15 @@
 import Foundation
 
 public struct MeetingParagraph {
+    public enum Timing: String, Decodable { case estimated, approximate }
+
     public let id: Int
     public let start: Double
     public var end: Double
     public let speaker: String?
     public let overlap: Bool
     public var text: String
+    public internal(set) var timing: Timing = .approximate
 }
 
 public struct MeetingDocument {
@@ -18,7 +21,18 @@ public struct MeetingDocument {
             let speaker: String?
             let overlap: Bool?
         }
+        struct Paragraph: Decodable {
+            let id: Int
+            let start_ms: Int64
+            let end_ms: Int64
+            let speaker: String?
+            let overlap: Bool
+            let timing: MeetingParagraph.Timing
+            let text: String
+        }
         let segments: [Segment]
+        let paragraphs: [Paragraph]?
+        let duration: Double?
         let speakers_available: Bool?
     }
     public var paragraphs: [MeetingParagraph]
@@ -26,6 +40,22 @@ public struct MeetingDocument {
     public init(data: Data) throws {
         let source = try JSONDecoder().decode(Source.self, from: data)
         speakers = source.speakers_available ?? false
+        if let canonical = source.paragraphs {
+            paragraphs = try canonical.enumerated().map { index, paragraph in
+                guard let duration = source.duration, duration.isFinite,
+                      paragraph.id == index, paragraph.start_ms >= 0,
+                      paragraph.end_ms >= paragraph.start_ms,
+                      Double(paragraph.end_ms) <= (duration * 1_000).rounded(),
+                      !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw DecodingError.dataCorrupted(.init(codingPath: [],
+                        debugDescription: "Invalid transcript paragraph at index \(index)"))
+                }
+                return MeetingParagraph(id: paragraph.id, start: Double(paragraph.start_ms) / 1_000,
+                                        end: Double(paragraph.end_ms) / 1_000, speaker: paragraph.speaker,
+                                        overlap: paragraph.overlap, text: paragraph.text, timing: paragraph.timing)
+            }
+            return
+        }
         paragraphs = []
         for segment in source.segments {
             let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -33,6 +33,16 @@ struct ScoredToken {
     double probability = -1.0;
 };
 
+struct TranscriptParagraph {
+    TimeRange audio;
+    std::string text;
+    int speaker;
+    bool overlap;
+    bool approximate_timing;
+};
+
+std::vector<TranscriptParagraph> transcript_paragraphs(const std::vector<Segment>& segments);
+
 std::vector<SpeechWindow> plan_speech_windows(
     const std::vector<TimeRange>& speech, double duration_ms,
     const std::vector<SpeakerTurn>& turns = {});

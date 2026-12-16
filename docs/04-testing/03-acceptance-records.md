@@ -30,6 +30,12 @@ M2 Pro、16 GB、macOS 15.4.1。候选构建自 `1bffba6` 上的桌面工作区�
 
 同一 11 秒 S1 的 helper 试跑中，Core ML 到 ready 为 41.94 秒（包内）和 42.15 秒（禁网原生构建），Metal 试跑为 9.13 秒（包内，禁网，以隔离模型目录省略 Core ML 编码器）。包内 Core ML 与 Metal 的完整回放分别为 11.67 秒、12.27 秒，STOP 到 run_end 为 1.15 秒、1.43 秒。Core ML 进程采样停在模型载入。两次包内回放都保留关键句。该对照采用单条公开英文音频，保留现有默认后端，真实听写、中文质量与冷暖启动分布仍需分别测量。
 
+## 2026-12-16 桌面与 CLI 会议段落
+
+- **AGT-02 公开文件子项通过。** M2 Pro、16 GB、macOS 15.4.1，禁网，S1，Whisper large-v3-turbo Q8 使用 Metal，归属使用 ERes2Net，纠错关闭。签名候选 App 的文件回放与包内 CLI JSON 逐段核对。7 个段落的正文、显示起始时间和归属标签一致，JSON 段落 ID 连续，毫秒区间均在原音范围内。完整关键句和原音哈希均保留。App SHA-256 为 `8657c587626fa8b49d9190e0952afa369c988b10a2bd2cbbcbbf44cc505f3500`，包内 CLI 为 `96934213eb328d79c28169ba9aabae513fc65c781e32173181b4f9ed1fc4617f`。S1 是一人演说，回听和多人归属准确度仍待验收。
+- **自动回归通过。** 先复现 CLI 缺少统一段落、Swift 忽略统一段落并接受越界输入。共用分段后，10 项 CTest、33 项 Swift 测试通过。新用例覆盖中英拼接、段落时间、归属未知、近似定位、越界及旧 JSON。
+- **ASCEND 混说评测受阻。** 已用仓库锁定的两个 Parquet 校验并生成 18 组回放、586 条真实片段，时长 3,098 秒含回放间隔。独立评测选择 `ascend-*-mixed-acceptance` 的 7 组片段，用 Metal、关闭归属、禁网。首场运行时系统内存压力为 2，评测器终止任务，无新分数。`prepare --corpus ascend-mixed --download` 完成，恢复后可以用同一个模型目录和 `--acceptance --cases 'ascend-*-mixed-acceptance' --no-speakers --deny-network` 重跑。 [计分方法](04-benchmark.md) · [数据来源与命令](../EVALUATION.md)
+
 ## 2026-12-15 项目梳理与公开样本冒烟
 
 环境为 Apple Silicon M2 Pro、macOS 15.4.1，模型已缓存。源码基线为 `1144819` 加已有桌面工作区。CLI、helper 使用下表注明的本机产物。公开回放在系统进程配置中禁止网络，设备现场验证另行记录。

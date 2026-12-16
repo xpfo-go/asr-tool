@@ -105,6 +105,38 @@ std::vector<uint32_t> wording(const std::string& text) {
 
 }  // namespace
 
+std::vector<TranscriptParagraph> transcript_paragraphs(const std::vector<Segment>& segments) {
+    std::vector<TranscriptParagraph> paragraphs;
+    for (const auto& segment : segments) {
+        if (std::all_of(segment.text.begin(), segment.text.end(),
+                        [](unsigned char c) { return std::isspace(c); })) continue;
+
+        const auto& reasons = segment.review_reasons;
+        const bool approximate = std::find(reasons.begin(), reasons.end(), "timing_approximate") != reasons.end();
+        if (!paragraphs.empty()) {
+            auto& previous = paragraphs.back();
+            if (previous.speaker == segment.speaker && previous.overlap == segment.overlap &&
+                segment.start_ms >= previous.audio.end_ms && segment.start_ms - previous.audio.end_ms <= 1500 &&
+                segment.end_ms - previous.audio.start_ms <= 30000) {
+                if (ascii_word(previous.text.back()) && ascii_word(segment.text.front())) previous.text += ' ';
+                previous.text += segment.text;
+                previous.audio.end_ms = segment.end_ms;
+                previous.approximate_timing |= approximate;
+                continue;
+            }
+        }
+        paragraphs.push_back({{segment.start_ms, segment.end_ms}, segment.text, segment.speaker,
+                              segment.overlap, approximate});
+    }
+    for (auto& paragraph : paragraphs) {
+        const auto is_text = [](unsigned char c) { return !std::isspace(c); };
+        const auto first = std::find_if(paragraph.text.begin(), paragraph.text.end(), is_text);
+        const auto last = std::find_if(paragraph.text.rbegin(), paragraph.text.rend(), is_text).base();
+        paragraph.text = std::string(first, last);
+    }
+    return paragraphs;
+}
+
 namespace {
 
 std::string correction_guard(const std::string& original, const std::string& candidate,
