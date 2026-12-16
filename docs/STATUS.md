@@ -71,6 +71,8 @@ MCP 文件任务可传术语提示，真实 CLI 集成已验证提示词和说�
 
 文件段落可表达缺失置信度，JSON 使用 `null` 并标记待复核。实时复核遇到缺失置信度时保留原稿。FireRed AED 已作为 macOS 评测适配器通过真实文件转写流程，在单组 ASCEND 开发录音上 CER 为 15.27%，存在英文词粘连。SDK 返回的 token 在粘连片段中缺少可直接恢复的词边界。正常入口、细粒度时间定位、术语提示和解码中取消仍待解决。桌面和 MCP 读取段落时不展示置信度诊断，Agent 可通过 CLI JSON 获取。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-firered-真实模型注入验证)
 
+共享流程在另一条 ASCEND 开发录音上 CER 为 15.25%，此前 SDK 路径为 16.28%，两者英文词错误分别为 30/65 和 34/65。11 组回放在第二组因本机内存压力中止，尚无完整集合结论。 [实验记录](EVALUATION.md#shared-firered-flow-on-an-additional-ascend-recording-2026-12-17)
+
 混说评测增加英文词错误数与 `english_wer`，用于观察英文词粘连。单条 ASCEND 开发录音的 FireRed 得分为 46/68，配对 Whisper 为 71/68。参考稿含未知标记，两个路径的模型与配置不同，此结果用于开发排查。 [计分规则](04-testing/04-benchmark.md#计分与计时) · [研究记录](EVALUATION.md#english-word-scoring-on-mixed-speech-2026-12-17)
 
 本地 Qwen3 0.6B 的英文空格恢复实验未产生可采纳的修复。添加提示示例后有三处改动字母，被完整性检查拒绝，五个已正确单词对照保持原样。 [实验记录](EVALUATION.md#qwen3-06b-word-spacing-screen-2026-12-17)

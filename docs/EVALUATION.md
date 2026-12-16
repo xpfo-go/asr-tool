@@ -408,6 +408,38 @@ recording and a comparison of complete model paths, not an acceptance-set result
 or an isolated measurement of model quality. FireRed is not wired into normal
 CLI, desktop or MCP entry points, and its mid-decode cancellation is unverified.
 
+### Shared FireRed flow on an additional ASCEND recording (2026-12-17)
+
+The current shared-flow candidate was rebuilt at `e031646` and screened against
+the previously retained four-thread FireRed SDK result on the same ASCEND
+`spk12-ses1` development recording. Both used the same pinned int8 model,
+audio, reference, and three window boundaries. The shared flow includes its
+own audio preprocessing and assembly, so this compares complete paths. The
+reference and audio SHA-256 values match the earlier run.
+
+| Path | CER | English word errors | Elapsed | Sampled peak tree RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier SDK candidate | 63 / 387 = 16.28% | 34 / 65 | 16.45 s | 1,903,755,264 bytes |
+| Shared transcription flow | 59 / 387 = 15.25% | 30 / 65 | 18.45 s | 2,003,271,680 bytes |
+
+English word errors include recognition and spacing errors. Both outputs have
+concatenated English words, and this development recording is insufficient to
+establish a general improvement. The completed run denied network access,
+reported memory pressure level 1 and consistent elapsed clocks. A planned
+11-recording replay stopped during the second recording at pressure level 2,
+after 16.36 seconds and sampled peak tree RSS of 1,974,779,904 bytes. The host
+was also running Docker, whose backend was observed at approximately 5.9 GiB
+RSS after the stop. No aggregate was calculated. The remaining recordings need
+replay under suitable host conditions before comparing the complete set.
+
+The script, manifest, result, score, and both logs are retained in
+`.cache/evaluation/firered-shared-ascend-dev/`. The candidate binary SHA-256 is
+`62db1f69231ac66c2c7c176cde89bfff9ddbc208c8fa18e50535323fe611b7a3`,
+the script is `e5378a647b14d679a7f64ebcce4f9642e3f546d3be52f762749e4fc26e585b48`,
+and the manifest is `ec9948859422a30fa8ddea8527defe7fc113a97cdd576910147eb236cbe8a619`.
+The script starts at the first recording and overwrites its per-case logs and
+outputs, so preserve those files when continuing the incomplete replay.
+
 ### English word scoring on mixed speech (2026-12-17)
 
 The evaluation report now includes `english_wer` and its insertion, deletion,
