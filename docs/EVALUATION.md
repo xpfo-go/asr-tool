@@ -1619,6 +1619,55 @@ reports above.
 
 ## Interpretation and limits
 
+### Local Correction Model Screen (2026-12-16)
+
+Qwen3 0.6B Instruct Q8_0 was downloaded through the authorized local proxy from
+ModelScope repository `Qwen/Qwen3-0.6B-GGUF`, revision
+`6abe20cd0aed577f4d0b267935868ecae190aee9`. The 639,446,688-byte GGUF SHA-256
+is `9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`.
+The upstream repository declares Apache-2.0. An isolated Ollama 0.11.8
+instance used loopback port 11435, the Q8 model, and Metal. Inference had no
+external network access. The fixed 12-paragraph, 255-reference-character
+two-speaker ASCEND development control and the existing Gemma 3 4B run were
+used without changing the ASR transcript or reference.
+
+The real Swift `CorrectionClient` attempted all 12 dictation paragraphs. With
+the product's 2-second request budget, Qwen's median request took 0.158 seconds
+and maximum 0.203 seconds in the final measured run. One punctuation-only
+proposal was accepted, which leaves normalized character error unchanged. The
+other proposals were rejected or left unchanged. Both Gemma and Qwen therefore
+score **27/255 character errors, 10.59% CER**, after application safeguards.
+The Qwen meeting adapter took 2.32 seconds, returned a response that failed its
+paragraph identity/structure checks, and retained the original transcript. The
+scored fallback remains **27/255, 10.59% CER** and paragraph DER remains
+8.93%. No correction benefit is established.
+
+Two local packaging/format failures were isolated during the screen. The first
+Ollama Modelfile used the GGUF's empty default prompt template and a 96-token
+output cap. Adding the Qwen3 chat template, `/no_think`, and a larger output
+budget produced syntactically valid structured JSON, but the 0.6B model merged
+paragraph text and duplicated content while filling the requested IDs. A
+12-item schema constraint still produced this semantic mismatch. The app's
+existing validation rejected the actual meeting result and preserved the ASR
+transcript. A single-turn accepted proposal also included a `<think>` block;
+the rest of the output policy remains model-dependent. Increasing output
+length did not establish reliable editing.
+
+The model occupied 1.8 GB in Ollama's runner report, including runtime/KV
+allocations; this is not a sampled process RSS figure. macOS memory pressure
+reached level 2 during the first sequence of Qwen requests and returned to
+level 1 after the isolated Ollama service stopped. No throughput or general
+hardware-memory limit is inferred from this observation. Qwen is not adopted
+as the default. The original Gemma model remains the default and correction
+remains opt-in.
+
+The scored outputs, model packaging files, direct structured-response probe,
+and hashes remain in ignored `.cache/evaluation/macos-local-correction-model-reuse/`,
+`.cache/evaluation/models/qwen3-0.6b-gguf/`, and
+`.cache/evaluation/ollama-qwen3-0.6b/`. The reference and baseline score were
+recomputed with the repository evaluator before comparison. Source model card
+and license [ModelScope Qwen3-0.6B-GGUF](https://www.modelscope.cn/models/Qwen/Qwen3-0.6B-GGUF).
+
 ### ASCEND VAD Threshold 0.15 Screen (2026-12-16)
 
 The 0.3 application screen regressed the complete 11-group ASCEND development
