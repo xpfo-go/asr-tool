@@ -14,13 +14,15 @@ sys.path.insert(0, str(ROOT / 'adapters' / 'translation'))
 from live_translation import LiveTranslation, translation_complete, translation_repeats, validate_model_direction
 
 
-def controlled_worker(connection, direction, model_dir, started, release):
+def controlled_worker(connection, direction, model_dir, started, release, requests):
     connection.send(('ready',))
     while True:
         request = connection.recv()
         if request is None:
             return
         job, text = request
+        with requests.get_lock():
+            requests.value += 1
         if text == 'old':
             started.set()
             release.wait(5)
@@ -140,6 +142,7 @@ class LiveTranslationTests(unittest.TestCase):
         self.context = mp.get_context('spawn')
         self.started = self.context.Event()
         self.release = self.context.Event()
+        self.requests = self.context.Value('i', 0)
         self.events = []
         self.lock = threading.Lock()
         self.changed = threading.Condition(self.lock)
@@ -148,7 +151,7 @@ class LiveTranslationTests(unittest.TestCase):
                 self.events.append(value)
                 self.changed.notify_all()
         self.service = LiveTranslation('en-zh', '/unused', sink, worker=controlled_worker,
-                                       worker_args=(self.started, self.release), context=self.context)
+                                       worker_args=(self.started, self.release, self.requests), context=self.context)
 
     def tearDown(self):
         self.service.close(timeout=0)
@@ -170,6 +173,39 @@ class LiveTranslationTests(unittest.TestCase):
         self.assertGreaterEqual(translations[0]['latency_seconds'], 0)
         originals = [x['text'] for x in self.events if x['type'] in ('provisional', 'final')]
         self.assertEqual(originals, ['old', 'new'])
+
+    def test_unchanged_final_reuses_inflight_translation(self):
+        self.service.accept(event(1, 'old'))
+        self.assertTrue(self.started.wait(3))
+        self.service.accept(event(2, 'old', 'final'))
+        self.release.set()
+        self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation' for x in xs)))
+        self.service.close(timeout=1)
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([(x['source_revision'], x['text']) for x in translations],
+                         [(2, 'translated old')])
+        self.assertEqual(self.requests.value, 1)
+
+    def test_unchanged_queued_final_reuses_pending_slot(self):
+        self.service.accept(event(1, 'old'))
+        self.assertTrue(self.started.wait(3))
+        self.service.accept(dict(event(1, 'queued'), utterance_id=2))
+        self.service.accept(dict(event(2, 'queued', 'final'), utterance_id=2))
+        self.release.set()
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated queued' for x in xs)))
+        self.service.close(timeout=1)
+        translated = [x for x in self.events if x.get('text') == 'translated queued']
+        self.assertEqual([x['source_revision'] for x in translated], [2])
+        self.assertEqual(self.requests.value, 2)
+
+    def test_unchanged_final_after_result_reuses_translation(self):
+        self.service.accept(event(1, 'hello'))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated hello' for x in xs)))
+        self.service.accept(event(2, 'hello', 'final'))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('type') == 'translation' and
+                                                    x.get('source_revision') == 2 for x in xs)))
+        self.service.close(timeout=1)
+        self.assertEqual(self.requests.value, 1)
 
     def test_model_failure_keeps_original_and_identifies_interval(self):
         self.service.accept(event(1, 'error', 'final'))

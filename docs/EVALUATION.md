@@ -2055,6 +2055,27 @@ SHA-256 `9784973f78f4398479fae6ff230fc1f066bf6a4a06b56aa079bfbdfde9d3be67`,
 `400bec84e22e0f34c71e9955112bc22c7104ac68ba8bce0a1763c8d86fdf3918` and
 `6aef52cf7c0288835ded258dedc5af37e8e85512c51f4d090c50424503b7a629`.
 
+### Reusing an unchanged translation source (2026-12-17)
+
+The experimental translation adapter now reuses an in-flight or completed
+translation when a newer eligible revision has identical source text. The
+candidate is associated with the newer revision and its interval. A changed
+source invalidates the cached candidate. The in-flight request uses the newer
+revision's receipt time for its deadline. Controlled worker tests first exposed
+two model requests for an unchanged final, then verified one request for
+in-flight, queued and already-completed cases. Existing changed-source, timeout
+and worker-failure tests still pass. The translation suite has 25 passing tests
+and the complete CTest suite has 17 passing tests.
+
+With network denied and the existing OPUS English-to-Chinese model already
+loaded, a single source sentence produced `明天三点开会` in 0.157 seconds.
+An unchanged final revision reused that candidate in approximately 0.01 ms.
+This is one synthetic text input and excludes model startup, ASR, microphone,
+and translation-quality evaluation. The experimental adapter remains outside
+the normal product entry points. Script and output are retained in
+`.cache/evaluation/translation-reuse-real/`. The adapter SHA-256 is
+`42f976a2ef144b66d11f2e81c94176cb6250f06bdab9bb2b6e4757b705adcf57`.
+
 ### Text-stability preview screen (2026-12-17)
 
 An offline simulation tested whether an unchanged streaming hypothesis can

@@ -88,6 +88,7 @@ class LiveTranslation:
         self.changed = threading.Condition(self.lock)
         self.pending = OrderedDict()
         self.latest = {}
+        self.translations = {}
         self.active = None
         self.next_job = 1
         self.ready = False
@@ -218,6 +219,8 @@ class LiveTranslation:
                             if time.monotonic() - event['_received_at'] >= self.request_timeout:
                                 self._error(event, 'translation_timeout')
                             elif kind == 'result':
+                                if event['type'] != 'final':
+                                    self.translations[event['utterance_id']] = (event['text'], response[2])
                                 self.sink({'type': 'translation', 'utterance_id': event['utterance_id'],
                                            'source_revision': event['revision'], 'start': event['start'],
                                            'end': event['end'], 'direction': self.direction,
@@ -266,9 +269,18 @@ class LiveTranslation:
                 return
             self.latest[utterance] = (revision, event['type'] == 'final')
             self.pending.pop(utterance, None)
+            cached = self.translations.pop(utterance, None)
             if event['type'] != 'final' and event.get('reason') != 'endpoint':
                 return
             event = dict(event, _received_at=time.monotonic())
+            if cached and cached[0] == event['text']:
+                self.sink({'type': 'translation', 'utterance_id': utterance,
+                           'source_revision': revision, 'start': event['start'], 'end': event['end'],
+                           'direction': self.direction, 'status': 'candidate', 'text': cached[1],
+                           'latency_seconds': time.monotonic() - event['_received_at']})
+                if event['type'] != 'final':
+                    self.translations[utterance] = cached
+                return
             if not event['text'].strip():
                 if event['type'] == 'final' and event.get('reason') == 'correction_rejected' and event.get('review_text', '').strip():
                     self._error(event, 'translation_source_unavailable')
@@ -276,6 +288,12 @@ class LiveTranslation:
             if len(event['text'].encode('utf-8')) > 4096:
                 self._error(event, 'translation_input_too_long')
             else:
+                if self.active:
+                    job, active_event = self.active
+                    if (active_event['utterance_id'] == utterance and
+                            active_event['text'] == event['text']):
+                        self.active = (job, event)
+                        return
                 if self.failed:
                     self._restart_failed_worker()
                 if self.failed:
@@ -305,6 +323,7 @@ class LiveTranslation:
                     self._error(event, 'translation_deadline')
             self.closed = True
             self.pending.clear()
+            self.translations.clear()
             self.active = None
             self.changed.notify_all()
         if self.process.is_alive():
