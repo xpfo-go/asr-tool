@@ -56,9 +56,9 @@ asr-tool task retry TASK_ID
 ["run", "--script", "/path/asr-tool/adapters/mcp/server.py", "--asr", "/path/bin/asr-tool", "--audio", "/path/meeting.wav"]
 ```
 
-1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。
+1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。无需说话人归属时可传 `"speakers":false`。
 2. 用 `file_task_status` 查询，成功后用 `read_file_task` 读取段落和原音引用。也可用同一个 ID 在 CLI 查询或取稿。
-3. 用 `cancel_file_task` 取消任务。终态可用 `retry_file_task` 重新执行，返回一个关联原任务的新 ID。
+3. 用 `cancel_file_task` 取消任务。终态可用 `retry_file_task` 重新执行，沿用原任务的术语提示及说话人选项，返回一个关联原任务的新 ID。
 
 `--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。已发布的稿件留在本机任务库。 [适配器](../../adapters/mcp/file_tasks.py)
 

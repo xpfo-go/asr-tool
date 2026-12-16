@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import time
@@ -44,7 +45,8 @@ async def verify(binary, recording):
             item = recordings["recordings"][0]
             assert item["name"] == recording.name
             await tool("submit_file_task", {"recording_id": str(recording)}, error=True)
-            first = await tool("submit_file_task", {"recording_id": item["recording_id"], "speakers": False})
+            first = await tool("submit_file_task", {"recording_id": item["recording_id"],
+                                                    "speakers": False, "prompt": "赛轮 SAP"})
             task_id = first["id"]
             await cli("cancel", task_id)
             assert (await tool("file_task_status", {"task_id": task_id}))["state"] == "cancelled"
@@ -58,6 +60,14 @@ async def verify(binary, recording):
                 assert "already executing" in retry.content[0].text and time.monotonic() < deadline
                 await asyncio.sleep(.1)
             assert retry_id != task_id
+            with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
+                options = database.execute(
+                    "SELECT options_json FROM file_tasks WHERE id IN (?, ?) ORDER BY attempt",
+                    (task_id, retry_id),
+                ).fetchall()
+            assert len(options) == 2
+            assert all(json.loads(row[0])["prompt"] == "赛轮 SAP" for row in options)
+            assert all(json.loads(row[0])["speakers"] is False for row in options)
             deadline = time.monotonic() + 30
             while (await cli("status", retry_id))["state"] in {"queued", "running"}:
                 assert time.monotonic() < deadline, "retry did not finish"

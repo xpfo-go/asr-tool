@@ -16,6 +16,34 @@ SERVER = Path(__file__).resolve().parents[1] / "adapters/mcp/server.py"
 
 
 class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
+    async def test_file_task_forwards_terminology_and_speaker_option(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            recording = work / "audio.wav"
+            recording.write_bytes(b"test recording")
+            arguments = work / "arguments.json"
+            worker = work / "worker.py"
+            worker.write_text(
+                "#!/usr/bin/python3\n"
+                "import json, sys\n"
+                f"open({str(arguments)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                "print(json.dumps({'id': 'a' * 32, 'state': 'queued', 'attempt': 1}), flush=True)\n"
+            )
+            worker.chmod(0o700)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(SERVER), "--asr", str(worker), "--audio", str(recording)
+            ])
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                result = await client.call_tool("submit_file_task", {
+                    "recording_id": "1", "speakers": False, "prompt": "赛轮 SAP"
+                })
+                self.assertFalse(result.isError)
+                self.assertEqual(result.structuredContent["id"], "a" * 32)
+                self.assertEqual(json.loads(arguments.read_text()), [
+                    "task", "run", str(recording.resolve()), "-p", "赛轮 SAP", "--no-speakers"
+                ])
+
     async def test_file_task_reports_closed_stdout_and_stops_worker(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

@@ -119,12 +119,14 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
                                                 for key, path in tasks.recordings.items()])
 
         @server.tool(annotations=write_local)
-        async def submit_file_task(recording_id: str, speakers: bool = True) -> TaskStatus:
-            """Start a local transcription and return its task ID for status checks."""
+        async def submit_file_task(recording_id: str, speakers: bool = True, prompt: str = "") -> TaskStatus:
+            """Start transcription, optionally supplying terminology as a recognition prompt."""
             path = tasks.recordings.get(recording_id)
             if path is None or not path.is_file() or path.resolve() != path:
                 raise ToolError("Unknown or unavailable authorized recording ID.")
-            options = [] if speakers else ["--no-speakers"]
+            options = ["-p", prompt] if prompt else []
+            if not speakers:
+                options.append("--no-speakers")
             return await tasks.start("run", str(path), *options)
 
     @server.tool(annotations=read_only)
