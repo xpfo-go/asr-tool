@@ -1,7 +1,11 @@
 #include "transcriber.hpp"
 #include "speech_decoder.hpp"
+#include "temporary_directory.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -9,6 +13,23 @@
 #include <vector>
 
 namespace {
+void write_u32(std::ostream& out, uint32_t value) {
+    for (int i = 0; i < 4; ++i) out.put(static_cast<char>(value >> (8 * i)));
+}
+
+void write_fixture(const std::filesystem::path& path) {
+    std::ofstream out(path, std::ios::binary);
+    out.write("RIFF", 4); write_u32(out, 36 + 16000 * 4); out.write("WAVE", 4);
+    out.write("fmt ", 4); write_u32(out, 16);
+    const char format[16] = {3, 0, 1, 0, char(0x80), char(0x3e), 0, 0,
+                             0, char(0xfa), 0, 0, 4, 0, 32, 0};
+    out.write(format, sizeof(format));
+    out.write("data", 4); write_u32(out, 16000 * 4);
+    const std::vector<float> samples(16000, .25f);
+    out.write(reinterpret_cast<const char*>(samples.data()), samples.size() * sizeof(float));
+    if (!out) throw std::runtime_error("Cannot create audio fixture");
+}
+
 class Detector final : public SpeechDetector {
 public:
     std::vector<TimeRange> detect(const std::vector<float>&, float, const CancellationCheck&) override {
@@ -30,15 +51,18 @@ public:
                               const CancellationCheck&) override {
         ++calls;
         SpeechDecodeResult result;
-        result.success = true;
+        result.success = !(fail_first && calls == 1);
         result.text = empty_ ? "" : (calls == 1 ? "hello" : "hullo");
         result.language = "en";
         result.confidence = calls == 1 ? original_ : candidate_;
         result.repetitive = repetitive_ && calls == 1;
         if (!empty_ && calls != malformed_call_) result.tokens = {{result.text, 0, 1000, 0, true}};
+        if (weak_tokens && calls == 1) result.scores = {{"h", .1}, {"e", .1}, {"llo", .1}};
         return result;
     }
     int calls = 0;
+    bool fail_first = false;
+    bool weak_tokens = false;
 private:
     bool repetitive_;
     std::optional<double> original_;
@@ -48,7 +72,19 @@ private:
 };
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 2) throw std::runtime_error("Expected the fake FFmpeg directory");
+    const char* old_path = std::getenv("PATH");
+#ifdef _WIN32
+    const std::string path = std::string(argv[1]) + ";" + (old_path ? old_path : "");
+    _putenv_s("PATH", path.c_str());
+#else
+    const std::string path = std::string(argv[1]) + ":" + (old_path ? old_path : "");
+    setenv("PATH", path.c_str(), 1);
+#endif
+    TemporaryDirectory directory(std::filesystem::temp_directory_path());
+    const auto audio = directory.path() / "transcriber.wav";
+    write_fixture(audio);
     auto decoder = std::make_unique<Decoder>();
     auto* observed = decoder.get();
     Transcriber transcriber("fake", "auto", "", Backend::CPU, false,
@@ -72,8 +108,30 @@ int main() {
     Transcriber retry_failure("fake", "auto", "", Backend::CPU, false,
                               std::make_unique<Detector>(), std::move(malformed_retry));
     const auto incomplete_retry = retry_failure.transcribe_samples(std::vector<float>(16000));
-    if (incomplete_retry.success || retry_failure.error_message().empty())
-        throw std::runtime_error("An inconsistent retry must not be accepted");
+    if (!incomplete_retry.success || incomplete_retry.full_text != "hello" ||
+        incomplete_retry.decoding_reviews.size() != 1 || incomplete_retry.decoding_reviews[0].selected ||
+        std::find(incomplete_retry.decoding_reviews[0].rejection_reasons.begin(),
+                  incomplete_retry.decoding_reviews[0].rejection_reasons.end(), "inconsistent_decode") ==
+            incomplete_retry.decoding_reviews[0].rejection_reasons.end() ||
+        incomplete_retry.segments.size() != 1 || !incomplete_retry.segments[0].needs_review)
+        throw std::runtime_error("An inconsistent retry must preserve and flag the original result");
+
+    auto no_original = std::make_unique<Decoder>(false, std::nullopt, .9, 2);
+    no_original->fail_first = true;
+    Transcriber failed("fake", "auto", "", Backend::CPU, false,
+                       std::make_unique<Detector>(), std::move(no_original));
+    const auto no_complete_result = failed.transcribe_samples(std::vector<float>(16000));
+    if (no_complete_result.success || failed.error_message().empty())
+        throw std::runtime_error("An inconsistent retry cannot replace a failed initial decode");
+
+    auto recoverable = std::make_unique<Decoder>(false, std::nullopt, .9);
+    recoverable->fail_first = true;
+    Transcriber recovered("fake", "auto", "", Backend::CPU, false,
+                          std::make_unique<Detector>(), std::move(recoverable));
+    const auto recovered_result = recovered.transcribe_samples(std::vector<float>(16000));
+    if (!recovered_result.success || recovered_result.full_text != "hullo" ||
+        recovered_result.decoding_reviews.size() != 1 || !recovered_result.decoding_reviews[0].selected)
+        throw std::runtime_error("A complete retry must recover a failed initial decode");
 
     auto empty_decoder = std::make_unique<Decoder>(false, std::nullopt, std::nullopt, 0, true);
     Transcriber empty("fake", "auto", "", Backend::CPU, false,
@@ -81,6 +139,22 @@ int main() {
     const auto silence = empty.transcribe_samples(std::vector<float>(16000));
     if (!silence.success || !silence.full_text.empty())
         throw std::runtime_error("An empty successful decode must remain valid");
+
+    {
+        auto local_decoder = std::make_unique<Decoder>(false, .9, .99, 2);
+        local_decoder->weak_tokens = true;
+        Transcriber local("fake", "auto", "", Backend::CPU, false,
+                          std::make_unique<Detector>(), std::move(local_decoder));
+        const auto local_result = local.transcribe(audio);
+        if (!local_result.success || local_result.full_text != "hello" ||
+            local_result.local_retry_windows != 1 || local_result.decoding_reviews.size() != 1 ||
+            local_result.decoding_reviews[0].selected ||
+            std::find(local_result.decoding_reviews[0].rejection_reasons.begin(),
+                      local_result.decoding_reviews[0].rejection_reasons.end(), "inconsistent_decode") ==
+                local_result.decoding_reviews[0].rejection_reasons.end() ||
+            local_result.segments.size() != 1 || !local_result.segments[0].needs_review)
+            throw std::runtime_error("An inconsistent local retry must preserve and flag the original result");
+    }
 
     for (const auto& scores : {std::pair<std::optional<double>, std::optional<double>>{std::nullopt, std::nullopt},
                                {std::nullopt, .99}, {.5, std::nullopt}}) {

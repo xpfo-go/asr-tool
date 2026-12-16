@@ -237,16 +237,14 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
                                                       decoded.success ? decoded.language : impl_->language, prompt,
                                                       settings, settings.retry_beam_size, {}, cancelled);
-            if (!has_consistent_text(retry)) {
-                error_message_ = "解码器文本与时间片段不一致，无法生成完整结果";
-                return result;
-            }
-            const auto guard = decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "";
+            const bool consistent = has_consistent_text(retry);
+            const auto guard = !consistent ? "inconsistent_decode" :
+                (decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "");
             const bool safe = guard.empty();
             const bool score_supported =
                 retry.confidence && decoded.confidence &&
                 *retry.confidence > *decoded.confidence + settings.correction_confidence_gain;
-            const bool selected = retry.success && (!decoded.success ||
+            const bool selected = retry.success && consistent && (!decoded.success ||
                 (safe && !retry.repetitive && retry.repetition <= decoded.repetition &&
                  score_supported));
             record_review(result, window, decoded, retry, guard, score_supported, selected);
@@ -300,11 +298,9 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
                                                 decoded.language, saved.prompt, settings,
                                                 settings.retry_beam_size, {}, cancelled);
-            if (!has_consistent_text(retry)) {
-                error_message_ = "解码器文本与时间片段不一致，无法生成完整结果";
-                return result;
-            }
-            const auto guard = correction_rejection_reason(decoded.text, retry.text);
+            const bool consistent = has_consistent_text(retry);
+            const auto guard = consistent ? correction_rejection_reason(decoded.text, retry.text)
+                                          : "inconsistent_decode";
             const bool safe = guard.empty();
             const bool local_support = retry.confidence && decoded.confidence && *retry.confidence >= *decoded.confidence &&
                 local_correction_is_supported(decoded.scores, retry.scores);
