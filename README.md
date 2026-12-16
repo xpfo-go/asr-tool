@@ -71,6 +71,7 @@ asr-tool --prepare-models
 
 - 默认模型：`ggml-large-v3-turbo-q8_0.bin`（约 800MB）
 - 实时模型：`streaming-zipformer-bilingual-zh-en-2023-02-20`（约 200MB），由 `--prepare-models` 一并准备
+- 英文实时模型：`streaming-zipformer-en-2023-06-26`（约 70MB），准备失败时可稍后重试，双语模型仍可使用
 - 默认目录：macOS/Linux `~/.cache/whisper/`，Windows `%USERPROFILE%\\.cache\\whisper\\`
 - 发现策略：优先 `ggml-large-v3-turbo-q8_0.bin`，否则自动查找同目录 `ggml-large-v3*.bin`
 - VAD：`ggml-silero-v6.2.0.bin`；分段：`segmentation.onnx`；默认声纹：`3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`。旧版 `wespeaker_en_voxceleb_resnet34_LM.onnx` 仍可兼容使用。
@@ -132,6 +133,8 @@ asr-tool --live -p "项目名、型号、专业术语" -o meeting-live.jsonl
 revision/final 事件。没有云端服务；实时模型和复核模型都必须提前通过
 `asr-tool --prepare-models` 准备。公开混合语音评测的文字错误率、延迟和资源占用
 见 [EVALUATION.md](docs/EVALUATION.md)。
+
+纯英文实时转写可加 `-l en`，英文实时模型就绪时自动使用该模型。模型缺失或不完整时，程序提示并使用双语模型。自动语言和中英混说继续使用双语模型。JSONL 的 `run_start.stream_model` 标明实际模型。
 
 默认结果保存在输入文件旁，扩展名为 `.txt`。遇到同名文件时依次使用 `-2`、`-3`。程序在本机自动选定结果，同一说话人的
 连续片段合并为段落，保留时间位置与说话人，不增加人工校正步骤。

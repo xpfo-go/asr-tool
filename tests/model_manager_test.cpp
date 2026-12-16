@@ -53,6 +53,28 @@ int main(int argc, char** argv) {
         check(fs::file_size(old_partial) == 16, "do not remove another download's partial file");
         check(ensure_main_model(model), "reuse complete default model");
         check(get_default_model_path(directory) == model, "discover complete default model");
+        check(!english_streaming_model_ready(directory), "missing English model is unavailable");
+        environment("ASR_TEST_DOWNLOAD_MODE", "failed");
+        check(!prepare_english_streaming_model(directory), "reject failed English model download");
+        environment("ASR_TEST_DOWNLOAD_MODE", "complete");
+        auto english_first = std::async(std::launch::async, [&] { return prepare_english_streaming_model(directory); });
+        auto english_second = std::async(std::launch::async, [&] { return prepare_english_streaming_model(directory); });
+        check(english_first.get() && english_second.get(), "prepare English model concurrently");
+        const auto english = directory / ENGLISH_STREAMING_MODEL_DIRECTORY;
+        std::ifstream vocabulary(english / "bpe.vocab");
+        std::string first_line;
+        std::getline(vocabulary, first_line);
+        check(first_line == "<blk>\t0", "publish English model vocabulary");
+        check(prepare_english_streaming_model(directory), "reuse prepared English model");
+        check(english_streaming_model_ready(directory), "complete English model is available");
+        {
+            std::fstream corrupt(english / "bpe.vocab", std::ios::in | std::ios::out | std::ios::binary);
+            corrupt.put('X');
+        }
+        check(!english_streaming_model_ready(directory), "corrupt English vocabulary is unavailable");
+        check(prepare_english_streaming_model(directory), "repair English vocabulary");
+        fs::resize_file(english / "tokens.txt", 1);
+        check(!english_streaming_model_ready(directory), "partial English model is unavailable");
 #ifdef __APPLE__
         const auto encoder = directory / "ggml-large-v3-turbo-encoder.mlmodelc";
         fs::create_directory(encoder);

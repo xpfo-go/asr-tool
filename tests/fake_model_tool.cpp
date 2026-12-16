@@ -16,7 +16,13 @@ int run(const std::vector<fs::path>& arguments) {
             const auto output = arguments[i + 1];
             std::ofstream file(output, std::ios::binary);
             if (!file) return 2;
-            const auto size = scenario == "truncated" ? 100000000 : 874188075;
+            std::uintmax_t size = 874188075;
+            const auto name = output.filename().string();
+            if (name.find("encoder-epoch-99-avg-1-chunk") == 0) size = 71083163;
+            if (name.find("decoder-epoch-99-avg-1-chunk") == 0) size = 1307236;
+            if (name.find("joiner-epoch-99-avg-1-chunk") == 0) size = 259335;
+            if (name == "tokens.txt") size = 5048;
+            if (scenario == "truncated") size = 100000000;
             file.seekp(size - 1);
             file.put('x');
             file.close();

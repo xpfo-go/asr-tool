@@ -28,7 +28,7 @@ struct StreamingModel::Impl {
                                       decltype(&SherpaOnnxDestroyOnlineRecognizer)>;
     Recognizer recognizer{nullptr, SherpaOnnxDestroyOnlineRecognizer};
 
-    Impl(const std::filesystem::path& model_directory, const std::string& prompt);
+    Impl(const std::filesystem::path& model_directory, const std::string& prompt, StreamingModelKind kind);
 };
 
 struct StreamingTranscriber::Impl {
@@ -96,10 +96,15 @@ struct StreamingTranscriber::Impl {
     }
 };
 
-StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const std::string& prompt) {
-    const auto encoder = (model_directory / "encoder-epoch-99-avg-1.int8.onnx").string();
-    const auto decoder = (model_directory / "decoder-epoch-99-avg-1.onnx").string();
-    const auto joiner = (model_directory / "joiner-epoch-99-avg-1.int8.onnx").string();
+StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const std::string& prompt,
+                           StreamingModelKind kind) {
+    const bool english = kind == StreamingModelKind::English;
+    const auto encoder = (model_directory / (english
+        ? "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx" : "encoder-epoch-99-avg-1.int8.onnx")).string();
+    const auto decoder = (model_directory / (english
+        ? "decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx" : "decoder-epoch-99-avg-1.onnx")).string();
+    const auto joiner = (model_directory / (english
+        ? "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx" : "joiner-epoch-99-avg-1.int8.onnx")).string();
     const auto tokens = (model_directory / "tokens.txt").string();
     const auto vocabulary = (model_directory / "bpe.vocab").string();
     for (const auto& path : {encoder, decoder, joiner, tokens, vocabulary}) {
@@ -113,7 +118,7 @@ StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const s
     config.model_config.transducer.decoder = decoder.c_str();
     config.model_config.transducer.joiner = joiner.c_str();
     config.model_config.tokens = tokens.c_str();
-    config.model_config.modeling_unit = "cjkchar+bpe";
+    config.model_config.modeling_unit = english ? "bpe" : "cjkchar+bpe";
     config.model_config.bpe_vocab = vocabulary.c_str();
     config.model_config.provider = "cpu";
     config.model_config.num_threads = 2;
@@ -130,8 +135,9 @@ StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const s
     if (!recognizer) throw std::runtime_error("Could not initialize local streaming recognizer");
 }
 
-StreamingModel::StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt)
-    : impl_(std::make_shared<Impl>(model_directory, prompt)) {}
+StreamingModel::StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt,
+                               StreamingModelKind kind)
+    : impl_(std::make_shared<Impl>(model_directory, prompt, kind)) {}
 
 StreamingTranscriber::StreamingTranscriber(const StreamingModel& model, LiveReviewQueue& review,
                                            LiveReviewQueue::Sink sink)

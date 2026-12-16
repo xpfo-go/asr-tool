@@ -13,6 +13,8 @@ namespace {
 int accepted = 0;
 int closed = 0;
 int model_loads = 0;
+std::string loaded_encoder;
+std::string loaded_modeling_unit;
 void check(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -29,8 +31,10 @@ void fails(Function action, const std::string& message) {
 
 // Enforce the native stream's end-of-input contract without loading model weights.
 extern "C" {
-const SherpaOnnxOnlineRecognizer* SherpaOnnxCreateOnlineRecognizer(const SherpaOnnxOnlineRecognizerConfig*) {
+const SherpaOnnxOnlineRecognizer* SherpaOnnxCreateOnlineRecognizer(const SherpaOnnxOnlineRecognizerConfig* config) {
     ++model_loads;
+    loaded_encoder = config->model_config.transducer.encoder;
+    loaded_modeling_unit = config->model_config.modeling_unit;
     return new SherpaOnnxOnlineRecognizer;
 }
 void SherpaOnnxDestroyOnlineRecognizer(const SherpaOnnxOnlineRecognizer* recognizer) { delete recognizer; }
@@ -68,6 +72,18 @@ int main() {
         for (const char* name : {"encoder-epoch-99-avg-1.int8.onnx", "decoder-epoch-99-avg-1.onnx",
                                  "joiner-epoch-99-avg-1.int8.onnx", "tokens.txt", "bpe.vocab"}) {
             std::ofstream file(directory.path() / name);
+        }
+        {
+            TemporaryDirectory english(std::filesystem::temp_directory_path());
+            for (const char* name : {"encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+                                     "decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+                                     "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+                                     "tokens.txt", "bpe.vocab"}) {
+                std::ofstream file(english.path() / name);
+            }
+            StreamingModel model(english.path(), "", StreamingModelKind::English);
+            check(loaded_encoder.find("chunk-16-left-128.int8.onnx") != std::string::npos &&
+                  loaded_modeling_unit == "bpe", "English model must use its own layout and BPE tokenizer");
         }
         const float sample = .1f;
         auto reviewer = [](const auto&) { return LiveReviewResult{"test", true, {}}; };

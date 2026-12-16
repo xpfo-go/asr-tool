@@ -163,7 +163,13 @@ int run_live(const std::string& output_path, const std::string& language,
         return 3;
     }
 
-    const StreamingModel streaming_model(model_path.parent_path() / STREAMING_MODEL_DIRECTORY, prompt);
+    const bool english_stream = language == "en" && english_streaming_model_ready(model_path.parent_path());
+    if (language == "en" && !english_stream) {
+        (void)fprintf(stderr, "[INFO] 英文流式模型未就绪，使用中英双语模型。运行 --prepare-models 可准备英文模型\n");
+    }
+    const char* stream_directory = english_stream ? ENGLISH_STREAMING_MODEL_DIRECTORY : STREAMING_MODEL_DIRECTORY;
+    const StreamingModel streaming_model(model_path.parent_path() / stream_directory, prompt,
+        english_stream ? StreamingModelKind::English : StreamingModelKind::Bilingual);
     std::unique_ptr<FILE, decltype(&fclose)> file(nullptr, fclose);
     if (!output_path.empty()) {
         const int descriptor = open(output_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
@@ -200,7 +206,7 @@ int run_live(const std::string& output_path, const std::string& language,
     std::ostringstream start;
     start << "{\"type\":\"run_start\",\"mode\":\"microphone\","
              "\"sample_rate\":16000,\"review_limit_seconds\":20,\"stream_model\":\""
-          << STREAMING_MODEL_DIRECTORY << "\"}\n";
+          << stream_directory << "\"}\n";
     write_line(start.str());
 
     std::atomic<bool> review_cancelled{false};
@@ -374,6 +380,15 @@ int main(int argc, char* argv[]) try {
                 !prepare_streaming_model(model_path.parent_path())) {
                 return 3;
             }
+            bool english_ready = false;
+            try {
+                english_ready = prepare_english_streaming_model(model_path.parent_path());
+            } catch (const std::exception& error) {
+                (void)fprintf(stderr, "[INFO] 英文流式模型准备失败: %s\n", error.what());
+            }
+            if (!english_ready) {
+                (void)fprintf(stderr, "[INFO] 英文流式模型未就绪，可稍后重新运行 --prepare-models\n");
+            }
 #if defined(ASR_USE_COREML)
             (void)ensure_coreml_encoder_model(model_path, true);
 #endif
@@ -384,7 +399,7 @@ int main(int argc, char* argv[]) try {
             (void)fprintf(stderr, "[ERROR] Model preparation failed; check cache permissions and free space\n");
             return 3;
         }
-        (void)printf("[DONE] 本地模型已就绪，转写时不会联网\n");
+        (void)printf("[DONE] 基础本地模型已就绪，转写时不会联网\n");
         return 0;
     }
     if (language != "auto" && whisper_lang_id(language.c_str()) < 0) {

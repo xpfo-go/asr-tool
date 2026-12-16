@@ -5,10 +5,13 @@
 #include <filesystem>
 #include <memory>
 
+enum class StreamingModelKind { Bilingual, English };
+
 // Loaded recognizer shared by successive sessions in one process.
 class StreamingModel {
 public:
-    StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt);
+    StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt,
+                   StreamingModelKind kind = StreamingModelKind::Bilingual);
 
 private:
     friend class StreamingTranscriber;

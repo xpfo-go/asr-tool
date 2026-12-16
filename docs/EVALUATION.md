@@ -2857,3 +2857,24 @@ peak RSS was 1,577,385,984 bytes for the baseline and 1,459,142,656 bytes for
 the candidate. Scripts, the original stop log, retry log, event logs and resource
 measurements are in `.cache/evaluation/english-live-full-dev/`. Records SHA-256
 is `252e0ab555f2a1c48f76fda60135b9400cc31922be01b430fa92408e7738fc06`.
+
+#### English streaming adapter integration
+
+The CLI selects the English streaming model for explicit `-l en` when all
+model files and the matching vocabulary are ready. Automatic language selection
+continues to use the bilingual model. Missing or incomplete English files fall
+back to the bilingual model with a diagnostic, and `run_start.stream_model`
+reports the selected model. The optional English download does not prevent the
+prepared base models from being used when the download fails.
+
+The upstream model has a SentencePiece model rather than `bpe.vocab`. The
+included 500-piece vocabulary was exported from that model with SentencePiece
+0.2.0, preserving the scores. The original model SHA-256 and upstream revision
+are recorded in [third-party notices](THIRD_PARTY.md). With cached weights,
+`--prepare-models` generated the vocabulary with network access denied.
+One English development recording was replayed at audio speed through the CLI
+with the real English model, Whisper reviewer and a terminology prompt. The
+run completed with network denied. Separate replays verified automatic-language
+selection and the diagnostic fallback with an older cache. These are file-fed
+capture substitutes, not microphone or long-meeting acceptance tests. Logs and
+replay script are retained in `.cache/evaluation/english-adapter-validation/`.

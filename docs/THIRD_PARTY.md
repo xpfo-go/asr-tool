@@ -73,6 +73,13 @@ mutable. Stable C++ tie-breaking can differ from Torch top-k on equal scores.
 The export concatenates physical cache tensors; it does not implement the
 newer NeMo export's packing of padded asynchronous inputs.
 
+The English streaming adapter includes a vocabulary derived from the Apache-2.0
+`Zengwei/icefall-asr-librispeech-streaming-zipformer-2023-05-17` model, revision
+`e9bb301533e57188f8d0010a40e0ca55151dacdb`, file `data/lang_bpe_500/bpe.model`.
+Its SHA-256 is `c53433de083c4a6ad12d034550ef22de68cec62c4f58932a7b6b8b2f1e743fa5`.
+The same model is distributed with the Sherpa English streaming model. The
+500 pieces and scores were exported using SentencePiece 0.2.0. [Source](https://huggingface.co/Zengwei/icefall-asr-librispeech-streaming-zipformer-2023-05-17) · [Apache-2.0 license](https://www.apache.org/licenses/LICENSE-2.0)
+
 The eight-speaker candidate uses NVIDIA's official `Nemotron-3-Diarization`
 `q8_0` GGUF at `f667ed73aee57d40cc39428eb768b4fd87a0a29e`, governed by the
 [OpenMDW 1.1 license](https://openmdw.ai/license/1-1/). Its 107,012,128 bytes

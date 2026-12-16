@@ -1,4 +1,5 @@
 #include "model_manager.hpp"
+#include "english_streaming_vocabulary.hpp"
 #include "temporary_directory.hpp"
 
 #include <algorithm>
@@ -7,6 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -28,6 +31,13 @@ constexpr const char* MODEL_NAME = "ggml-large-v3-turbo-q8_0.bin";
 constexpr const char* MODEL_PREFIX = "ggml-large-v3";
 constexpr std::uintmax_t MIN_MODEL_FILE_SIZE = 64ULL * 1024ULL * 1024ULL;  // 64MB
 constexpr std::uintmax_t DEFAULT_MODEL_FILE_SIZE = 874188075;
+struct ModelFile { const char* name; std::uintmax_t size; };
+constexpr ModelFile ENGLISH_STREAMING_FILES[] = {
+    {"encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx", 71083163},
+    {"decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx", 1307236},
+    {"joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx", 259335},
+    {"tokens.txt", 5048},
+};
 
 std::string get_model_url() {
     return "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" +
@@ -522,4 +532,47 @@ bool prepare_streaming_model(const std::filesystem::path& model_dir) {
            download("decoder-epoch-99-avg-1.onnx", 13876452) &&
            download("joiner-epoch-99-avg-1.int8.onnx", 3228404) &&
            download("tokens.txt", 56317) && download("bpe.vocab", 12564);
+}
+
+bool prepare_english_streaming_model(const std::filesystem::path& model_dir) {
+    const auto target_dir = model_dir / ENGLISH_STREAMING_MODEL_DIRECTORY;
+    std::error_code ec;
+    std::filesystem::create_directories(target_dir, ec);
+    if (ec) return false;
+    const std::string base = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/672fbf1b30579d6585301139bb363f42a0ad4a24/";
+    const auto download = [&](const char* name, std::uintmax_t size) {
+        const auto target = target_dir / name;
+        if (file_size_matches(target, size)) return true;
+        TemporaryDirectory staging(target_dir);
+        const auto partial = staging.path() / name;
+        const int code = run_command({"curl", "-fL", "--show-error", "--retry", "3",
+            "--connect-timeout", "20", "--max-time", "900", "-o", partial, base + name});
+        if (code != 0 || !file_size_matches(partial, size) || !replace_file(partial, target)) {
+            (void)fprintf(stderr, "[ERROR] 英文流式模型下载失败或不完整: %s\n", name);
+            return false;
+        }
+        return true;
+    };
+    for (const auto& file : ENGLISH_STREAMING_FILES) {
+        if (!download(file.name, file.size)) return false;
+    }
+
+    TemporaryDirectory staging(target_dir);
+    const auto partial = staging.path() / "bpe.vocab";
+    std::ofstream vocabulary(partial, std::ios::binary);
+    vocabulary << ENGLISH_STREAMING_VOCABULARY;
+    vocabulary.close();
+    return vocabulary.good() && replace_file(partial, target_dir / "bpe.vocab");
+}
+
+bool english_streaming_model_ready(const std::filesystem::path& model_dir) {
+    const auto target_dir = model_dir / ENGLISH_STREAMING_MODEL_DIRECTORY;
+    for (const auto& file : ENGLISH_STREAMING_FILES) {
+        if (!file_size_matches(target_dir / file.name, file.size)) return false;
+    }
+    const auto vocabulary_path = target_dir / "bpe.vocab";
+    if (!file_size_matches(vocabulary_path, sizeof(ENGLISH_STREAMING_VOCABULARY) - 1)) return false;
+    std::ifstream vocabulary(vocabulary_path, std::ios::binary);
+    const std::string contents{std::istreambuf_iterator<char>(vocabulary), std::istreambuf_iterator<char>()};
+    return vocabulary && contents == ENGLISH_STREAMING_VOCABULARY;
 }
