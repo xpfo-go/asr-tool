@@ -1,5 +1,11 @@
 # 验收记录
 
+## 2026-12-17 解码文本完整性
+
+共享文件转写流程要求成功解码结果的时间片段拼接后与返回文本完全一致。首轮或重试结果不一致时，任务返回失败及错误信息，避免文本被静默丢弃。空文本和空片段仍可成功返回。模拟解码器测试先复现了文字缺少时间片段却返回成功的问题，修复后覆盖首轮、重试和空结果。
+
+同一 75.48 秒 ASCEND 开发录音在禁网环境分别重跑 FireRed 和默认 Whisper 任务，两者各自的完整 JSON 与本次修改前结果逐字段一致。FireRed 耗时 30.48 秒、采样进程树峰值 RSS 1,976,729,600 字节，Whisper 耗时 15.99 秒、峰值 RSS 1,268,105,216 字节，两次系统内存压力峰值均为 1。资源数据和日志分别位于 `.cache/evaluation/macos-decoder-text-contract/` 与 `.cache/evaluation/macos-decoder-text-contract-whisper/`。此检查验证文本与片段的对应关系，时间定位准确性仍需另行验证。
+
 ## 2026-12-17 FireRed 真实模型注入验证
 
 macOS 评测程序通过 `SpeechDecoder` 将 FireRed AED int8 接入现有文件转写流程。模型文件在推理前后核验指纹，解码达到已知 token 预算时拒绝输出，术语参数不被接受。75.48 秒 ASCEND 开发录音在禁网下生成 4 个窗口段落，均标记近似时间和缺失置信度。此程序不进入正常 CLI、桌面或 MCP。 [研究与对照](../EVALUATION.md#firered-aed-through-the-shared-transcription-flow-2026-12-17)

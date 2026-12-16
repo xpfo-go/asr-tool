@@ -13,6 +13,7 @@ struct SpeechPromptContext {
 };
 
 struct SpeechDecodeResult {
+    // Successful results must concatenate to text, including whitespace.
     std::vector<TimedText> tokens;
     std::vector<ScoredToken> scores;
     std::string text;

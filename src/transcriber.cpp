@@ -23,6 +23,13 @@ constexpr float VAD_THRESHOLD = ASR_EXPERIMENT_VAD_THRESHOLD;
 constexpr float VAD_THRESHOLD = 0.5f;
 #endif
 
+bool has_consistent_text(const DecodeResult& decoded) {
+    if (!decoded.success) return true;
+    std::string text;
+    for (const auto& token : decoded.tokens) text += token.text;
+    return text == decoded.text;
+}
+
 struct WindowResult {
     DecodeResult decoded;
     SpeechPromptContext prompt;
@@ -217,6 +224,10 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                                               impl_->language, prompt, impl_->decoding_settings,
                                               0, previous_language, cancelled);
         ++result.decoded_windows;
+        if (!has_consistent_text(decoded)) {
+            error_message_ = "解码器文本与时间片段不一致，无法生成完整结果";
+            return result;
+        }
         const auto confident_language = decoded.confident_language;
         bool review = !decoded.success || (decoded.confidence && *decoded.confidence < settings.review_threshold) || decoded.repetitive;
         bool correction_rejected = false;
@@ -226,6 +237,10 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
                                                       decoded.success ? decoded.language : impl_->language, prompt,
                                                       settings, settings.retry_beam_size, {}, cancelled);
+            if (!has_consistent_text(retry)) {
+                error_message_ = "解码器文本与时间片段不一致，无法生成完整结果";
+                return result;
+            }
             const auto guard = decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "";
             const bool safe = guard.empty();
             const bool score_supported =
@@ -285,6 +300,10 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
                                                 decoded.language, saved.prompt, settings,
                                                 settings.retry_beam_size, {}, cancelled);
+            if (!has_consistent_text(retry)) {
+                error_message_ = "解码器文本与时间片段不一致，无法生成完整结果";
+                return result;
+            }
             const auto guard = correction_rejection_reason(decoded.text, retry.text);
             const bool safe = guard.empty();
             const bool local_support = retry.confidence && decoded.confidence && *retry.confidence >= *decoded.confidence &&
