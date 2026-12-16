@@ -3349,8 +3349,8 @@ TLS handshake, so no separation model was downloaded or evaluated here.
 
 ### Language context across long pauses (2026-12-17)
 
-The file transcriber now clears its previous confident language when a gap
-between planned windows exceeds five seconds, using the existing boundary for
+An experimental file transcriber cleared its previous confident language when a gap
+between planned windows exceeded five seconds, using the existing boundary for
 clearing text history. At exactly five seconds and across continuous windows,
 previous language remains available to the decoder. This threshold is a design
 choice inherited from text-history handling, not an empirically optimized
@@ -3378,6 +3378,48 @@ the script SHA-256 is
 `d57d31c022b4013efa2e889b45dd5d95efd72f6b18d5ae7d05742dad15ae9324`,
 and each output SHA-256 is
 `b3fd217e12e3bf8fc74c6c6cfb52e46e45da99ea4fd5a5a5865517ea9d2127e8`.
-The before and after executable SHA-256 values are
+The baseline and experimental executable SHA-256 values are
 `a8d8af37438a643184251e567bea61b4ab14e734e5469d7667d3ba78fe657461` and
 `45fdf739528f36d1b8d35ea1b81c4e1b2f53a083686aec32cbf44245005a8497`.
+
+### Expanded language context screen (2026-12-17)
+
+A second network-denied paired replay compared the original language-context
+policy with the five-second reset experiment. Ten English CoVoST development
+recordings were each preceded by the same 7.1-second ASCEND Chinese excerpt and
+followed by a repeat of that English recording. Every excerpt was separated by
+eight seconds of silence. The resulting 427.512-second audio contains ten
+Chinese-to-English transitions and ten repeated-English transitions. This is a
+constructed development screen, not a natural conversation.
+
+Both complete JSON outputs are byte-identical. Assigning output segments to
+input excerpts by midpoint, the first English appearances had 22 word errors
+in 111 reference words, and the repeated appearances had 20 in 111, under both
+policies. No English result was empty or crossed its input interval. Thirteen
+Chinese output segments crossed an excerpt boundary in each run, so the
+per-excerpt Chinese comparison is approximate. No output segment midpoint fell
+in the inserted silence. The differing first and repeated English error counts
+reflect changes in recognition context or execution, not a comparison of the
+two policies.
+
+These two screens provide no observed recognition gain from the proposed
+reset. They do not show how often a previous confident language was available,
+or whether the rule would help or harm weak language evidence in other audio.
+The five-second language boundary was borrowed from the text-history boundary
+without independent validation. The experiment has therefore been removed from
+the default implementation while its research and tests in the earlier commit
+remain available in Git. After restoration, all 16 CTest entries passed and the
+rebuilt executable SHA-256 matched the original baseline byte for byte.
+
+Before and experimental inference took 47.00 and 46.92 seconds, with sampled
+process-tree RSS peaks of 1,237,745,664 and 1,251,065,856 bytes and normal
+macOS pressure. The sequential runs are not a controlled performance study.
+The scripts, manifest, replay, outputs, scores, logs and resource measurements
+are retained in `.cache/evaluation/language-gap-expanded/`. The replay SHA-256
+is `74d0a51c53e96f45431df4685837e335b16fdfe9c56f0fe21d653094e1c3a1d4`,
+the manifest SHA-256 is
+`24d0e48d30209aed506336dd9b84788c30d1369c75f725bfe4165a55ef3f9e6b`,
+the scoring script SHA-256 is
+`858fadf9fe1adf3b245efb35f63cd0cd279a6f3b11a5effd1b73e861ff28f4c7`,
+and each CLI output SHA-256 is
+`e4b6f30ccb6096cdd09bdcce24ab1f309c318680661b316bf65289ba8e0f3c9f`.

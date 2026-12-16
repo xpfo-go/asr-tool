@@ -32,12 +32,9 @@ void write_fixture(const std::filesystem::path& path) {
 
 class Detector final : public SpeechDetector {
 public:
-    explicit Detector(std::vector<TimeRange> spans = {{0, 1000}}) : spans_(std::move(spans)) {}
     std::vector<TimeRange> detect(const std::vector<float>&, float, const CancellationCheck&) override {
-        return spans_;
+        return {{0, 1000}};
     }
-private:
-    std::vector<TimeRange> spans_;
 };
 
 class Decoder final : public SpeechDecoder {
@@ -50,10 +47,9 @@ public:
     bool is_ready() const override { return true; }
     bool prompt_truncated(const std::string&) const override { return false; }
     SpeechDecodeResult decode(const float*, int, const std::string&, const SpeechPromptContext&,
-                              const DecodingSettings&, int, const std::string& previous_language,
+                              const DecodingSettings&, int, const std::string&,
                               const CancellationCheck& cancelled) override {
         ++calls;
-        previous_languages.push_back(previous_language);
         if (cancel_during_decode) {
             *cancel_during_decode = true;
             check_cancelled(cancelled);
@@ -65,7 +61,6 @@ public:
         result.text = empty_ ? "" : (calls == 1 ? "hello" : "hullo");
         if (invalid_utf8_call == calls) result.text = std::string("hello\xe4\xb8", 7);
         result.language = "en";
-        result.confident_language = detected_language;
         result.confidence = calls == 1 ? original_ : candidate_;
         result.repetitive = repetitive_ && calls == 1;
         if (!empty_ && calls != malformed_call_) result.tokens = {{result.text, 0, 1000, 0, true}};
@@ -85,8 +80,6 @@ public:
     bool* cancel_during_decode = nullptr;
     int invalid_utf8_call = 0;
     bool split_utf8 = false;
-    std::string detected_language;
-    std::vector<std::string> previous_languages;
 private:
     bool repetitive_;
     std::optional<double> original_;
@@ -109,36 +102,6 @@ int main(int argc, char** argv) {
     TemporaryDirectory directory(std::filesystem::temp_directory_path());
     const auto audio = directory.path() / "transcriber.wav";
     write_fixture(audio);
-    auto language_decoder = std::make_unique<Decoder>(false, .9, .9);
-    auto* language_observed = language_decoder.get();
-    language_observed->detected_language = "en";
-    Transcriber language_context("fake", "auto", "", Backend::CPU, false,
-                                std::make_unique<Detector>(std::vector<TimeRange>{{0, 1000}, {10000, 11000}}),
-                                std::move(language_decoder));
-    const auto separated = language_context.transcribe_samples(std::vector<float>(11 * 16000));
-    if (!separated.success || language_observed->previous_languages != std::vector<std::string>{"", ""})
-        throw std::runtime_error("A long pause must reset language context for the next utterance");
-
-    auto continuous_decoder = std::make_unique<Decoder>(false, .9, .9);
-    auto* continuous_observed = continuous_decoder.get();
-    continuous_observed->detected_language = "en";
-    Transcriber continuous_context("fake", "auto", "", Backend::CPU, false,
-                                  std::make_unique<Detector>(std::vector<TimeRange>{{0, 27000}}),
-                                  std::move(continuous_decoder));
-    const auto continuous = continuous_context.transcribe_samples(std::vector<float>(27 * 16000));
-    if (!continuous.success || continuous_observed->previous_languages != std::vector<std::string>{"", "en"})
-        throw std::runtime_error("Continuous speech must retain confident language context");
-
-    auto boundary_decoder = std::make_unique<Decoder>(false, .9, .9);
-    auto* boundary_observed = boundary_decoder.get();
-    boundary_observed->detected_language = "en";
-    Transcriber boundary_context("fake", "auto", "", Backend::CPU, false,
-                                std::make_unique<Detector>(std::vector<TimeRange>{{0, 1000}, {6000, 7000}}),
-                                std::move(boundary_decoder));
-    const auto boundary = boundary_context.transcribe_samples(std::vector<float>(7 * 16000));
-    if (!boundary.success || boundary_observed->previous_languages != std::vector<std::string>{"", "en"})
-        throw std::runtime_error("A five-second pause must retain language context");
-
     auto decoder = std::make_unique<Decoder>();
     auto* observed = decoder.get();
     Transcriber transcriber("fake", "auto", "", Backend::CPU, false,

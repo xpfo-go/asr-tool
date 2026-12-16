@@ -230,7 +230,6 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         const auto& window = windows[i];
         if (window.audio.start_ms - previous_end > 5000.0) {
             history.clear();
-            previous_language.clear();
         }
         SpeechPromptContext prompt{history, impl_->prompt};
         const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
