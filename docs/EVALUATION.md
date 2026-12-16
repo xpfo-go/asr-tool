@@ -2628,9 +2628,7 @@ a steady-state or end-to-end latency measurement.
 The experimental adapter now terminates and reaps a model worker after an
 inference timeout, then starts a replacement. It reports the timed-out source
 interval and reports queued intervals as unavailable. New source events can be
-translated after the replacement starts. A startup failure, malformed worker
-response or unexpected worker exit still leaves translation unavailable for the
-session. Unit tests exercise timeout reporting, queued work, worker termination
+translated after the replacement starts. Unit tests exercise timeout reporting, queued work, worker termination
 and subsequent translation with a controlled worker.
 
 With the real local English-to-Chinese OPUS model and network denied, a wrapper
@@ -2644,6 +2642,28 @@ The event file SHA-256 is
 `7c42a716edbd494a4f9fefda4e2b26fc6ec6a9d97e7c6df639cff1c280189fe8`.
 This test uses injected delays and two text events. It does not measure
 long-session recovery, microphone capture or the translation latency percentile.
+
+### Translation recovery after worker failure (2026-12-17)
+
+When a worker fails during startup, exits unexpectedly or returns an invalid
+response, affected events receive `translation_unavailable`. The next eligible
+source event starts a new worker. Repeated failures are reported for each
+affected interval, and an obsolete reader cannot mark the replacement worker
+as failed. Automated tests exercised startup failure, process exit, repeated
+failure and recovery. The controlled recovery and timeout tests passed ten
+consecutive runs. Full CTest passed 16/16.
+
+With network denied, two fault-injection runs used the actual local OPUS model.
+One forced the first model worker to exit during inference. The other simulated
+an initialization failure before loading the first model. Each reported the
+first interval as unavailable and produced “明天开会” for the next source,
+“The meeting starts tomorrow.” Subsequent candidate latency including model
+load was 2.119 and 2.130 seconds respectively. The scripts and events are in
+`.cache/evaluation/translation-failure-recovery/`. Event SHA-256 values are
+`cffc93c88311b3a92b847811d698046e1709433985dc88d3102cacc00872320c` and
+`9972a5a6a72750fac1cafedd49af5ccbf52f0ab6bf0a24e0f7b5809d3a15431d`.
+This test uses two text events per failure and does not establish long-session
+recovery, real microphone performance or latency percentiles.
 
 ### English casing and translation quality (2026-12-17)
 

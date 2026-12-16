@@ -153,11 +153,12 @@ class LiveTranslation:
         self.changed.notify_all()
 
     def _read_worker(self):
+        connection = self.connection
         try:
             while True:
-                if not self.connection.poll(0.1):
+                if not connection.poll(0.1):
                     with self.changed:
-                        if self.closed:
+                        if self.closed or connection is not self.connection:
                             return
                         now = time.monotonic()
                         timed_out = self.active and now - self.active[2] >= self.request_timeout
@@ -178,10 +179,11 @@ class LiveTranslation:
                                 print(f'[translation] model restart failed: {error}', file=sys.stderr, flush=True)
                                 return
                             self.failed = False
+                            connection = self.connection
                     continue
-                response = self.connection.recv()
+                response = connection.recv()
                 with self.changed:
-                    if self.closed:
+                    if self.closed or connection is not self.connection:
                         return
                     if not isinstance(response, tuple) or not response:
                         self._worker_failed()
@@ -211,7 +213,25 @@ class LiveTranslation:
                         return
         except (EOFError, OSError):
             with self.changed:
-                self._worker_failed()
+                if connection is self.connection:
+                    self._worker_failed()
+
+    def _restart_failed_worker(self):
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join(timeout=1)
+            if self.process.is_alive():
+                self.process.kill()
+        self.process.join()
+        self.connection.close()
+        try:
+            self._start_worker()
+        except (OSError, RuntimeError) as error:
+            print(f'[translation] model restart failed: {error}', file=sys.stderr, flush=True)
+            return
+        self.failed = False
+        self.reader = threading.Thread(target=self._read_worker, daemon=True)
+        self.reader.start()
 
     def accept(self, event):
         with self.changed:
@@ -236,13 +256,16 @@ class LiveTranslation:
                 return
             if len(event['text'].encode('utf-8')) > 4096:
                 self._error(event, 'translation_input_too_long')
-            elif self.failed:
-                self._error(event, 'translation_unavailable')
-            elif len(self.pending) >= self.pending_limit:
-                self._error(event, 'translation_queue_full')
             else:
-                self.pending[utterance] = event
-                self._send_next()
+                if self.failed:
+                    self._restart_failed_worker()
+                if self.failed:
+                    self._error(event, 'translation_unavailable')
+                elif len(self.pending) >= self.pending_limit:
+                    self._error(event, 'translation_queue_full')
+                else:
+                    self.pending[utterance] = event
+                    self._send_next()
 
     def close(self, timeout=2.5):
         with self.changed:

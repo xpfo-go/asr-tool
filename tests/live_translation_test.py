@@ -41,6 +41,19 @@ def crashed_worker(connection, direction, model_dir):
     connection.recv()
     os._exit(1)
 
+def recoverable_worker(connection, direction, model_dir, failed_once, fail_on_start):
+    if fail_on_start and not failed_once.is_set():
+        failed_once.set()
+        connection.send(('unavailable',))
+        return
+    connection.send(('ready',))
+    while True:
+        job, text = connection.recv()
+        if not failed_once.is_set():
+            failed_once.set()
+            os._exit(1)
+        connection.send(('result', job, 'translated ' + text))
+
 
 def signal_test_worker(connection, direction, model_dir):
     Path(model_dir).write_text(str(os.getpid()))
@@ -235,9 +248,38 @@ class LiveTranslationTests(unittest.TestCase):
                 self.fail('Worker failure was not reported')
             time.sleep(0.01)
         self.service.accept(dict(event(1, 'second', 'final'), utterance_id=2))
+        limit = time.monotonic() + 3
+        while len([x for x in self.events if x.get('reason') == 'translation_unavailable']) < 2:
+            if time.monotonic() >= limit:
+                self.fail('Repeated worker failure was not reported')
+            time.sleep(0.01)
         errors = [x for x in self.events if x.get('reason') == 'translation_unavailable']
         self.assertEqual([x['utterance_id'] for x in errors], [1, 2])
         self.assertIn('second', [x.get('text') for x in self.events])
+
+    def test_recovers_after_worker_exit_or_initialization_failure(self):
+        for fail_on_start in (False, True):
+            with self.subTest(fail_on_start=fail_on_start):
+                self.service.close(timeout=0)
+                self.events.clear()
+                failed_once = self.context.Event()
+                self.service = LiveTranslation('en-zh', '/unused', self.events.append,
+                    worker=recoverable_worker, worker_args=(failed_once, fail_on_start), context=self.context)
+                self.service.accept(event(1, 'first', 'final'))
+                deadline = time.monotonic() + 3
+                while not any(x.get('reason') == 'translation_unavailable' for x in self.events):
+                    if time.monotonic() >= deadline:
+                        self.fail('Initial failure was not reported')
+                    time.sleep(0.01)
+                old_process = self.service.process
+                self.service.accept(dict(event(1, 'second', 'final'), utterance_id=2))
+                deadline = time.monotonic() + 3
+                while not any(x.get('text') == 'translated second' for x in self.events):
+                    if time.monotonic() >= deadline:
+                        self.fail('Translation did not recover')
+                    time.sleep(0.01)
+                self.assertFalse(old_process.is_alive())
+                self.assertEqual([x['utterance_id'] for x in self.events if x['type'] == 'translation_error'], [1])
 
     def test_oversized_input_is_reported_without_sending_it_to_worker(self):
         self.service.accept(event(1, 'x' * 20000, 'final'))
