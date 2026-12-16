@@ -15,7 +15,7 @@
 
 文件转写的 Whisper 模型上下文、分词和单窗口解码已移至 `src/whisper_decoder.*`，跨窗口语言与提示上下文以文字传递，Whisper 内部处理分词和长度限制。Whisper 与 ONNX VAD 已实现共同检测接口，默认使用 Whisper VAD。两者在同一 12 秒音频和转写器中均产生稿件，模拟检测空结果、失败和取消均已验证。默认 CLI 在 75.48 秒录音及普通、超长术语提示下的完整结果与重构前一致。ASR 替换仍需完善模型无关的能力契约和正常产品入口。 [VAD 验证](04-testing/03-acceptance-records.md#2026-12-17-vad-替换的转写流程验证) · [提示上下文验证](04-testing/03-acceptance-records.md#2026-12-17-提示上下文边界)
 
-文件段落可表达缺失置信度，JSON 使用 `null` 并标记待复核。实时复核遇到缺失置信度时保留原稿。FireRed AED 已作为 macOS 评测适配器通过真实文件转写流程，在单组 ASCEND 开发录音上 CER 为 15.27%，但 WER 为 81.69%，存在英文词粘连。正常入口、细粒度时间定位、术语提示和解码中取消仍待解决。桌面和 MCP 读取段落时不展示置信度诊断，Agent 可通过 CLI JSON 获取。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-firered-真实模型注入验证)
+文件段落可表达缺失置信度，JSON 使用 `null` 并标记待复核。实时复核遇到缺失置信度时保留原稿。FireRed AED 已作为 macOS 评测适配器通过真实文件转写流程，在单组 ASCEND 开发录音上 CER 为 15.27%，存在英文词粘连。SDK 返回的 token 在粘连片段中缺少可直接恢复的词边界。正常入口、细粒度时间定位、术语提示和解码中取消仍待解决。桌面和 MCP 读取段落时不展示置信度诊断，Agent 可通过 CLI JSON 获取。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-firered-真实模型注入验证)
 
 ## 下一轮顺序
 

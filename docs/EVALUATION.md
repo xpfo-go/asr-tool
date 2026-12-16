@@ -382,13 +382,17 @@ history and selective retries. FireRed used CPU, four threads, greedy decoding
 and no history. Both used the same core VAD and window planner. The reference
 SHA-256 is `7fde2c338a1961469c75df9ae995a6870a3dca302b91d24a508ba993ae3cc392`.
 
-| Path | CER | WER | Elapsed | Sampled peak tree RSS |
-| --- | ---: | ---: | ---: | ---: |
-| FireRed AED shared flow | 64 / 419 = 15.27% | 58 / 71 = 81.69% | 30.69 s | 2,018,721,792 bytes |
-| Whisper file task | 250 / 419 = 59.67% | 88 / 71 = 123.94% | 9.39 s | 1,225,768,960 bytes |
+| Path | CER | Elapsed | Sampled peak tree RSS |
+| --- | ---: | ---: | ---: |
+| FireRed AED shared flow | 64 / 419 = 15.27% | 30.69 s | 2,018,721,792 bytes |
+| Whisper file task | 250 / 419 = 59.67% | 9.39 s | 1,225,768,960 bytes |
 
-FireRed's output includes concatenated English words, affecting readability and
-word scoring. The timings include different entry-point overheads; FireRed also
+FireRed's output includes concatenated English words, affecting readability.
+The whitespace-based WER previously reported here (81.69% for FireRed and
+123.94% for Whisper) is not a meaningful word-level comparison for this
+Chinese-English recording because Chinese text is not consistently word-spaced.
+The CER calculation removes spaces, so it also cannot measure missing English
+word boundaries. The timings include different entry-point overheads; FireRed also
 hashes approximately 1.2 GB of model files twice, while Whisper runs as a file
 task. Both successful runs had memory pressure peak 1. A first FireRed attempt
 was stopped at pressure level 2 after decoding began, while concurrent tests
@@ -403,6 +407,25 @@ The successful outputs, logs and resource data are in
 recording and a comparison of complete model paths, not an acceptance-set result
 or an isolated measurement of model quality. FireRed is not wired into normal
 CLI, desktop or MCP entry points, and its mid-decode cancellation is unverified.
+
+### FireRed English word boundaries (2026-12-17)
+
+Inspected the retained SDK results for all 11 ASCEND development recordings
+from `.cache/evaluation/macos-firered-sdk-ort116-threads4-ascend-dev/`. In all
+60 windows, concatenating the returned token strings and trimming surrounding
+whitespace reproduced the SDK text exactly. In `ascend-spk7-ses1-mixed-dev`,
+the text `REALISVERYBEAUTIFUL` is represented by ` RE`, `AL`, `IS`, `VERY`,
+`BE`, `AUT`, `IF`, `UL`. Other tokens also represent subword pieces, so inserting
+spaces between tokens would corrupt words. The returned token strings do not
+provide the missing boundaries for this example. The model output itself may
+also contain recognition errors, so choosing English word breaks from spelling
+alone would require an independently evaluated language model or decoder change.
+
+This inspection used retained results from the earlier native candidate, rather
+than rerunning inference. It identifies the available SDK evidence, not the
+internal cause of missing boundary tokens. A future remedy must be compared
+against manually transcribed word boundaries and content on multiple recordings,
+including cases where splitting a valid word would introduce an error.
 
 ### Native candidate timings and window studies
 
