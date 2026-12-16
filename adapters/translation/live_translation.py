@@ -5,6 +5,7 @@ import argparse
 from collections import OrderedDict
 import json
 import multiprocessing as mp
+import signal
 import sys
 import threading
 import time
@@ -245,6 +246,10 @@ def main():
         print(json.dumps(event, ensure_ascii=False, allow_nan=False), flush=True)
 
     translator = LiveTranslation(args.direction, args.model_dir, output)
+    def terminate(signum, frame):
+        raise SystemExit(128 + signum)
+
+    previous_sigterm = signal.signal(signal.SIGTERM, terminate)
     try:
         for line in sys.stdin:
             event = json.loads(line)
@@ -255,6 +260,7 @@ def main():
             translator.accept(event)
     finally:
         translator.close()
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 
 if __name__ == '__main__':

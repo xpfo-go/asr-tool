@@ -1,7 +1,10 @@
 import multiprocessing as mp
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -39,6 +42,13 @@ def crashed_worker(connection, direction, model_dir):
     os._exit(1)
 
 
+def signal_test_worker(connection, direction, model_dir):
+    Path(model_dir).write_text(str(os.getpid()))
+    connection.send(('ready',))
+    while True:
+        time.sleep(1)
+
+
 def event(revision, text, kind='provisional', reason='endpoint'):
     return {'type': kind, 'utterance_id': 1, 'revision': revision,
             'start': 0.0, 'end': 1.0, 'text': text, 'reason': reason}
@@ -52,6 +62,37 @@ class ModelDirectionTests(unittest.TestCase):
             validate_model_direction('zh-en', 'eng', 'zho')
         with self.assertRaises(ValueError):
             validate_model_direction('en-zh', None, None)
+
+    def test_sigterm_stops_the_model_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid_path = Path(directory) / 'worker.pid'
+            process = subprocess.Popen(
+                [sys.executable, __file__, '--signal-test', str(pid_path)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            worker_pid = None
+            try:
+                deadline = time.monotonic() + 5
+                while (not pid_path.exists() or not pid_path.stat().st_size) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(pid_path.exists(), 'Worker did not start')
+                worker_pid = int(pid_path.read_text())
+                process.stdin.write(b'{"type":"heartbeat"}\n')
+                process.stdin.flush()
+                self.assertIn(b'heartbeat', process.stdout.readline())
+                process.terminate()
+                process.wait(timeout=5)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(worker_pid, 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+                if worker_pid is not None:
+                    try:
+                        os.kill(worker_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                process.communicate()
 
 
 class LiveTranslationTests(unittest.TestCase):
@@ -177,4 +218,10 @@ class LiveTranslationTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    if len(sys.argv) == 3 and sys.argv[1] == '--signal-test':
+        import live_translation
+        live_translation.LiveTranslation.__init__.__kwdefaults__['worker'] = signal_test_worker
+        sys.argv = [sys.argv[0], '--direction', 'en-zh', '--model-dir', sys.argv[2]]
+        live_translation.main()
+    else:
+        unittest.main()

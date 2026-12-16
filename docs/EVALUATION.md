@@ -2606,3 +2606,19 @@ English replay output SHA-256 was
 `b8beaca06534ccd41fa0cae79f5791cce2c52d4fd20a6b71a23987e03cc0201a`;
 Chinese event replay output SHA-256 was
 `3ac8a89b65ba07398b23edb5f102757f63b1f4b61c7806dbd1ca8060d319f250`.
+
+### Translation process termination (2026-12-17)
+
+A subprocess regression test first reproduced a surviving model worker after
+SIGTERM. The adapter now handles SIGTERM and closes the worker before exiting.
+The test uses a controlled worker and verifies that its PID is gone. The full
+CTest suite passed 16/16 after the change.
+
+An independent run loaded the real local English-to-Chinese OPUS model and
+submitted “Please confirm the order.” After the candidate was emitted, SIGTERM
+caused exit status 143. Neither of the two observed child processes remained.
+The output and process observations are retained in
+`.cache/evaluation/live-translation-pipeline-dev/sigterm-real-model.json`.
+The candidate “请确认命令。” illustrates the ambiguity of “order” without
+context. Its 3.039-second adapter latency included cold model startup and is not
+a steady-state or end-to-end latency measurement.
