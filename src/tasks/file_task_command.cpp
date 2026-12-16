@@ -52,6 +52,19 @@ private:
     int fd_;
 };
 
+bool worker_is_active(const std::filesystem::path& path) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) throw std::system_error(errno, std::generic_category(), "Open task worker lease");
+    if (flock(fd, LOCK_SH | LOCK_NB) == 0) {
+        close(fd);
+        return false;
+    }
+    const int error = errno;
+    close(fd);
+    if (error == EWOULDBLOCK) return true;
+    throw std::system_error(error, std::generic_category(), "Inspect task worker lease");
+}
+
 std::filesystem::path task_directory() {
     std::filesystem::path directory;
     if (const auto* configured = std::getenv("ASR_TASK_DIRECTORY"); configured && *configured) {
@@ -254,8 +267,18 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
         if (!retry) throw std::runtime_error("The task is not terminal or the original recording has changed");
         return execute(store, directory, *retry, lease, cancelled);
     }
-    const auto task = store.find(argument);
+    auto task = store.find(argument);
     if (!task) throw std::runtime_error("Unknown task ID");
+    if ((operation == "status" || operation == "cancel") && task->state == FileTaskState::Running &&
+        !worker_is_active(directory / "worker.lock")) {
+        // A task ID is never reused. Refresh after probing the lease in case the worker finished.
+        task = store.find(argument);
+        if (task->state == FileTaskState::Running) {
+            if (operation == "cancel") store.fail(argument, "interrupted");
+            task->state = FileTaskState::Failed;
+            task->error_code = "interrupted";
+        }
+    }
     if (operation == "result") {
         const auto result = store.result(argument);
         if (!result) throw std::runtime_error("No published transcript for this task");

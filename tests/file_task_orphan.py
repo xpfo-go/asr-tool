@@ -5,13 +5,14 @@ import os
 from pathlib import Path
 import select
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 
 
-def verify(binary, recording):
+def verify(binary, recording, cancel_before_retry):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         marker = work / "ffmpeg.pid"
@@ -36,6 +37,9 @@ exec /bin/sleep 30
             while not marker.exists() and controller.poll() is None and time.monotonic() < deadline:
                 time.sleep(.05)
             assert marker.exists(), "worker did not reach FFmpeg"
+            status = subprocess.run(command + ["status", task_id], env=env, capture_output=True,
+                                    text=True, timeout=10, check=True)
+            assert json.loads(status.stdout)["state"] == "running"
             ffmpeg_pid = int(marker.read_text())
             process_group = os.getpgid(ffmpeg_pid)
             assert process_group != os.getpgrp()
@@ -49,7 +53,25 @@ exec /bin/sleep 30
                     break
                 assert time.monotonic() < deadline, "FFmpeg survived its task controller"
                 time.sleep(.05)
-            # Acquiring the worker lease marks an abandoned running task as interrupted.
+            deadline = time.monotonic() + 5
+            while True:
+                status = subprocess.run(command + ["status", task_id], env=env, capture_output=True,
+                                        text=True, timeout=10, check=True)
+                abandoned = json.loads(status.stdout)
+                if abandoned["state"] == "failed":
+                    break
+                assert time.monotonic() < deadline, abandoned
+                time.sleep(.05)
+            assert abandoned["error_code"] == "interrupted"
+            with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
+                state = database.execute("SELECT state FROM file_tasks WHERE id = ?", (task_id,)).fetchone()
+            assert state == ("running",), "status unexpectedly modified the task database"
+            if cancel_before_retry:
+                cancelled = subprocess.run(command + ["cancel", task_id], env=env, capture_output=True,
+                                           text=True, timeout=10, check=True)
+                assert json.loads(cancelled.stdout)["state"] == "failed"
+                assert json.loads(cancelled.stdout)["error_code"] == "interrupted"
+            # Retry acquires the worker lease before starting a new attempt.
             deadline = time.monotonic() + 5
             while True:
                 retry = subprocess.Popen(command + ["retry", task_id], env=env,
@@ -84,4 +106,6 @@ exec /bin/sleep 30
 
 
 if __name__ == "__main__":
-    verify(*(Path(argument).resolve(strict=True) for argument in sys.argv[1:]))
+    binary, recording = (Path(argument).resolve(strict=True) for argument in sys.argv[1:])
+    verify(binary, recording, cancel_before_retry=False)
+    verify(binary, recording, cancel_before_retry=True)

@@ -60,7 +60,7 @@ asr-tool task retry TASK_ID
 2. 用 `file_task_status` 查询，成功后用 `read_file_task` 读取段落和原音引用。也可用同一个 ID 在 CLI 查询或取稿。
 3. 用 `cancel_file_task` 取消任务。终态可用 `retry_file_task` 重新执行，沿用原任务的术语提示及说话人选项，返回一个关联原任务的新 ID。
 
-`--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。已发布的稿件留在本机任务库。 [适配器](../../adapters/mcp/file_tasks.py)
+`--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。控制器异常退出且工作进程已释放任务锁后，状态查询报告 `failed` 和 `interrupted`。查询本身不修改任务库，取消或重试时写入恢复状态。已发布的稿件留在本机任务库。 [适配器](../../adapters/mcp/file_tasks.py)
 
 ### 按段落截取原音
 
