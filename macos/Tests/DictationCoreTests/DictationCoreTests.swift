@@ -36,6 +36,9 @@ final class DictationCoreTests: XCTestCase {
             ("发货日期是 2026-12-16。", "发货日期是 2026-12-17。"),
             ("费用是壹佰元。", "费用是壹仟元。"),
             ("金额是 50%。", "金额是 50。"),
+            ("那另外一个我的观点是说这个bed time 是不是一定要像你刚刚说的是吃饭完之后呢",
+             "那另外一个我的观点是说这个睡前时间是不是一定要像你刚刚说的是吃饭完之后呢"),
+            ("请在文档里保留本次 Project Alpha 的完整名称和负责人。", "请在文档里保留本次 Project Beta 的完整名称和负责人。"),
             ("We approved the order.", "We cancelled the order and will issue a refund."),
         ]
         for (original, candidate) in edits {
@@ -51,6 +54,8 @@ final class DictationCoreTests: XCTestCase {
             ("嗯，费用是 500 元", "费用是 500 元。"),
             ("We can’t approve the cicle change", "We can't approve the cycle change."),
             ("预算是 １００ 元", "预算是 100 元。"),
+            ("但是要有这个BED time 的存", "但是要有这个 bedtime 的存"),
+            ("请在 review 之前记下空车载动。", "请在 review 之前记下空车载重。"),
         ]
         for (original, candidate) in edits {
             var transcript = Transcript()
