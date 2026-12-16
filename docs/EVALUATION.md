@@ -1359,6 +1359,25 @@ the single recording stopped at host memory pressure level 2 after 2.07 seconds,
 with a sampled process-tree peak of 959,234,048 bytes. It produced no score.
 Evidence is retained under `.cache/evaluation/mlx-qwen-generation-guard-spk12-ses1/`.
 
+#### Qwen3-ASR MLX fixed-window experiment (2026-12-16)
+
+The development candidate now divides audio into consecutive, non-overlapping
+20-second windows and records generation-token count for each window. Each
+generation is checked independently against the token limit before any result
+is published. The full waveform is covered, including a short final window.
+This fixed-boundary policy can split a word or sentence, so its recognition
+quality needs a paired evaluation before adoption. The 67 evaluation-tool
+tests include a simulated model covering window boundaries, the short tail,
+and rejection at the token limit.
+
+A network-denied run on `ascend-spk12-ses1-mixed-dev` stopped while loading
+the model, before producing a hypothesis, when host memory pressure reached
+level 2. It ran for 2.13 seconds with a sampled process-tree peak of
+914,538,496 bytes. This gives no quality or inference-resource measurement
+for the window policy. The manifest and log are retained under
+`.cache/evaluation/mlx-qwen-fixed20-spk12-ses1-v1/`. The earlier full-recording
+screen used a different candidate and its score is not a fixed-window result.
+
 An initial single-recording attempt and two complete-set attempts used the normal
 resource monitor. Each stopped before producing a scored recording when host
 memory pressure reached level 2. The single-recording attempt stopped after

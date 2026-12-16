@@ -12,11 +12,32 @@ MODEL_ID = (
     "@70ccd0ba0c24b0c78efc313ce81c1c78c64a3dd7"
 )
 MAX_TOKENS = 8192
+SAMPLE_RATE = 16000
+WINDOW_SECONDS = 20
 
 
 def validate_generation(result, max_tokens):
     if len(result.segments) != 1 or result.generation_tokens >= max_tokens:
         raise ValueError("Cannot verify complete generation for this recording")
+
+
+def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evaluate):
+    window_samples = sample_rate * window_seconds
+    windows = []
+    for begin in range(0, len(audio), window_samples):
+        end = min(begin + window_samples, len(audio))
+        result = model.generate(audio[begin:end], language=None, temperature=0.0,
+                                verbose=False, max_tokens=max_tokens)
+        evaluate(result.text)
+        validate_generation(result, max_tokens)
+        windows.append({
+            "start": begin / sample_rate,
+            "end": end / sample_rate,
+            "samples": end - begin,
+            "generation_tokens": result.generation_tokens,
+            "result": {"text": result.text, "lang": sorted(set(result.language or []))},
+        })
+    return windows
 
 
 def main():
@@ -39,15 +60,11 @@ def main():
     mx.eval(model.parameters())
     model_load_seconds = time.monotonic() - model_started
 
-    audio = load_audio(str(args.audio), sr=16000)
-    duration = len(audio) / 16000
+    audio = load_audio(str(args.audio), sr=SAMPLE_RATE)
+    duration = len(audio) / SAMPLE_RATE
     transcription_started = time.monotonic()
-    result = model.generate(audio, language=None, temperature=0.0, verbose=False,
-                            max_tokens=MAX_TOKENS)
-    mx.eval(result.text)
-    validate_generation(result, MAX_TOKENS)
+    windows = decode_windows(model, audio, SAMPLE_RATE, WINDOW_SECONDS, MAX_TOKENS, mx.eval)
     elapsed_seconds = time.monotonic() - transcription_started
-    segment_languages = sorted(set(result.language or []))
 
     output = {
         "duration": duration,
@@ -57,19 +74,12 @@ def main():
             "model_load_seconds": model_load_seconds,
             "elapsed_seconds": elapsed_seconds,
             "language": "auto",
-            "chunk_duration_seconds": 1200,
+            "window_policy": "fixed_nonoverlapping",
+            "window_seconds": WINDOW_SECONDS,
             "max_tokens": MAX_TOKENS,
-            "generation_tokens": result.generation_tokens,
             "temperature": 0,
         },
-        "windows": [
-            {
-                "start": 0.0,
-                "end": duration,
-                "samples": len(audio),
-                "result": {"text": result.text, "lang": segment_languages},
-            }
-        ],
+        "windows": windows,
     }
     args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n")
     print(

@@ -682,6 +682,25 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "generation"):
                 validate_generation(result, 8192)
 
+    def test_mlx_candidate_decodes_bounded_audio_with_per_window_guard(self):
+        from mlx_qwen_candidate import decode_windows
+        class FakeModel:
+            def generate(self, audio, **kwargs):
+                self.lengths.append(len(audio))
+                return Namespace(segments=[{}], generation_tokens=len(audio),
+                                 text=f"part{len(self.lengths)}", language=["English"])
+        model = FakeModel()
+        model.lengths = []
+        windows = decode_windows(model, list(range(9)), sample_rate=2, window_seconds=2,
+                                 max_tokens=10, evaluate=lambda _: None)
+        self.assertEqual(model.lengths, [4, 4, 1])
+        self.assertEqual([(w["start"], w["end"]) for w in windows],
+                         [(0, 2), (2, 4), (4, 4.5)])
+        self.assertEqual([w["generation_tokens"] for w in windows], [4, 4, 1])
+        with self.assertRaisesRegex(ValueError, "generation"):
+            decode_windows(model, list(range(4)), sample_rate=2, window_seconds=2,
+                           max_tokens=4, evaluate=lambda _: None)
+
     def test_firered_rejects_duration_and_context_exhaustion(self):
         raw = {"settings": {"max_token_per_second": 8}, "windows": [
             {"start": 0, "end": 1, "samples": 16000,
