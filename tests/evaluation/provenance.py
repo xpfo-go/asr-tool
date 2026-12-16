@@ -136,9 +136,18 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
             if process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, command)
         except BaseException:
-            # FFmpeg and runtime children must not survive a failed evaluation.
+            # Workers may create their own process groups, so stop descendants first.
             import os
             import signal
+            try:
+                descendants = root.children(recursive=True)
+            except psutil.NoSuchProcess:
+                descendants = []
+            for child in reversed(descendants):
+                try:
+                    child.kill()
+                except psutil.NoSuchProcess:
+                    pass
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:

@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import tarfile
+import time
 
 import evaluate
 from candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
@@ -441,6 +443,18 @@ class EvaluationTest(unittest.TestCase):
                 os.kill(kill.call_args.args[0], 0)
             log.seek(0)
             self.assertIn("exceeds evaluation memory budget of 1 bytes", log.read())
+
+    def test_timeout_stops_child_in_separate_process_group(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode="w+") as log:
+            marker = Path(directory) / "survived"
+            child = "import pathlib,sys,time; time.sleep(1); pathlib.Path(sys.argv[1]).touch()"
+            parent = ("import subprocess,sys,time; "
+                      "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]], start_new_session=True); "
+                      "time.sleep(5)")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_measured([sys.executable, "-c", parent, child, str(marker)], log, timeout=.3)
+            time.sleep(1.1)
+            self.assertFalse(marker.exists(), "Detached child survived evaluation timeout")
 
     def test_host_memory_pressure_stops_below_rss_limit(self):
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
