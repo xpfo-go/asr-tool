@@ -270,7 +270,11 @@ App 从子进程 stderr 读取已完成的转写窗口和复核窗口，将百�
 
 签名候选禁网回放 S1 产生“正在本地转写录音”与“正在转写录音 100%”两条 App 进度回调，任务库最终状态为 succeeded，关键句及归档正常。11 项 CTest 和完整 45 项 Swift 测试通过。App SHA-256 为 `6e02f18f91481e48117ea6fed7baee2d981e1b19259364ba329676a8fefedc9d`。日志 SHA-256 为 `2236e0a4b0790df06fe21b8e7907717524c54db4a99de01ce7a9f16046074762`。证据位于 `.cache/evaluation/macos-desktop-progress-final/`。
 
-后续检查发现 CLI 在低置信窗口的进度行附带 `[自动选优完成]`，桌面解析器此前会忽略该行。已按 CLI 实际输出修复。先通过解析器和子进程替身复现丢失的 100% 进度，再验证普通与附带后缀的行都能更新桌面回调，46 项 Swift 测试通过。新构建的签名 App 与真实低置信音频组合仍待回放验证。
+后续检查发现 CLI 在低置信窗口的进度行附带 `[自动选优完成]`，桌面解析器此前会忽略该行。已按 CLI 实际输出修复。先通过解析器和子进程替身复现丢失的 100% 进度，再验证普通与附带后缀的行都能更新桌面回调，46 项 Swift 测试通过。
+
+随后以 `96f44a3` 构建本机签名 App，在禁网、隔离任务目录下回放 75.48 秒 ASCEND 开发录音 `ascend-spk7-ses1-mixed-dev`。桌面依次收到 25%、52%、80%、99% 进度并成功归档，原音 SHA-256 为 `a0a9bb7e4bb1bf3abe479ddaba06084aa0d060eb8e6096a937a7e49870bf1eb6`。同一 App 包内 CLI 对同一音频独立复跑时，52% 和 80% 行包含自动选优标记，19 段正文、时间与归属及原音指纹与桌面归档一致。两次为独立运行，桌面进程没有保留原始 CLI 进度行。桌面运行耗时 24.44 秒，采样进程树 RSS 峰值 1,406,730,240 字节，系统内存压力峰值为 1。App 可执行文件 SHA-256 为 `7eb73dab4b4ca00233faef873cacb257d85c290c2f899b085d03c8ac223de434`，CLI 为 `b30a2bb19a3b407a26dd2dbd66f6bf21d7d34d0b767b5cebdad9295aad4799f9`。日志与稿件保存在 `.cache/evaluation/macos-progress-reviewed-static/` 和 `.cache/evaluation/macos-progress-reviewed-cli/`。
+
+首次构建误用了先前模型实验的动态库替身，签名包启动 CLI 时因缺少 `@rpath/libsherpa-onnx-c-api.dylib` 失败。改用项目固定版本的静态依赖重新构建后完成上述回放，失败日志保存在 `.cache/evaluation/macos-progress-reviewed-run/`。
 
 新增 2 项 FloatingPanelTests 直接调用“结束听写”按钮的 AppKit target-action，核对活动任务时按钮显示、完成时隐藏，以及点击后停止回调触发一次。FileTranscriptionTaskTests 进一步验证进度回调会取消正在运行的任务子进程。系统 UI 自动化没有枚举到该菜单栏 App 的浮窗，真实鼠标点按和长任务中实时观察进度仍待实机确认。
 
