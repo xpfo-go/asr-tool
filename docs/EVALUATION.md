@@ -2047,6 +2047,37 @@ Raw partial response, template, logs and scripts remain under
 `adf5b7ff1c7aa93483a7e36ab1cd5a2b0e581eaaa76713e27ff93a2d272679fa` and the
 probe SHA-256 is `a6641746acea73c302235ff78de1300f0a12c7333a60f6e90cc6a31728232154`.
 
+### Qwen3 1.7B Q4 translation screen (2026-12-17)
+
+The Q4_K_M quantization from `unsloth/Qwen3-1.7B-GGUF`, ModelScope revision
+`1e3f49488e445e2148d2e065ea0612c320da65c3`, was downloaded through the local
+proxy. Its 1,107,409,472 bytes and SHA-256
+`b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897` match
+the repository metadata. This is a third-party quantization of Qwen3. Its
+distribution provenance and license need independent verification before use
+in a release. [Model repository](https://www.modelscope.cn/models/unsloth/Qwen3-1.7B-GGUF)
+
+Using the same ten synthetic sentences, prompt, Ollama template, context and
+network isolation as the Q8 screen, all ten requests completed. Each raw
+response began with an unclosed `<think>` marker despite `think=false` and the
+template's `/no_think` instruction. After that marker, the model translated
+`预算从五百万元增加到六百万元` as `The budget increased from 500 million yuan
+to 600 million yuan`, a hundredfold amount error. It preserved the explicit
+negation and 2:30 time in the corresponding English examples. These examples
+do not establish real meeting quality. The candidate is not adopted for
+stable subtitles.
+
+The first response took 1.604 seconds and the ten-response median was 0.279
+seconds. The measured process tree peaked at 1,813,790,720 bytes RSS and
+memory pressure stayed at level 1. These isolated text timings exclude ASR,
+segmentation, display and continuous-session backlog. They do not establish
+the translation latency target or concurrent memory use with ASR.
+
+The exact requests, responses, server log, scripts and resource measurement
+are retained under `.cache/evaluation/macos-qwen17-q4-translation-screen/`.
+The probe SHA-256 is `e091be027ce1edd8d2261f4d150260975fd40f26335378daff577ba231a79b1e`
+and the result SHA-256 is `0fa4659effa349d3edcaac213bdff0f6dd4d6e3a07f5fbf732e1a717f22850d4`.
+
 ### OPUS-MT bilingual translation screen (2026-12-17)
 
 The same ten synthetic sentences above were translated with Marian models

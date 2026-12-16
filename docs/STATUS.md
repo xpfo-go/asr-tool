@@ -29,6 +29,8 @@ OPUS-MT 双向模型完成同一组短句筛查，单句 CPU 推理为 0.232–0
 
 Qwen3 1.7B Q8 翻译实验在首条响应后触发本机内存压力保护，未完成十条对比。Ollama 无法直接将该 Q8 权重转换为 Q4。 [实验记录](EVALUATION.md#qwen3-17b-translation-load-screen-2026-12-17)
 
+第三方 Qwen3 1.7B Q4 在同一十条合成短句上完成推理，内存压力保持正常，但将 500 万元误译为 500 million yuan，所有响应带未闭合的思考标记。该候选尚不能用于稳定字幕。 [实验记录](EVALUATION.md#qwen3-17b-q4-translation-screen-2026-12-17)
+
 实时 CLI 的结束事件包含完成或失败状态及故障类型。麦克风启动失败的替身注入覆盖标准输出和文件输出，真实麦克风权限失败与设备断开待验证。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-实时-cli-采集启动失败)
 
 实时识别回调异常现在报告 `transcription_failed`，采集启动失败仍报告 `capture_failed`。两种入口故障已用替身验证，真实采集线程故障与设备断开仍待验证。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-实时-cli-识别回调故障分类)
