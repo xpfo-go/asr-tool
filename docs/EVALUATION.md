@@ -2887,6 +2887,28 @@ microphone performance, 60-minute resource usage, or translation quality.
 Its script, output and resource record are retained in
 `.cache/evaluation/translation-final-status-real/`.
 
+### Source event ordering in the translation pipe (2026-12-17)
+
+The translation pipe previously forwarded a source event before checking its
+revision. A duplicate, an older revision, or an update after final could reach
+the consumer even though the pipe refused to translate it. The pipe now checks
+the source revision before forwarding it. Valid updates and non-source control
+events continue to pass through. This relies on a session having unique
+utterance IDs and strictly increasing revisions, with final ending updates for
+that utterance. An invalid duplicate or late update is ignored by the pipe.
+
+Two regression tests first reproduced duplicate and stale source forwarding,
+including an update after final. After the change all 28 translation tests and
+17 CTest entries passed. A network-denied CLI replay with the real OPUS model
+submitted a final source, a later provisional update and `run_end`. The output
+contained the original final source, its final translation and `run_end`, with
+no late update. The process waited three seconds before sending input. A
+separate audit of the existing 30 English live audio replays found all 458
+source events in valid per-utterance revision order. This audit used recorded
+events and does not establish real microphone or long-session behavior. The
+fault-injection script, output and resource record are retained under
+`.cache/evaluation/translation-source-order-real/`.
+
 ### Translation process termination (2026-12-17)
 
 A subprocess regression test first reproduced a surviving model worker after

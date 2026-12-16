@@ -262,8 +262,8 @@ class LiveTranslation:
         with self.changed:
             if self.closed:
                 raise RuntimeError('Translation stream is closed')
-            self.sink(event)
             if event.get('type') not in ('provisional', 'revision', 'final'):
+                self.sink(event)
                 return
             utterance = event['utterance_id']
             revision = event['revision']
@@ -271,6 +271,7 @@ class LiveTranslation:
             if is_final or revision <= previous_revision:
                 return
             self.latest[utterance] = (revision, event['type'] == 'final')
+            self.sink(event)
             self.pending.pop(utterance, None)
             cached = self.translations.pop(utterance, None)
             if event['type'] != 'final' and event.get('reason') != 'endpoint':

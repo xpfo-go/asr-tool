@@ -218,6 +218,18 @@ class LiveTranslationTests(unittest.TestCase):
         translations = [x for x in self.events if x['type'] == 'translation']
         self.assertEqual([(x['source_revision'], x['status']) for x in translations], [(1, 'final')])
         self.assertEqual(self.requests.value, 1)
+        sources = [x for x in self.events if x['type'] in ('provisional', 'revision', 'final')]
+        self.assertEqual([(x['revision'], x['text']) for x in sources], [(1, 'hello')])
+
+    def test_duplicate_and_older_source_versions_are_not_forwarded(self):
+        self.service.accept(event(2, 'current'))
+        self.service.accept(event(2, 'duplicate'))
+        self.service.accept(event(1, 'older'))
+        self.service.accept(event(3, 'current', 'final'))
+        self.service.close(timeout=1)
+        sources = [x for x in self.events if x['type'] in ('provisional', 'revision', 'final')]
+        self.assertEqual([(x['revision'], x['text']) for x in sources],
+                         [(2, 'current'), (3, 'current')])
 
     def test_unfinalized_translation_cache_is_bounded_and_eviction_recovers(self):
         self.service.pending_limit = 2
