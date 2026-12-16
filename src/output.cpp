@@ -378,6 +378,18 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
         (void)fprintf(stderr, "[ERROR] 输出包含无效时间或非有限数值\n");
         return false;
     }
+    if (format == OutputFormat::Json) {
+        // Validate paragraph times against the duration serialized to consumers.
+        std::ostringstream duration;
+        duration << std::fixed << std::setprecision(3) << result.duration_seconds;
+        const auto duration_ms = std::round(std::stold(duration.str()) * 1000.0L);
+        for (const auto& segment : result.segments) {
+            if (std::round(segment.end_ms) > duration_ms) {
+                (void)fprintf(stderr, "[ERROR] 段落时间超出原录音时长\n");
+                return false;
+            }
+        }
+    }
     if (output_path.empty()) {
         // 输出到 stdout
         write_to_stream(std::cout, result, format);

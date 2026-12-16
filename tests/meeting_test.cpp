@@ -448,6 +448,27 @@ void test_missing_confidence(const std::filesystem::path& directory) {
           "zero confidence must remain numeric");
 }
 
+void test_json_source_bounds(const std::filesystem::path& directory) {
+    TranscriptionResult result;
+    result.duration_seconds = 1.00049;
+    result.segments = {{"hello", 0, 1000.51, -1, false, false, .8, {}}};
+    const auto path = directory / "out-of-bounds.json";
+    check(!write_output(result, OutputFormat::Json, path),
+          "JSON must not publish a paragraph beyond the rounded source duration");
+    check(!std::filesystem::exists(path), "invalid source intervals must not publish a file");
+    const auto existing = directory / "existing-source-bounds.json";
+    { std::ofstream file(existing); file << "existing transcript"; }
+    check(!write_output(result, OutputFormat::Json, existing, OutputDestination::NextAvailable),
+          "invalid source intervals must not publish a sibling file");
+    std::ifstream preserved(existing);
+    check(std::string(std::istreambuf_iterator<char>(preserved), {}) == "existing transcript" &&
+          !std::filesystem::exists(directory / "existing-source-bounds-2.json"),
+          "invalid source intervals must preserve existing transcripts");
+    result.segments[0].end_ms = 1000.49;
+    check(write_output(result, OutputFormat::Json, path),
+          "a paragraph ending at the rounded source duration must be accepted");
+}
+
 void test_output_edge_cases(const std::filesystem::path& directory) {
     const auto output = directory / "edge.out";
     TranscriptionResult result;
@@ -509,6 +530,7 @@ int main(int argc, char** argv) {
         test_readable_text(directory);
         test_output(directory);
         test_missing_confidence(directory);
+        test_json_source_bounds(directory);
         test_output_edge_cases(directory);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
