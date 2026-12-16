@@ -80,12 +80,75 @@ def signal_test_worker(connection, direction, model_dir):
         time.sleep(1)
 
 
+def signal_drain_worker(connection, direction, model_dir):
+    Path(model_dir).write_text('ready')
+    connection.send(('ready',))
+    while True:
+        job, text = connection.recv()
+        connection.send(('result', job, 'translated ' + text))
+
+
 def event(revision, text, kind='provisional', reason='endpoint'):
     return {'type': kind, 'utterance_id': 1, 'revision': revision,
             'start': 0.0, 'end': 1.0, 'text': text, 'reason': reason}
 
 
 class ModelDirectionTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'requires a pseudo-terminal')
+    def test_sigint_stops_translation_with_interactive_input(self):
+        import pty
+        with tempfile.TemporaryDirectory() as directory:
+            ready_path = Path(directory) / 'ready'
+            master, slave = pty.openpty()
+            process = subprocess.Popen(
+                [sys.executable, __file__, '--signal-drain-test', str(ready_path)],
+                stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                start_new_session=True)
+            os.close(slave)
+            try:
+                deadline = time.monotonic() + 5
+                while not ready_path.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(ready_path.exists(), 'Worker did not start')
+                os.killpg(process.pid, signal.SIGINT)
+                process.communicate(timeout=5)
+                self.assertNotEqual(process.returncode, 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate()
+                os.close(master)
+
+    def test_sigint_keeps_translation_pipe_open_for_final_source(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            ready_path = Path(directory) / 'ready'
+            process = subprocess.Popen(
+                [sys.executable, __file__, '--signal-drain-test', str(ready_path)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, start_new_session=True)
+            try:
+                deadline = time.monotonic() + 5
+                while not ready_path.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(ready_path.exists(), 'Worker did not start')
+                os.killpg(process.pid, signal.SIGINT)
+                time.sleep(0.1)
+                self.assertIsNone(process.poll(), 'Translation pipe exited before the source finished')
+                source = event(1, 'last sentence', 'final')
+                output, errors = process.communicate(
+                    json.dumps(source) + '\n' + json.dumps({'type': 'run_end'}) + '\n', timeout=5)
+                self.assertEqual(process.returncode, 0, errors)
+                events = [json.loads(line) for line in output.splitlines()]
+                self.assertEqual(events[0], source)
+                self.assertEqual([(item['text'], item['status']) for item in events
+                                  if item['type'] == 'translation'], [('translated last sentence', 'final')])
+                self.assertEqual(events[-1]['type'], 'run_end')
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate()
+
     def test_generation_at_token_limit_is_incomplete_even_with_eos(self):
         self.assertTrue(translation_complete([0, 4, 2], eos_token_id=2, max_new_tokens=3))
         self.assertFalse(translation_complete([0, 4, 4, 2], eos_token_id=2, max_new_tokens=3))
@@ -453,9 +516,10 @@ class LiveTranslationTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--signal-test':
+    if len(sys.argv) == 3 and sys.argv[1] in ('--signal-test', '--signal-drain-test'):
         import live_translation
-        live_translation.LiveTranslation.__init__.__kwdefaults__['worker'] = signal_test_worker
+        worker = signal_test_worker if sys.argv[1] == '--signal-test' else signal_drain_worker
+        live_translation.LiveTranslation.__init__.__kwdefaults__['worker'] = worker
         sys.argv = [sys.argv[0], '--direction', 'en-zh', '--model-dir', sys.argv[2]]
         live_translation.main()
     else:

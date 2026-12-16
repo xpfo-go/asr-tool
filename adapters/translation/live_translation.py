@@ -354,22 +354,30 @@ def main():
     def output(event):
         print(json.dumps(event, ensure_ascii=False, allow_nan=False), flush=True)
 
-    translator = LiveTranslation(args.direction, args.model_dir, output)
-    def terminate(signum, frame):
-        raise SystemExit(128 + signum)
-
-    previous_sigterm = signal.signal(signal.SIGTERM, terminate)
+    # The upstream live process handles Ctrl-C and sends its final events on stdin.
+    previous_sigint = None
+    if not sys.stdin.isatty():
+        previous_sigint = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
-        for line in sys.stdin:
-            event = json.loads(line)
-            if event.get('type') == 'run_end':
-                translator.close()
-                output(event)
-                break
-            translator.accept(event)
+        translator = LiveTranslation(args.direction, args.model_dir, output)
+        def terminate(signum, frame):
+            raise SystemExit(128 + signum)
+
+        previous_sigterm = signal.signal(signal.SIGTERM, terminate)
+        try:
+            for line in sys.stdin:
+                event = json.loads(line)
+                if event.get('type') == 'run_end':
+                    translator.close()
+                    output(event)
+                    break
+                translator.accept(event)
+        finally:
+            translator.close()
+            signal.signal(signal.SIGTERM, previous_sigterm)
     finally:
-        translator.close()
-        signal.signal(signal.SIGTERM, previous_sigterm)
+        if previous_sigint is not None:
+            signal.signal(signal.SIGINT, previous_sigint)
 
 
 if __name__ == '__main__':

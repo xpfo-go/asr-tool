@@ -4087,3 +4087,39 @@ The model weights SHA-256 is
 `9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0`.
 The earlier budget source said “元”; its reference specified yuan. That example
 alone does not establish that the source explicitly said RMB.
+
+### Translation pipe interrupt drain (2026-12-17)
+
+The documented live CLI pipeline places the recognizer and translation process
+in the terminal's foreground process group. Previously, Ctrl-C also raised
+`KeyboardInterrupt` in the translation process, so it could exit before the
+recognizer sent its final source and `run_end`. A process-level regression first
+reproduced that exit with a controlled worker. The translation command now
+ignores SIGINT when its input is non-interactive and drains pending work when `run_end`
+or EOF arrives. Interactive terminal input retains normal Ctrl-C handling.
+SIGTERM still stops the command and its model worker.
+
+The regression sends SIGINT to the entire translation process group, then sends
+a final source and `run_end`. It verifies the source, final translation and end
+event in order. A pseudo-terminal regression checks interactive Ctrl-C. All 30
+translation tests passed, including the existing SIGTERM worker cleanup test.
+
+A separate network-denied probe used the real local OPUS English-to-Chinese
+model and sent SIGINT to the translation process and model worker group. After
+one warm-up translation, a second source and `run_end` were sent. Both final
+translations and the end event were emitted in order, and the process exited 0.
+The second translation took 0.150 seconds from source receipt. Process-tree peak
+RSS was 703,889,408 bytes and sampled host pressure remained level 1. The probe
+uses text events as a stand-in for the upstream recognizer and does not measure
+microphone capture or end-to-end speech latency. Its first cold-start attempt
+expired the first request after 2.55 seconds, before the signal test could run.
+The successful attempt waited five seconds before submitting the first source.
+The cold-start log is retained alongside the successful probe.
+
+Artifacts are in `.cache/evaluation/translation-sigint-drain-real-20261217/`.
+The probe SHA-256 is
+`ccc04fe7d5f52c07f2b7aa23930c67b78b101787a88fd1f5bd0eef9bc0eb8ec1`,
+the successful log SHA-256 is
+`e8d444db219ba8b0b63a7c6ed5f3db0a53bb4c85582bf8dced2aef9cd22635ea`,
+and the translation script SHA-256 is
+`4e143b970142c561fea714cfd98a82125f718641a4dae7f256b4d617f167f80b`.
