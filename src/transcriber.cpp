@@ -53,8 +53,11 @@ bool normalize_decoder_timing(DecodeResult& decoded, double duration_ms) {
     repair_token_timestamps(decoded.tokens, duration_ms);
     double previous_end = 0;
     for (const auto& token : decoded.tokens) {
+        // The assembler attaches zero-duration tail text to the preceding segment.
         if (!std::isfinite(token.start_ms) || !std::isfinite(token.end_ms) ||
-            token.start_ms < previous_end || token.end_ms <= token.start_ms ||
+            token.start_ms < previous_end || token.end_ms < token.start_ms ||
+            (token.end_ms == token.start_ms &&
+             (token.end_ms != duration_ms || previous_end == 0)) ||
             token.end_ms > duration_ms) return false;
         previous_end = token.end_ms;
     }
