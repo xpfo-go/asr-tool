@@ -2323,6 +2323,59 @@ script, results and resource record SHA-256 values are
 `b6f24b1e59851fc0f4136277b69a2f7240a4ce599e7a5b3b5afd8b175bf33f47`, and
 `c837db76a6cf01fbae80eea9af2264f585e5b027f29dba51ded46b63346b6c36`.
 
+### NLLB-200 distilled 600M translation screen (2026-12-17)
+
+The research-only `facebook/nllb-200-distilled-600M` model was downloaded
+through the local proxy from ModelScope revision
+`64c0273bad14fae9af284fd99ddd64869e38b7fd`. The 2,460,457,927-byte weight
+file SHA-256 is `c266c2cfd19758b6d09c1fc31ecdf1e485509035f6b51dfe84f1ada83eefcc42`.
+All downloaded files matched the repository metadata. The downloaded model
+card specifies CC BY-NC 4.0 and research use, and says the model is not
+released for production deployment. This screen does not establish release
+rights. [ModelScope repository](https://www.modelscope.cn/models/facebook/nllb-200-distilled-600M)
+
+The same ten constructed bilingual sentences and 30 CoVoST English development
+sources used in the OPUS beam-width screen were translated offline with
+Transformers 4.49.0 and four CPU threads. The tokenizer source language was
+`zho_Hans` or `eng_Latn` and the target language token was forced to the other
+language. The first run used the saved generation defaults, which give one
+beam. A second run used four beams. Each run generated all 40 outputs with EOS
+before the 128-token limit. EOS did not guarantee that the source was fully
+translated. These inputs are short text and include constructed examples and
+read-speech transcripts, not a 60-minute bilingual meeting.
+
+Both runs correctly translated the example budget increase from five to six
+million yuan, where OPUS changed the currency and the Qwen candidate changed
+the magnitude. Both omitted “per unit” from the cost-reduction example and
+translated empty vehicle load data as air cargo data. The one-beam output for
+the two justices omitted that they died, and introduced an attack into the
+three-injured example. Four beams preserved the deaths and removed that added
+attack. For the sentence about the junta detaining Tandja while organizing a
+political transition, one beam returned only the detention and four beams only
+the transition. Both outputs ended normally with EOS. Four beams translated
+“do not deploy” as “不要部署”, while one beam used “不要使用”. No independent
+full semantic annotation was performed, and these examples do not establish a
+model-wide quality ranking or the critical-fact acceptance rate.
+
+For 35 English-to-Chinese sources, one- and four-beam median inference times
+were 0.680 and 1.705 seconds, with nearest-rank P95 of 1.027 and 3.882 seconds.
+For five Chinese-to-English sources the medians were 0.764 and 1.928 seconds.
+The first one-beam Chinese-to-English request took 3.176 seconds. These
+separate sequential runs omit ASR, queueing and publication, so they do not
+measure end-to-end latency. Sampled peak process-tree RSS was 2,882,191,360
+and 3,174,678,528 bytes respectively, and macOS memory pressure stayed at
+level 1. Driver and ANE allocations are excluded. The research candidate is
+not integrated into the product.
+
+Model files, the source metadata, scripts, 80 outputs and resource logs remain
+in `.cache/evaluation/nllb-translation-screen/` and
+`.cache/evaluation/nllb-files.json`. The one-beam probe and result SHA-256 are
+`60d0756822cd6480e83a4e99506183f28ebb840ce3ce8b11597c56fca02b4211` and
+`660e996c67e75fa3fafef9417e533a7402ed80f12850d274a547227faf2f5684`.
+The four-beam probe and result SHA-256 are
+`d6b884427a712697390f302ec6b58af98aa9a0bec9aa5df99f125d4c5fa47d24` and
+`8f812ef526ddf1dde80396b4ce2e86c9877b22683ca20b0b6ef5273950514abd`.
+
 ### OPUS-MT bilingual translation screen (2026-12-17)
 
 **Correction:** The English-to-Chinese inputs in this screen omitted the target
