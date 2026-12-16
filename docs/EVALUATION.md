@@ -2839,3 +2839,21 @@ establish production accuracy, automatic language selection or meeting latency.
 The CLI event logs, scripts, model mapping and resource records are retained in
 `.cache/evaluation/english-live-screen/`, with records SHA-256
 `598c045c1a4b5351d1e989aed0f9d55466871e7f02b166b01da776ac5870d5fd`.
+
+The CLI replay was subsequently extended to all 30 fixed English development
+recordings, using the same model mapping and `-l en`. All 60 model runs
+completed. Final normalized WER was 70/333 (21.02%) for the bilingual baseline
+and 35/333 (10.51%) for the English candidate. Six cases improved and one
+regressed by word-error count, with the remaining 23 tied. In row 1934 the
+candidate's final was “THESE PERSON MIGHT BE WARM OF THREE PRIMATION PEACES BUT
+HERBERT ME IS OUT”, with 8 errors versus 3 for the baseline. A development
+screen with short recordings does not establish real-microphone or long-meeting
+performance. The model remains unsuitable for automatic mixed-language routing.
+
+The first batch stopped before one run when the host reported memory pressure
+level 2. It resumed at the unfinished pair after pressure returned to level 1,
+preserving completed results. Completed runs observed level 1 and sampled
+peak RSS was 1,577,385,984 bytes for the baseline and 1,459,142,656 bytes for
+the candidate. Scripts, the original stop log, retry log, event logs and resource
+measurements are in `.cache/evaluation/english-live-full-dev/`. Records SHA-256
+is `252e0ab555f2a1c48f76fda60135b9400cc31922be01b430fa92408e7738fc06`.
