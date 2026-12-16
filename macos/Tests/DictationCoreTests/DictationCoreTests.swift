@@ -151,6 +151,12 @@ final class DictationCoreTests: XCTestCase {
         XCTAssertThrowsError(try CorrectionClient.decode(Data(#"data: {"type":"response.output_text.delta","delta":"partial"}"#.utf8)))
         XCTAssertThrowsError(try CorrectionClient.decode(Data(#"{"status":"incomplete","output_text":"截断"}"#.utf8)))
         XCTAssertEqual(try CorrectionClient.decode(Data(#"{"choices":[{"message":{"content":"你好。"}}]}"#.utf8)), "你好。")
+        XCTAssertEqual(try CorrectionClient.decode(Data(#"{"choices":[{"finish_reason":"stop","message":{"content":"你好。"}}]}"#.utf8)), "你好。")
+        for reason in ["length", "content_filter", "tool_calls"] {
+            let data = try JSONSerialization.data(withJSONObject: ["choices": [["finish_reason": reason,
+                "message": ["content": "截断的文字"]]]])
+            XCTAssertThrowsError(try CorrectionClient.decode(data))
+        }
     }
     func testMeetingKeepsSpeakerAndTime() throws {
         let data = Data(#"{"speakers_available":true,"segments":[{"text":"第一句","start":1,"end":2,"speaker":"speaker_1"},{"text":"接着说。","start":2,"end":3,"speaker":"speaker_1"},{"text":"不同意。","start":4,"end":5,"speaker":"speaker_2"}]}"#.utf8)

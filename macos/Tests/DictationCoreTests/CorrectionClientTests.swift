@@ -37,6 +37,16 @@ final class CorrectionClientTests: XCTestCase {
             XCTFail("HTTP failures must preserve the caller's ASR text")
         } catch CorrectionError.rejected(let status) { XCTAssertEqual(status, 401) }
     }
+    func testLocalTruncatedResponseFailsCorrection() async throws {
+        let configuration = try XCTUnwrap(CorrectionMode.local.configuration { try self.config() })
+        StubTransport.respond = { _ in
+            (200, Data(#"{"choices":[{"finish_reason":"length","message":{"content":"明天"}}]}"#.utf8))
+        }
+        do {
+            _ = try await client().correct(text: "明天下午开会。", context: [], terms: "", configuration: configuration)
+            XCTFail("Truncated output must not be returned as a correction")
+        } catch CorrectionError.invalidResponse {}
+    }
     func testLocalCorrectionUsesLoopbackWithoutCredentials() async throws {
         var remoteLookups = 0
         let config = try XCTUnwrap(CorrectionMode.local.configuration(ollamaPort: 11435,

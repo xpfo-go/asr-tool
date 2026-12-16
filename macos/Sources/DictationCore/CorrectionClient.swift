@@ -115,7 +115,11 @@ public final class CorrectionClient {
     public static func decode(_ data: Data) throws -> String {
         func output(_ object: [String: Any]) -> String? {
             if let choices = object["choices"] as? [[String: Any]],
-               let message = choices.first?["message"] as? [String: Any] { return message["content"] as? String }
+               let choice = choices.first,
+               let message = choice["message"] as? [String: Any] {
+                if let reason = choice["finish_reason"], (reason as? String) != "stop" { return nil }
+                return message["content"] as? String
+            }
             if let status = object["status"] as? String, status != "completed" { return nil }
             if let result = object["output_text"] as? String { return result }
             if let items = object["output"] as? [[String: Any]] {
