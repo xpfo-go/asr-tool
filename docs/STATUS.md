@@ -142,3 +142,5 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 3. 用真实麦克风验证听写和本地纠错，再做实时双语字幕。对照首段、定稿、质量和故障回退指标。
 
 [产品目标](01-requirements/02-product-goals.md) · [目标架构](02-architecture/03-target-architecture.md) · [验收标准](04-testing/01-acceptance-criteria.md) · [Benchmark](04-testing/04-benchmark.md) · [现有实现重构方案](02-architecture/02-refactoring-plan.md)
+
+翻译回译筛查对 29 条真实实时 ASR 输出完成。回译保留了样例中多出的“时间”，但词面差异也包含同义改写，无法可靠判定语义错误，暂未加入自动拦截。单条回译中位耗时 0.264 秒，尚未测并发流水线的延迟与内存。 [研究记录](EVALUATION.md#back-translation-screen-on-streaming-asr-output-2026-12-17)

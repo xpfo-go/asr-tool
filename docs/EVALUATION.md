@@ -4159,3 +4159,44 @@ binary SHA-256 is
 `de743b8a0f11d470061574717b071fb25c35b847066c6d278a7e7960abbc9248`,
 and JSONL SHA-256 is
 `451e4c671ae9f0cefcb6ff50c51d8ec4fb4cf4509a7716ce1238d7c0b3316a10`.
+
+### Back-translation screen on streaming ASR output (2026-12-17)
+
+A network-denied development probe fed saved OPUS English-to-Chinese output
+from 30 CoVoST clips through the local OPUS Chinese-to-English model. The input
+contained 32 ASR utterances. Two with empty source and one rejected by the
+existing repetition check were excluded, leaving 29. The model generated an EOS
+for all 29. Four CPU threads were used. This is a diagnostic comparison against
+ASR output, which itself contains recognition errors, rather than a measurement
+against an independently annotated translation reference.
+
+The added “时间” in row 681 survived back-translation as “time”. However, the
+word alignment counted this example as three substitutions and two deletions,
+with no insertion. In row 7549, “REFUSED TO GO ANY FURTHER” became “Give up any
+further”, yielding three word differences despite a substantially similar meaning.
+Row 5969 changed “injured” to “killed” in the Chinese output and retained that
+change on back-translation. Row 4396 changed Lumberton to London, while row
+2228 changed “using” to “share”. These examples show both consequential errors
+and paraphrases in the differences. A lexical threshold cannot establish whether
+the Chinese translation introduced a particular semantic error, and the
+reverse model can itself change meaning. No automatic rejection rule was added.
+A useful detector needs independently annotated source and translation pairs,
+including paraphrases and names, with measured false positives and misses.
+
+The 29 individual reverse generations, including tokenization and decoding,
+took a median 0.264 seconds and a range of 0.110–0.398 seconds after model
+loading. The process took 10.59 seconds including startup, with sampled peak
+process-tree RSS 773,816,320 bytes and host memory pressure level 1. These
+measurements exclude concurrent ASR and forward translation, and cannot establish
+end-to-end live latency or memory use. The first run failed before inference
+because the translation environment lacked `jiwer`. Word comparison was then
+performed separately in the evaluation environment.
+
+Inputs, probe, first failure log, complete outputs and resource record are in
+`.cache/evaluation/opus-backtranslation-asr-screen-20261217/`. Probe SHA-256 is
+`9ae4336ac91f9655f6eff2b2ea56e3c6014bbce4f358c83646914fb68e71ba8c`, runner
+SHA-256 is `85d1f2f0cb1f37c74466c21411f630b3a5d012b04d28cfaa6e4e5015fa9bfca5`,
+output SHA-256 is `656a97ab7f1816f04defeae6689da7f99c9f916fe4aecd06f06ab7413bad6e14`,
+and input SHA-256 is `08140b8be423534059cfe1696feadc8d8875631fbb5469b14d99c2300bdb4546`.
+The reverse model weights SHA-256 is
+`9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0`.
