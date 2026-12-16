@@ -146,3 +146,5 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 翻译回译筛查对 29 条真实实时 ASR 输出完成。回译保留了样例中多出的“时间”，但词面差异也包含同义改写，无法可靠判定语义错误，暂未加入自动拦截。单条回译中位耗时 0.264 秒，尚未测并发流水线的延迟与内存。 [研究记录](EVALUATION.md#back-translation-screen-on-streaming-asr-output-2026-12-17)
 
 实时流在没有打开语句时跳过全零音频块并推进音频时钟，避免纯数字静音产生识别和译文幻觉。受控测试及两条公开语音的真实模型成对回放已验证，真实麦克风噪声与长会仍待测试。273 秒构造连续回放在 28.95 秒因内存压力中止。 [研究记录](EVALUATION.md#digital-silence-hallucination-in-the-live-pipeline-2026-12-17)
+
+本地 OPUS 英译中模型的 CTranslate2 INT8 开发筛查在 30 条真实 ASR 原文上单句中位 0.075 秒、进程树峰值约 393 MB，PyTorch 对照为 0.232 秒、约 726 MB。译文有差异，真实 ASR 并行回放因内存压力中止，尚未接入产品。 [研究记录](EVALUATION.md#ctranslate2-opus-runtime-screen-2026-12-17)

@@ -4261,3 +4261,78 @@ The row 320 input SHA-256 is
 The baseline and candidate executables have SHA-256
 `de743b8a0f11d470061574717b071fb25c35b847066c6d278a7e7960abbc9248` and
 `085c8c49aa21cec5300033baa823b46d17cf4eed5ab08ab57cea7aa44afb4576`.
+
+### CTranslate2 OPUS runtime screen (2026-12-17)
+
+To investigate memory pressure during live translation, the local tagged OPUS
+English-to-Chinese model was converted offline to CTranslate2 4.6.2 float32 and
+INT8 formats. Conversion ran under the memory-pressure guard. The INT8 conversion
+peaked at 931,020,800 bytes sampled process-tree RSS with pressure level 1. The
+runtime screen used Python 3.12, CPU with four threads, beam width 4 and a
+128-token generation limit. It used SentencePiece directly, without importing
+PyTorch or Transformers for the CTranslate2 runs. For the 30 nonempty captured
+ASR inputs, its source tokens matched the existing Marian tokenizer. This is a
+limited tokenizer check, not a general equivalence proof.
+
+The same 30 captured ASR source strings were run sequentially in separate
+processes with network denied. Timing per item includes tokenization, generation
+and decoding. Load time includes runtime imports and model initialization.
+
+| Runtime | Identical to PyTorch | Median item time | Maximum item time | Load time | Sampled peak process-tree RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PyTorch float32 | 30 / 30 | 0.232 s | 0.592 s | 2.980 s | 725,909,504 bytes |
+| CTranslate2 float32 | 20 / 30 | 0.177 s | 0.549 s | 1.088 s | 631,242,752 bytes |
+| CTranslate2 INT8 | 8 / 30 | 0.075 s | 0.201 s | 0.999 s | 393,363,456 bytes |
+
+All 90 generations ended in EOS before the limit. Differences reflect runtime,
+search and, for INT8, quantization. They are not in themselves a quality score.
+For the ASR text “SHE GAVE THEM EACH A HALF TO MAKE THEM WORK TOGETHER”, the
+PyTorch and CTranslate2 float32 outputs added “时间”, while INT8 did not. On
+another erroneous ASR source, “ITS IN NICE WHITE AT THOUGH MISS TREES AND RIVER
+AND STUFF”, the INT8 output repeated “树” and omitted the river. The existing
+repetition guard detects six or more repetitions of one Chinese character, so it
+does not catch that example.
+
+A separate screen used the 30 corresponding written English development sources
+and five constructed sentences containing negation, date, amount, named
+responsibility and a failed connection. CTranslate2 float32 matched 33 of 35
+PyTorch outputs and INT8 matched 27 of 35. All three outputs matched on the five
+constructed sentences. In the written-source examples, INT8 rendered Lumberton
+with a different Chinese transliteration. These short examples do not establish
+critical-fact accuracy or performance on a real meeting, and the sources and
+references have not all received independent semantic annotation.
+
+An experimental, cache-only INT8 worker was connected to the existing
+`LiveTranslation` queue. Thirty nonempty captured ASR texts were submitted as
+final events every 0.5 seconds. It emitted 30 translations, no translation errors
+and a final `run_end`. Source-receipt-to-output latency had median 0.098 seconds,
+nearest-rank P95 1.095 seconds and maximum 1.486 seconds, including cold startup
+and queueing. The process tree peaked at 440,401,920 bytes with pressure level 1.
+The inputs were text events, and the run did not measure speech capture, semantic
+accuracy, continuous dialogue or 60-minute operation.
+
+A real-audio pipeline attempt with this worker and the English streaming ASR
+was stopped by the host memory-pressure guard at 4.15 seconds, with sampled peak
+process-tree RSS 1,351,057,408 bytes and pressure level 2. It did not complete
+and cannot support a paired pipeline memory or latency claim. The lightweight
+runtime is a promising candidate for further paired quality and long-session
+work. It was not adopted in the product adapter because its translations differ,
+the runtime-specific tokenization and termination behavior need broader tests,
+and the concurrent pipeline result remains incomplete.
+
+Artifacts, including the failed pipeline log and the converted models, are in
+`.cache/evaluation/ctranslate2-screen-20261217/`. The CTranslate2 wheel was
+obtained from PyPI and verified against its published SHA-256
+`79113452aaa839a93f7eaeed4ce6555044a863086527b9e39b580cd9f962deaf`.
+The comparison script SHA-256 is
+`ca69878820316144f1e74aa7b742a93c25bc3ab0a94af22bab0fadaeec632f8d`,
+the captured-source PyTorch, float32 and INT8 output SHA-256 values are
+`ad0d3fee955fe36a68b5b0c69c3a79095902b5ddc0a5a120d465999c52872db1`,
+`5583474122aa39e26e1909e6e98e841978eb40750aba381a0726832f2c7e2be4` and
+`2ea1ac2bf5442f7814997cf0d9c3286829b70ae012a9f3e9f79c20fa8d50c826`.
+The constructed and written input SHA-256 is
+`619b00175638ad51072892ffd8098ae3d82a4716f88907945fe3ff466699d1f7`,
+the paced event output SHA-256 is
+`12e89a1fa9650cfdad9c8ad615544fe9dc4d9a8714f0b9a7461fb3cff37c9070`,
+and the INT8 model SHA-256 is
+`327584c20bb83c7e89d595bcfa30b6ef3771c10816f707e892c4bbb1f808a8fb`.
