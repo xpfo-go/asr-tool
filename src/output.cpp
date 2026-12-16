@@ -362,7 +362,9 @@ bool publish_output(const std::filesystem::path& staged, const std::filesystem::
 }  // anonymous namespace
 
 bool write_output(const TranscriptionResult& result, OutputFormat format,
-                  const std::filesystem::path& output_path, OutputDestination destination) {
+                  const std::filesystem::path& output_path, OutputDestination destination,
+                  const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
     if (!valid_numbers(result)) {
         (void)fprintf(stderr, "[ERROR] 输出包含无效时间或非有限数值\n");
         return false;
@@ -398,7 +400,9 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
             return false;
         }
         auto target = output_path;
-        for (size_t number = 2; !publish_output(staged_path, target); ++number) {
+        for (size_t number = 2;; ++number) {
+            check_cancelled(cancelled);
+            if (publish_output(staged_path, target)) break;
             if (destination == OutputDestination::Exact) {
                 (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", target.string().c_str());
                 return false;
@@ -410,6 +414,8 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
         }
         (void)printf("[DONE] 输出已保存: %s\n", target.string().c_str());
         return true;
+    } catch (const OperationCancelled&) {
+        throw;
     } catch (const std::exception& error) {
         (void)fprintf(stderr, "[ERROR] 无法保存输出: %s\n", error.what());
         return false;

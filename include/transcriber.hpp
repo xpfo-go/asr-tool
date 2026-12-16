@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cancellation.hpp"
 #include "types.hpp"
 #include <filesystem>
 #include <memory>
@@ -14,7 +15,8 @@ public:
                          bool speakers = true);
     ~Transcriber();
 
-    TranscriptionResult transcribe(const std::filesystem::path& audio_path);
+    TranscriptionResult transcribe(const std::filesystem::path& audio_path,
+                                   const CancellationCheck& cancelled = {});
     TranscriptionResult transcribe_samples(const std::vector<float>& samples);
 
     bool is_ready() const { return ready_; }
@@ -23,7 +25,7 @@ public:
 private:
     TranscriptionResult transcribe_samples_impl(const std::vector<float>& samples,
                                                 const std::vector<float>& original_samples,
-                                                bool offline);
+                                                bool offline, const CancellationCheck& cancelled = {});
     struct Impl;
     std::unique_ptr<Impl> impl_;
     bool ready_ = false;

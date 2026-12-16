@@ -2,6 +2,7 @@
 #include "temporary_directory.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 #include <limits>
 
@@ -55,7 +57,8 @@ std::wstring quote_windows_argument(const std::wstring& argument) {
 // 执行子进程 (无 shell，防止命令注入)
 // 所有平台均使用 argv 数组，不经过 shell
 int run_ffmpeg(const std::filesystem::path& input_path, const std::filesystem::path& output_path,
-               bool normalize_volume) {
+               bool normalize_volume, const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
     const char* filter = normalize_volume ? "dynaudnorm=f=500:g=31:p=0.95:m=10" : nullptr;
 #ifdef ASR_EXPERIMENT_AUDIO_FILTER
     filter = ASR_EXPERIMENT_AUDIO_FILTER;
@@ -125,12 +128,22 @@ int run_ffmpeg(const std::filesystem::path& input_path, const std::filesystem::p
         return -1;
     }
     pid_t waited;
-    do { waited = waitpid(pid, &status, 0); } while (waited == -1 && errno == EINTR);
+    const auto reap = [&] {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
+    };
+    try {
+        do {
+            check_cancelled(cancelled);
+            waited = waitpid(pid, &status, cancelled ? WNOHANG : 0);
+            if (waited == 0) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        } while (waited == 0 || (waited == -1 && errno == EINTR));
+    } catch (...) {
+        reap();
+        throw;
+    }
     if (waited == -1) {
-        if (errno != ECHILD) {
-            kill(pid, SIGKILL);
-            while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
-        }
+        if (errno != ECHILD) reap();
         return -1;
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -156,7 +169,8 @@ struct AudioReader::Impl {
     }
 };
 
-AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volume)
+AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volume,
+                         const CancellationCheck& cancelled)
     : impl_(std::make_unique<Impl>()) {
     eof_ = false;
     total_duration_seconds_ = 0.0;
@@ -166,7 +180,8 @@ AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volum
     auto temp_path = impl_->temp_directory.path() / "audio.wav";
 
     (void)std::fprintf(stderr, "[INFO] 转换音频格式: %s\n", path.filename().u8string().c_str());
-    int ret = run_ffmpeg(path, temp_path, normalize_volume);
+    int ret = run_ffmpeg(path, temp_path, normalize_volume, cancelled);
+    check_cancelled(cancelled);
     if (ret != 0) {
         throw std::runtime_error("FFmpeg 转换失败 (退出码: " +
                                  std::to_string(ret) + ")");
@@ -276,7 +291,8 @@ AudioChunk AudioReader::read_chunk() {
     return chunk;
 }
 
-std::vector<float> AudioReader::read_all() {
+std::vector<float> AudioReader::read_all(const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
     const size_t count = impl_->data_size / sizeof(float);
     if (count > static_cast<size_t>(std::numeric_limits<int>::max())) {
         throw std::runtime_error("音频过长，请拆分为小于 37 小时的文件");
@@ -284,6 +300,7 @@ std::vector<float> AudioReader::read_all() {
     std::vector<float> samples;
     samples.reserve(count);
     while (!is_eof()) {
+        check_cancelled(cancelled);
         auto chunk = read_chunk();
         samples.insert(samples.end(), chunk.samples.begin(), chunk.samples.end());
     }

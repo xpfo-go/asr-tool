@@ -39,13 +39,21 @@
 namespace {
 
 #ifdef __APPLE__
-std::string source_sha256(const std::filesystem::path& path) {
+static_assert(std::atomic<bool>::is_always_lock_free, "Signal cancellation requires a lock-free flag");
+std::atomic<bool> file_cancel_requested{false};
+
+void request_file_cancel(int) {
+    file_cancel_requested.store(true, std::memory_order_relaxed);
+}
+
+std::string source_sha256(const std::filesystem::path& path, const CancellationCheck& cancelled) {
     std::ifstream input(path, std::ios::binary);
     if (!input) return {};
     CC_SHA256_CTX context;
     CC_SHA256_Init(&context);
     std::array<char, 64 * 1024> buffer;
     while (input.read(buffer.data(), buffer.size()) || input.gcount() > 0) {
+        check_cancelled(cancelled);
         CC_SHA256_Update(&context, buffer.data(), static_cast<CC_LONG>(input.gcount()));
     }
     if (!input.eof() || input.bad()) return {};
@@ -449,6 +457,12 @@ int main(int argc, char* argv[]) try {
         return 2;
     }
 
+    CancellationCheck cancelled;
+#ifdef __APPLE__
+    std::signal(SIGINT, request_file_cancel);
+    std::signal(SIGTERM, request_file_cancel);
+    cancelled = [] { return file_cancel_requested.load(std::memory_order_relaxed); };
+#endif
     Backend backend = detect_backend();
 
     std::filesystem::path model_path;
@@ -482,7 +496,9 @@ int main(int argc, char* argv[]) try {
         (void)printf("[INFO] Prompt: %s\n", prompt.c_str());
     }
 
+    check_cancelled(cancelled);
     Transcriber transcriber(model_path.string(), language, prompt, backend, speakers);
+    check_cancelled(cancelled);
     if (!transcriber.is_ready()) {
         (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
                       transcriber.error_message().c_str());
@@ -492,14 +508,14 @@ int main(int argc, char* argv[]) try {
 #ifdef __APPLE__
     std::string source_hash;
     if (format == OutputFormat::Json) {
-        source_hash = source_sha256(input_path);
+        source_hash = source_sha256(input_path, cancelled);
         if (source_hash.empty()) {
             (void)fprintf(stderr, "[ERROR] 无法读取原录音以生成引用\n");
             return 4;
         }
     }
 #endif
-    TranscriptionResult result = transcriber.transcribe(input_path);
+    TranscriptionResult result = transcriber.transcribe(input_path, cancelled);
     if (!result.success) {
         (void)fprintf(stderr, "[ERROR] 转写失败: %s\n", transcriber.error_message().c_str());
         return 4;
@@ -507,7 +523,7 @@ int main(int argc, char* argv[]) try {
 
 #ifdef __APPLE__
     if (!source_hash.empty()) {
-        if (source_sha256(input_path) != source_hash) {
+        if (source_sha256(input_path, cancelled) != source_hash) {
             (void)fprintf(stderr, "[ERROR] 原录音在转写期间发生变更，请重新转写\n");
             return 4;
         }
@@ -515,7 +531,7 @@ int main(int argc, char* argv[]) try {
     }
 #endif
     const auto destination = automatic_output ? OutputDestination::NextAvailable : OutputDestination::Exact;
-    if (!write_output(result, format, output_path, destination)) {
+    if (!write_output(result, format, output_path, destination, cancelled)) {
         return 4;
     }
 
@@ -528,6 +544,9 @@ int main(int argc, char* argv[]) try {
     // 使用 _Exit 避免 ggml-metal 退出时的断言问题
     (void)fflush(nullptr);
     _Exit(0);
+} catch (const OperationCancelled&) {
+    (void)fprintf(stderr, "[INFO] 文件转写已取消\n");
+    return 130;
 } catch (const std::exception& error) {
     (void)fprintf(stderr, "[ERROR] %s\n", error.what());
     return 4;

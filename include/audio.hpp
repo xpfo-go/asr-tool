@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cancellation.hpp"
+
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -12,7 +14,8 @@ struct AudioChunk {
 
 class AudioReader {
 public:
-    explicit AudioReader(const std::filesystem::path& path, bool normalize_volume = false);
+    explicit AudioReader(const std::filesystem::path& path, bool normalize_volume = false,
+                         const CancellationCheck& cancelled = {});
     ~AudioReader();
 
     // 禁用拷贝，允许移动
@@ -23,7 +26,7 @@ public:
 
     // 读取下一块音频，返回空表示结束
     AudioChunk read_chunk();
-    std::vector<float> read_all();
+    std::vector<float> read_all(const CancellationCheck& cancelled = {});
 
     bool is_eof() const { return eof_; }
     // 输入音频总时长（秒）

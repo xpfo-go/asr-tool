@@ -78,7 +78,9 @@ std::vector<whisper_token> tokenize(whisper_context* ctx, const std::string& tex
 
 DecodeResult decode(whisper_context* ctx, const float* samples, int count,
                     const std::string& language, const std::vector<whisper_token>& prompt,
-                    const DecodingSettings& settings, int beam_size, int previous_language = -1) {
+                    const DecodingSettings& settings, int beam_size, int previous_language,
+                    const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
     DecodeResult result;
     auto params = whisper_full_default_params(beam_size > 0 ? WHISPER_SAMPLING_BEAM_SEARCH
                                                            : WHISPER_SAMPLING_GREEDY);
@@ -106,7 +108,15 @@ DecodeResult decode(whisper_context* ctx, const float* samples, int count,
     params.prompt_tokens = prompt.data();
     params.prompt_n_tokens = static_cast<int>(prompt.size());
     params.beam_search.beam_size = beam_size > 0 ? beam_size : 5;
-    if (whisper_full(ctx, params, samples, count) != 0) {
+    params.abort_callback = [](void* context) noexcept {
+        const auto& check = *static_cast<const CancellationCheck*>(context);
+        return check && check();
+    };
+    params.abort_callback_user_data = const_cast<CancellationCheck*>(&cancelled);
+    check_cancelled(cancelled);
+    const int status = whisper_full(ctx, params, samples, count);
+    check_cancelled(cancelled);
+    if (status != 0) {
         return result;
     }
     const char* detected = whisper_lang_str(whisper_full_lang_id(ctx));
@@ -220,18 +230,21 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
 
 Transcriber::~Transcriber() = default;
 
-TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_path) {
+TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_path,
+                                             const CancellationCheck& cancelled) {
     try {
-        const auto samples = AudioReader(audio_path, true).read_all();
+        const auto samples = AudioReader(audio_path, true, cancelled).read_all(cancelled);
         // Gain adjustment helps quiet speech but must not change the voice embeddings.
-        const auto original_samples = AudioReader(audio_path).read_all();
+        const auto original_samples = AudioReader(audio_path, false, cancelled).read_all(cancelled);
         if (samples.size() != original_samples.size()) {
             error_message_ = "Audio normalization changed the recording duration";
             return {};
         }
-        auto result = transcribe_samples_impl(samples, original_samples, true);
+        auto result = transcribe_samples_impl(samples, original_samples, true, cancelled);
         result.decoding_settings.volume_normalization = true;
         return result;
+    } catch (const OperationCancelled&) {
+        throw;
     } catch (const std::exception& e) {
         error_message_ = e.what();
         return {};
@@ -249,7 +262,8 @@ TranscriptionResult Transcriber::transcribe_samples(const std::vector<float>& sa
 
 TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float>& samples,
                                                         const std::vector<float>& original_samples,
-                                                        bool offline) {
+                                                        bool offline, const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
     TranscriptionResult result;
     result.model_name = impl_->model_path.stem().string();
     result.decoding_settings = impl_->decoding_settings;
@@ -275,6 +289,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     // in the original audio as well as the newly recovered quiet speech.
     const std::vector<float>* vad_inputs[] = {&samples, &original_samples};
     for (int pass = 0; pass < (offline ? 2 : 1); ++pass) {
+        check_cancelled(cancelled);
         const auto& input = *vad_inputs[pass];
         Speech speech(whisper_vad_segments_from_samples(impl_->vad.get(), speech_params, input.data(),
                                                        static_cast<int>(input.size())),
@@ -288,6 +303,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                              whisper_vad_segments_get_segment_t1(speech.get(), i) * 10.0});
         }
     }
+    check_cancelled(cancelled);
     if (spans.empty()) {
         result.success = true;
         result.warnings.push_back("未检测到语音");
@@ -297,6 +313,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     if (impl_->speakers) {
         std::string error;
         turns = diarize(original_samples, model_dir, error, result.speaker_model);
+        check_cancelled(cancelled);
         result.speaker_turns = turns;
         result.speakers_available = !turns.empty();
         if (!error.empty()) {
@@ -310,6 +327,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     if (!turns.empty()) {
         std::string error;
         refine_diarization(original_samples, model_dir, turns, error);
+        check_cancelled(cancelled);
         result.speaker_turns = turns;
         if (!error.empty()) {
             result.warnings.push_back(error);
@@ -340,7 +358,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         const auto& settings = impl_->decoding_settings;
         auto decoded = decode(impl_->ctx, samples.data() + begin, static_cast<int>(end - begin),
                               impl_->language, prompt, impl_->decoding_settings,
-                              0, previous_language);
+                              0, previous_language, cancelled);
         ++result.decoded_windows;
         const int confident_language = decoded.confident_language;
         bool review = !decoded.success || decoded.confidence < settings.review_threshold || decoded.repetitive;
@@ -350,7 +368,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             ++result.retried_windows;
             const auto retry = decode(impl_->ctx, samples.data() + begin, static_cast<int>(end - begin),
                                       decoded.success ? decoded.language : impl_->language, prompt,
-                                      settings, settings.retry_beam_size);
+                                      settings, settings.retry_beam_size, -1, cancelled);
             const auto guard = decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "";
             const bool safe = guard.empty();
             const bool score_supported =
@@ -399,6 +417,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     result.segments.clear();
     result.full_text.clear();
     for (size_t i = 0; i < windows.size(); ++i) {
+        check_cancelled(cancelled);
         auto& saved = first_pass[i];
         auto& decoded = saved.decoded;
         const auto& window = windows[i];
@@ -409,7 +428,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
             const auto& settings = impl_->decoding_settings;
             auto retry = decode(impl_->ctx, samples.data() + begin, static_cast<int>(end - begin),
-                                decoded.language, saved.prompt, settings, settings.retry_beam_size);
+                                decoded.language, saved.prompt, settings, settings.retry_beam_size, -1, cancelled);
             const auto guard = correction_rejection_reason(decoded.text, retry.text);
             const bool safe = guard.empty();
             const bool local_support = retry.confidence >= decoded.confidence &&
