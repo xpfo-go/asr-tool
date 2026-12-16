@@ -242,6 +242,7 @@ int run_live(const std::string& output_path, const std::string& language,
     }
     capture.stop();
     bool failed = capture.failed();
+    auto outcome = failed ? LiveRunOutcome::CaptureFailed : LiveRunOutcome::Completed;
     if (failed) {
         (void)fprintf(stderr, "[ERROR] 实时采集失败: %s\n",
                       capture.error_message().c_str());
@@ -250,23 +251,26 @@ int run_live(const std::string& output_path, const std::string& language,
         streaming.finish();
     } catch (const std::exception& error) {
         (void)fprintf(stderr, "[ERROR] 实时转写失败: %s\n", error.what());
+        if (!failed) outcome = LiveRunOutcome::TranscriptionFailed;
         failed = true;
     } catch (...) {
         (void)fprintf(stderr, "[ERROR] Live transcription failed\n");
+        if (!failed) outcome = LiveRunOutcome::TranscriptionFailed;
         failed = true;
     }
     try {
         review_queue.finish();
     } catch (const std::exception& error) {
         (void)fprintf(stderr, "[ERROR] 实时复核失败: %s\n", error.what());
+        if (!failed) outcome = LiveRunOutcome::ReviewFailed;
         failed = true;
     } catch (...) {
         (void)fprintf(stderr, "[ERROR] Live review failed\n");
+        if (!failed) outcome = LiveRunOutcome::ReviewFailed;
         failed = true;
     }
     std::ostringstream end;
-    end << "{\"type\":\"run_end\",\"received_samples\":" << received_samples.load()
-        << ",\"pending_review_samples\":" << review_queue.pending_samples() << "}\n";
+    write_live_end(end, received_samples.load(), review_queue.pending_samples(), outcome);
     write_line(end.str());
     if (file && fclose(file.release()) != 0) {
         (void)fprintf(stderr, "[ERROR] 关闭实时输出文件失败: %s\n", output_path.c_str());

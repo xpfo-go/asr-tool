@@ -434,6 +434,22 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
     }
 }
 
+void write_live_end(std::ostream& output, int64_t received_samples, size_t pending_review_samples,
+                    LiveRunOutcome outcome) {
+    const char* error = nullptr;
+    switch (outcome) {
+        case LiveRunOutcome::Completed: break;
+        case LiveRunOutcome::CaptureFailed: error = "capture_failed"; break;
+        case LiveRunOutcome::TranscriptionFailed: error = "transcription_failed"; break;
+        case LiveRunOutcome::ReviewFailed: error = "review_failed"; break;
+    }
+    output << "{\"type\":\"run_end\",\"received_samples\":" << received_samples
+           << ",\"pending_review_samples\":" << pending_review_samples
+           << ",\"status\":\"" << (error ? "failed" : "completed") << "\"";
+    if (error) output << ",\"error\":\"" << error << "\"";
+    output << "}\n";
+}
+
 void write_live_event(std::ostream& output, const LiveEvent& event) {
     if (!std::isfinite(event.emitted_seconds))
         throw std::invalid_argument("Non-finite live event timestamp");

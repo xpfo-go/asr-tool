@@ -145,6 +145,22 @@ void validate_audio_ownership_and_json() {
           json.find("\"type\":\"final\"") != std::string::npos &&
           json.find("\"reviewed\":false") != std::string::npos && json.back() == '\n',
           "JSONL must escape content and expose final review state");
+    std::ostringstream successful_end;
+    write_live_end(successful_end, 32000, 0, LiveRunOutcome::Completed);
+    check(successful_end.str() == "{\"type\":\"run_end\",\"received_samples\":32000,\"pending_review_samples\":0,\"status\":\"completed\"}\n",
+          "A completed live run must report its outcome");
+    std::ostringstream failed_end;
+    write_live_end(failed_end, 16000, 0, LiveRunOutcome::CaptureFailed);
+    check(failed_end.str() == "{\"type\":\"run_end\",\"received_samples\":16000,\"pending_review_samples\":0,\"status\":\"failed\",\"error\":\"capture_failed\"}\n",
+          "A capture failure must be observable in JSONL");
+    for (const auto& item : {std::pair{LiveRunOutcome::TranscriptionFailed, "transcription_failed"},
+                             std::pair{LiveRunOutcome::ReviewFailed, "review_failed"}}) {
+        std::ostringstream end;
+        write_live_end(end, 16000, 0, item.first);
+        check(end.str().find(std::string("\"error\":\"") + item.second + "\"") != std::string::npos &&
+              end.str().find("\"status\":\"failed\"") != std::string::npos,
+              "A live processing failure must expose its type");
+    }
     for (double invalid : {std::numeric_limits<double>::quiet_NaN(),
                            std::numeric_limits<double>::infinity(),
                            -std::numeric_limits<double>::infinity()}) {

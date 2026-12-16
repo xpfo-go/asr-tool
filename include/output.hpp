@@ -2,12 +2,17 @@
 
 #include "cancellation.hpp"
 #include "types.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <iosfwd>
 #include <string>
 
 struct LiveEvent;
 void write_live_event(std::ostream& output, const LiveEvent& event);
+enum class LiveRunOutcome { Completed, CaptureFailed, TranscriptionFailed, ReviewFailed };
+void write_live_end(std::ostream& output, int64_t received_samples, size_t pending_review_samples,
+                    LiveRunOutcome outcome);
 
 enum class OutputDestination { Exact, NextAvailable };
 
