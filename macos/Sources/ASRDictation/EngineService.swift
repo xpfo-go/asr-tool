@@ -7,14 +7,19 @@ final class EngineService {
     private var process: Process?
     private var input: Pipe?
     private var generation = UUID()
+    private let executable: URL?
     private(set) var ready = false
     var running: Bool { process?.isRunning == true }
+
+    init(executable: URL? = nil) {
+        self.executable = executable
+    }
 
     func launch(terms: String, replay: String? = nil, realtime: Bool = false) {
         shutdown()
         let token = UUID()
         generation = token
-        guard let executable = Bundle.main.url(forAuxiliaryExecutable: "asr-engine") else {
+        guard let executable = executable ?? Bundle.main.url(forAuxiliaryExecutable: "asr-engine") else {
             onFailure?("找不到本地识别引擎，请重新构建应用")
             return
         }
@@ -54,6 +59,7 @@ final class EngineService {
                         guard let self, self.generation == token else { return }
                         if event.type == "ready" { self.ready = true }
                         if event.type == "run_start" { self.ready = false }
+                        if event.type == "error" { self.shutdown(immediately: true) }
                         self.onEvent?(event)
                     }
                 }
