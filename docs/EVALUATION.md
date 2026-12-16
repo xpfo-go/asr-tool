@@ -1619,6 +1619,55 @@ reports above.
 
 ## Interpretation and limits
 
+### ASCEND VAD Threshold 0.15 Screen (2026-12-16)
+
+The 0.3 application screen regressed the complete 11-group ASCEND development
+set, so a lower 0.15 threshold was tested with the same Turbo Q8 model, Metal,
+automatic language selection, no prompt, no speaker scoring, and network denied.
+The complete screen uses candidate SHA-256
+`031c62d09bdcea37293ca922738ece3d89f54d6b51d442183fcc3b2576a44806` and the
+unchanged 6,361-character manual reference set.
+
+| VAD threshold | Character errors / reference characters | Weighted CER | Inference seconds summed across groups | Maximum sampled process-tree RSS |
+|---:|---:|---:|---:|---:|
+| 0.5 baseline | 1,524 / 6,361 | 23.96% | 139.95 | 1.16 GiB |
+| 0.15 candidate | 1,704 / 6,361 | 26.79% | 158.45 | 1.16 GiB |
+| 0.3 candidate | 1,875 / 6,361 | 29.48% | 142.23 | 1.16 GiB |
+
+| ASCEND development group | 0.5 baseline CER | 0.15 CER |
+|---|---:|---:|
+| spk12-ses1 | 16.28% | 42.12% |
+| spk12-ses2 | 17.62% | 17.69% |
+| spk12-ses3 | 16.99% | 18.12% |
+| spk12-ses4 | 27.73% | 39.92% |
+| spk20-ses1 | 21.80% | 19.55% |
+| spk20-ses2 | 22.65% | 22.98% |
+| spk20-ses3 | 17.18% | 17.66% |
+| spk20-ses4 | 5.72% | 5.90% |
+| spk7-ses1 | 59.67% | 32.94% |
+| spk7-ses2 | 44.35% | 53.95% |
+| spk7-ses3 | 41.12% | 36.45% |
+
+Threshold 0.15 reduced errors by 171 relative to 0.3, but added 180 errors
+relative to the 0.5 baseline. It improved spk7-ses1 from 59.67% to 32.94% CER
+and spk7-ses3 from 41.12% to 36.45%, while spk7-ses2 regressed from 44.35% to
+53.95%. The largest regression was spk12-ses1, from 16.28% to 42.12%, followed
+by spk12-ses4 from 27.73% to 39.92%. Lowering the threshold is rejected for
+product use. Per-group reports, manifests, logs, audio/reference fingerprints,
+and resource measurements are retained under
+`.cache/evaluation/macos-vad-threshold-015-ascend-dev/`,
+`macos-vad-threshold-015-ascend-spk20-corrected/`, and
+`macos-vad-threshold-015-ascend-spk7-remainder/`.
+
+An earlier directory named `macos-vad-threshold-015-ascend-spk20-remainder/`
+contains three outputs whose embedded settings report threshold 0.3 and whose
+binary fingerprint differs from the 0.15 candidate. Those reports are retained
+as provenance but excluded from the 0.15 score. The corrected spk20 run used
+the same binary fingerprint as the other eight groups. All 11 accepted reports
+record threshold 0.15, the same model and scoring fingerprints, and matching
+reference IDs. Host memory pressure stayed at level 1. The result is a
+development screen, not independent acceptance evidence.
+
 ### RC Live Replay With Matching Review Policy
 
 The RC replay matches the microphone entrypoint's review policy and uses the
