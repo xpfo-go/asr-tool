@@ -174,7 +174,14 @@ class LiveTranslation:
                         timed_out = self.active and now - self.active[1]['_received_at'] >= self.request_timeout
                         startup_timed_out = not self.ready and now - self.started_at >= 30
                         if timed_out or startup_timed_out:
-                            self._worker_failed('translation_timeout')
+                            if startup_timed_out:
+                                self._worker_failed('translation_timeout')
+                            else:
+                                _, event = self.active
+                                if self._current(event):
+                                    self._error(event, 'translation_timeout')
+                                self.active = None
+                                self.changed.notify_all()
                             self.process.terminate()
                             if startup_timed_out:
                                 return
@@ -187,8 +194,8 @@ class LiveTranslation:
                                 self._start_worker()
                             except (OSError, RuntimeError) as error:
                                 print(f'[translation] model restart failed: {error}', file=sys.stderr, flush=True)
+                                self._worker_failed()
                                 return
-                            self.failed = False
                             connection = self.connection
                     continue
                 response = connection.recv()

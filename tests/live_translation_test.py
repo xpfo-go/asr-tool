@@ -238,11 +238,25 @@ class LiveTranslationTests(unittest.TestCase):
         self.service.accept(dict(event(1, 'recovered', 'final'), utterance_id=3))
         self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated recovered' for x in xs)))
         errors = [x for x in self.events if x['type'] == 'translation_error']
-        self.assertEqual(len(errors), 2)
         reasons = {x['utterance_id']: x['reason'] for x in errors}
         self.assertEqual(reasons[1], 'translation_timeout')
-        self.assertIn(reasons[2], ('translation_deadline', 'translation_unavailable'))
+        queued_outcomes = [x for x in self.events if x.get('utterance_id') == 2 and
+                           x['type'] in ('translation', 'translation_error')]
+        self.assertEqual(len(queued_outcomes), 1)
+        if queued_outcomes[0]['type'] == 'translation_error':
+            self.assertEqual(queued_outcomes[0]['reason'], 'translation_deadline')
         self.assertFalse(old_process.is_alive())
+
+    def test_timeout_preserves_queued_work_with_time_remaining(self):
+        self.service.request_timeout = 1.2
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        time.sleep(0.8)
+        self.service.accept(dict(event(1, 'queued', 'final'), utterance_id=2))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated queued' for x in xs)))
+        outcomes = [x for x in self.events if x['type'] in ('translation', 'translation_error')]
+        self.assertEqual([(x['utterance_id'], x.get('reason', x['type'])) for x in outcomes],
+                         [(1, 'translation_timeout'), (2, 'translation')])
 
     def test_malformed_worker_response_reports_failure(self):
         self.service.close(timeout=0)

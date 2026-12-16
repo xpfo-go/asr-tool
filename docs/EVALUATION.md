@@ -3264,3 +3264,44 @@ the output SHA-256 is
 `094e48a07507fc4b78f082637bc06fc4b76f9d44a587e76cbc81463244446235`,
 and the replay script SHA-256 is
 `d0df1f83647d8201e90d889fcf8ebe364c3092935c9593604b95cccaa3f2a37f`.
+
+### Translation queue under paced and burst input (2026-12-17)
+
+Thirty nonempty final events from the existing English development ASR replay
+were fed to the local OPUS en-zh adapter with the network denied. The model was
+given four seconds to start before each run. Events were sent every 0.5 seconds
+and then every 0.1 seconds in separate runs. These are artificially paced
+results from different short recordings, not a continuous meeting. The source
+events and exactly one outcome per input were checked, as were candidate
+deadlines and the final `run_end` event.
+
+The first burst run produced five candidates, one timeout and 24 unavailable
+errors. A timed-out active request caused the adapter to discard the entire
+queue, including requests with time remaining. The adapter now retains queued
+requests during restart. Each remains subject to its original deadline, and a
+restart failure reports unavailable. A controlled worker regression first
+failed against the previous implementation and passed after the change.
+
+| Input interval | Candidates | Timeout | Deadline | Candidate P95 | Candidate maximum |
+|---|---:|---:|---:|---:|---:|
+| 0.5 s | 30 | 0 | 0 | 0.367 s | 0.621 s |
+| 0.1 s | 14 | 1 | 15 | 2.462 s | 2.462 s |
+
+P95 uses the nearest-rank method on candidates only, so it excludes failed
+requests. The 0.1-second schedule exceeds the measured single-worker capacity
+for this input. The before and after runs are single observations without
+controlled machine load, and do not establish a throughput improvement rate.
+This screen does not measure translation accuracy, memory pressure, ASR
+endpoint delay, microphone capture, or 60-minute performance. The existing
+quality and latency acceptance criteria remain unverified.
+
+The script, input timing, outputs, stderr and before/after results are retained
+in `.cache/evaluation/translation-throughput-screen/`. Run the script with
+`.cache/evaluation/translation-venv312/bin/python` under network denial, with
+the prepared local model. Input SHA-256 is
+`52b25423ffda593b4f1ada15c24439c344f2d44ade39d158d5864fda16547d48`,
+script SHA-256 is `99af011133e2477a837a79e79b2a82e3caaefdce49338c65479871fd482099bf`,
+adapter SHA-256 is `4da4c27dbeb19452efa6de755f36f3f5e352c57954082872ef3862a8bcfef2d2`,
+and paced and burst result SHA-256 values are
+`ad08dad2a231e8440fbf6071cf2138584b8a341079f0d1c998982ec231025dac` and
+`8aa14f16d180fbebd64bf2cfd674ba275e5758f8fc441194839f8df2290c48b6`.
