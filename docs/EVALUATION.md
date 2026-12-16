@@ -1972,6 +1972,37 @@ The scripts, exact requests, raw outputs and resource log are retained in
 `9b2d64b7edc29b3f3490070936888b659700e8622925904ccb7556d91348f931` and raw
 results SHA-256 is `2f10e80f4a7fe41d552773862ca01645b45dc0aaa13d6b00de3bf87f5937303d`.
 
+### Qwen3 1.7B translation load screen (2026-12-17)
+
+The Qwen3 1.7B Q8 candidate was tested using the same short-sentence prompt,
+Ollama 0.11.8, Qwen chat template and loopback-only sandbox as the 0.6B screen.
+The 1,834,426,016-byte GGUF came from ModelScope repository
+`Qwen/Qwen3-1.7B-GGUF`, revision `dc80e1956e7551cd4aa5309c914e767b69188639`;
+its SHA-256 `061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a`
+matches the repository metadata. The downloaded model card states Apache-2.0.
+[Model card](https://www.modelscope.cn/models/Qwen/Qwen3-1.7B-GGUF)
+
+The host memory-pressure guard stopped inference after 3.13 seconds when macOS
+reported level 2. Sampled process-tree RSS had reached 2,467,774,464 bytes;
+this sampling excludes some device allocations. One response was saved before
+termination, translating the first sentence as `Come to the meeting at 3 PM
+tomorrow, please do not be late.` Its raw response begins with an unclosed
+`<think>` marker. The remaining nine examples have no result, so no quality or
+latency comparison is assigned. Host pressure returned to level 1 and the
+isolated server exited. The guard was kept enabled.
+
+Ollama's `create -q q4_K_M` rejected the downloaded Q8 source because its
+quantization requires an F16 or F32 source. The Q4 candidate was not produced.
+NLLB-200 distilled 600M's downloaded model card states CC-BY-NC-4.0 and describes
+the model as research-only. The card was inspected, but its weights were not
+downloaded for this screen. These findings do not establish whether another
+smaller or differently configured model meets the translation targets.
+
+Raw partial response, template, logs and scripts remain under
+`.cache/evaluation/macos-qwen17-translation-screen/`. The response SHA-256 is
+`adf5b7ff1c7aa93483a7e36ab1cd5a2b0e581eaaa76713e27ff93a2d272679fa` and the
+probe SHA-256 is `a6641746acea73c302235ff78de1300f0a12c7333a60f6e90cc6a31728232154`.
+
 ### OPUS-MT bilingual translation screen (2026-12-17)
 
 The same ten synthetic sentences above were translated with Marian models

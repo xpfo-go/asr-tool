@@ -27,6 +27,8 @@ Qwen3 0.6B 会议纠错逐段实验中，12 条响应仅 5 条结构和 ID 正�
 
 OPUS-MT 双向模型完成同一组短句筛查，单句 CPU 推理为 0.232–0.423 秒。中文转英文出现币种和订单数量错误，真实会议质量及上游许可仍待核实。 [实验记录](EVALUATION.md#opus-mt-bilingual-translation-screen-2026-12-17)
 
+Qwen3 1.7B Q8 翻译实验在首条响应后触发本机内存压力保护，未完成十条对比。Ollama 无法直接将该 Q8 权重转换为 Q4。 [实验记录](EVALUATION.md#qwen3-17b-translation-load-screen-2026-12-17)
+
 实时 CLI 的结束事件增加完成或失败状态及故障类型，便于 JSONL 消费者识别运行结果。单元测试与构建通过，真实麦克风故障注入待验证。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-实时-cli-结束状态)
 
 解码文本须为有效 UTF-8。无效首稿返回失败，无效重试保留首稿并标记复核，跨 token 的完整中文可正常输出。真实公开录音与上一轮 JSON 一致。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-解码文本-utf-8-校验)
