@@ -498,7 +498,7 @@ SpeakerAssignment assign_speaker(double start_ms, double end_ms,
 
 void append_decoded_window(TranscriptionResult& result, const std::vector<TimedText>& tokens,
                            const SpeechWindow& window, const std::vector<SpeakerTurn>& turns,
-                           double confidence, const std::vector<std::string>& review_reasons) {
+                           std::optional<double> confidence, const std::vector<std::string>& review_reasons) {
     std::vector<bool> group_utterance(tokens.size(), false);
     std::vector<SpeakerAssignment> utterance_speakers(tokens.size());
     for (size_t begin = 0; begin < tokens.size();) {
@@ -555,6 +555,8 @@ void append_decoded_window(TranscriptionResult& result, const std::vector<TimedT
                 const auto speaker = group_utterance[i] ? utterance_speakers[i]
                                                        : assign_speaker(start, end, turns);
                 auto reasons = review_reasons;
+                if (!confidence && std::find(reasons.begin(), reasons.end(), "confidence_unavailable") == reasons.end())
+                    reasons.push_back("confidence_unavailable");
                 if (approximate) reasons.push_back("timing_approximate");
                 if (speaker.overlap) reasons.push_back("overlap");
                 else if (!turns.empty() && speaker.speaker < 0) reasons.push_back("speaker_uncertain");

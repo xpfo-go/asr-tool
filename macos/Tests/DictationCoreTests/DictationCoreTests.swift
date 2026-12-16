@@ -173,7 +173,7 @@ final class DictationCoreTests: XCTestCase {
     func testMeetingReadsCanonicalParagraphsWithoutRegrouping() throws {
         let data = Data(#"""
         {"duration":5,"speakers_available":true,
-         "segments":[{"text":"internal text","start":0,"end":4}],
+         "segments":[{"text":"internal text","start":0,"end":4,"confidence":null}],
          "paragraphs":[
           {"id":0,"start_ms":1250,"end_ms":2300,"speaker":"speaker_1","overlap":false,"timing":"estimated","text":"先说这一句。"},
           {"id":1,"start_ms":2300,"end_ms":4200,"speaker":"speaker_1","overlap":false,"timing":"approximate","text":"再说下一句。"}]}

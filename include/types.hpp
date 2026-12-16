@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,7 +11,7 @@ struct Segment {
     int speaker = -1;
     bool overlap = false;
     bool needs_review = false;
-    double confidence = 0.0;
+    std::optional<double> confidence;
     std::vector<std::string> review_reasons;
 };
 

@@ -1,5 +1,13 @@
 # 验收记录
 
+## 2026-12-17 缺失置信度契约
+
+段落置信度缺失时输出 JSON `null`、设置 `needs_review` 和 `confidence_unavailable`。单元测试区分 `null` 与数值零，并检查非有限数仍被拒绝。实时复核代码遇到缺失置信度时不采纳候选。Swift 和 MCP 的手工 JSON 样本验证两者可读取包含 `null` 的源稿。Swift 46 项和 MCP stdio 3 项测试通过，MCP SDK 在测试中发出 Pydantic 前向引用警告。这些测试未验证诊断的展示。
+
+M2 Pro、macOS 15.4.1 上，默认 CLI 在禁网环境对 75.48 秒公开 ASCEND 录音重跑，完整 JSON 与上一基线逐字段一致。候选二进制 SHA-256 为 `107b14645a289346acd0350cf66a253bf7ef2c9728f06075bbec2f5e661e4841`，耗时 16.45 秒，采样进程树 RSS 峰值 1,257,308,160 字节，系统内存压力峰值 1。日志、资源数据和结果位于 `.cache/evaluation/macos-missing-confidence-regression/`。C++ 13 项及 Swift 46 项测试通过。原测试目录因上次失败残留文件导致首次运行失败，隔离保留残留目录后全套通过。
+
+当前 Whisper 解码结果和候选评分仍要求数值置信度，FireRed 的时间戳与术语能力也待解决。MCP 与桌面只读取段落正文等字段，尚不向用户暴露该诊断。本次样本和单元测试不代表第二个真实 ASR 已接入。
+
 2026-12-16 已更新目标态验收与 Benchmark 方法。会议稿、Agent、本地快速纠错、实时双语字幕及适配器替换的目标用例待候选执行。以下记录对应当时的版本和环境。 [目标体验用例](02-test-cases.md#目标体验用例) · [Benchmark](04-benchmark.md)
 
 ## 2026-12-16 macOS 纠错切片

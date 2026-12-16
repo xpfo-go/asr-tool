@@ -24,6 +24,7 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
             for index in range(25)
         ]
         archive = {"source": source, "duration": 25, "speakers_available": True,
+                   "segments": [{"text": "会议", "start": 0, "end": 1, "confidence": None}],
                    "paragraphs": paragraphs, "correction_fallback": False}
         with tempfile.TemporaryDirectory() as directory:
             supplied = Path(directory) / "meeting.asr.json"

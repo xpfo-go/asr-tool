@@ -208,14 +208,19 @@ int run_live(const std::string& output_path, const std::string& language,
         if (!result.success) throw std::runtime_error(reviewer.error_message());
         bool reliable = true;
         bool broad = true;
+        std::string review_reason = "low_asr_confidence";
         for (const auto& segment : result.segments) {
+            if (!segment.confidence) {
+                reliable = false;
+                review_reason = "confidence_unavailable";
+            }
             for (const auto& reason : segment.review_reasons) {
                 if (reason == "low_asr_confidence" || reason == "repetition") reliable = false;
             }
-            broad = broad && segment.confidence >= 0.65;
+            broad = broad && segment.confidence && *segment.confidence >= 0.65;
         }
         return LiveReviewResult{result.full_text, reliable,
-                                reliable ? "" : "low_asr_confidence", reliable && broad};
+                                reliable ? "" : review_reason, reliable && broad};
     };
     LiveReviewQueue review_queue(review, emit);
     StreamingTranscriber streaming(streaming_model, review_queue, emit);

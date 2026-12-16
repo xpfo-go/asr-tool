@@ -64,4 +64,4 @@ bool align_token_timestamps(std::vector<TimedText>& tokens,
                             double segment_end_ms, double duration_ms);
 void append_decoded_window(TranscriptionResult& result, const std::vector<TimedText>& tokens,
                            const SpeechWindow& window, const std::vector<SpeakerTurn>& turns,
-                           double confidence, const std::vector<std::string>& review_reasons);
+                           std::optional<double> confidence, const std::vector<std::string>& review_reasons);

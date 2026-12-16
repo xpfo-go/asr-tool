@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -413,6 +414,35 @@ void test_output(const std::filesystem::path& directory) {
     check(!ensure_main_model(directory / "missing.bin"), "offline inference cannot download missing model");
 }
 
+void test_missing_confidence(const std::filesystem::path& directory) {
+    TranscriptionResult result;
+    result.duration_seconds = 1;
+    append_decoded_window(result, {{"hello", 0, 1000, 0}}, {{0, 1000}, {0, 1000}},
+                          {}, std::nullopt, {});
+    check(result.segments.size() == 1 && !result.segments[0].confidence.has_value(),
+          "missing confidence must remain missing");
+    check(result.segments[0].needs_review &&
+          std::find(result.segments[0].review_reasons.begin(), result.segments[0].review_reasons.end(),
+                    "confidence_unavailable") != result.segments[0].review_reasons.end(),
+          "missing confidence must be visible for review");
+    const auto output = directory / "missing-confidence.json";
+    std::filesystem::remove(output);
+    check(write_output(result, OutputFormat::Json, output), "missing confidence must serialize");
+    std::ifstream file(output);
+    const std::string json(std::istreambuf_iterator<char>(file), {});
+    check(json.find("\"confidence\": null") != std::string::npos,
+          "missing confidence must be JSON null");
+    result.segments[0].confidence = 0.0;
+    check(result.segments[0].confidence.has_value(), "zero confidence must remain available");
+    file.close();
+    std::filesystem::remove(output);
+    check(write_output(result, OutputFormat::Json, output), "zero confidence must serialize");
+    std::ifstream zero_file(output);
+    const std::string zero_json(std::istreambuf_iterator<char>(zero_file), {});
+    check(zero_json.find("\"confidence\": 0.0000") != std::string::npos,
+          "zero confidence must remain numeric");
+}
+
 void test_output_edge_cases(const std::filesystem::path& directory) {
     const auto output = directory / "edge.out";
     TranscriptionResult result;
@@ -473,6 +503,7 @@ int main(int argc, char** argv) {
         test_local_selection();
         test_readable_text(directory);
         test_output(directory);
+        test_missing_confidence(directory);
         test_output_edge_cases(directory);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

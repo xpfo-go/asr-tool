@@ -37,7 +37,8 @@ bool valid_numbers(const TranscriptionResult& result) {
         !std::isfinite(settings.vad_threshold)) return false;
     for (const auto& segment : result.segments) {
         if (!valid_time(segment.start_ms) || !valid_time(segment.end_ms) ||
-            segment.end_ms < segment.start_ms || !std::isfinite(segment.confidence)) return false;
+            segment.end_ms < segment.start_ms ||
+            (segment.confidence && !std::isfinite(*segment.confidence))) return false;
     }
     for (const auto& turn : result.speaker_turns) {
         if (!valid_time(turn.start_ms) || !valid_time(turn.end_ms) ||
@@ -185,7 +186,9 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
                 }
                 os << ",\n      \"overlap\": " << (seg.overlap ? "true" : "false");
                 os << ",\n      \"needs_review\": " << (seg.needs_review ? "true" : "false");
-                os << ",\n      \"confidence\": " << std::setprecision(4) << seg.confidence;
+                os << ",\n      \"confidence\": ";
+                if (seg.confidence) os << std::setprecision(4) << *seg.confidence;
+                else os << "null";
                 os << ",\n      \"review_reasons\": [";
                 for (size_t j = 0; j < seg.review_reasons.size(); ++j) {
                     if (j) os << ", ";
