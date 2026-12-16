@@ -2076,6 +2076,24 @@ the normal product entry points. Script and output are retained in
 `.cache/evaluation/translation-reuse-real/`. The adapter SHA-256 is
 `42f976a2ef144b66d11f2e81c94176cb6250f06bdab9bb2b6e4757b705adcf57`.
 
+#### Bounded translation reuse cache (2026-12-17)
+
+The reuse cache now retains at most the configured pending limit, 32 by
+default, evicting the oldest completed candidate. If its final revision
+arrives after eviction, the adapter submits it for translation again. A
+controlled-worker regression first reproduced four retained candidates with a
+limit of two, then verified eviction and successful final translation. All 26
+translation tests and 17 CTest tests passed. The revision index still grows
+with utterance count to reject late events, so this does not establish bounded
+memory for the complete adapter or 60-minute operation.
+
+The existing OPUS single-sentence probe was rerun with network denied. It
+returned the same Chinese candidate for both source revisions, with the model
+already loaded. This does not exercise real-time speech or cache eviction with
+the real model. The log is in `.cache/evaluation/translation-cache-bound-real/`.
+The adapter SHA-256 is
+`4a20e6886f035e65f849018dcf844a8f96af9655164258f89433310a4670269c`.
+
 ### Text-stability preview screen (2026-12-17)
 
 An offline simulation tested whether an unchanged streaming hypothesis can

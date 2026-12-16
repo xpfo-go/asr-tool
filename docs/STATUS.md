@@ -109,6 +109,8 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 
 实验翻译管道在新版本原文相同时复用正在生成或已生成的译文，并关联新版本。受控队列及真实 OPUS 单句验证通过，实际会话的端到端延迟和翻译质量仍待验证。 [实验记录](EVALUATION.md#reusing-an-unchanged-translation-source-2026-12-17)
 
+译文复用缓存限制为待处理队列容量，淘汰后收到 final 会重新翻译。版本索引仍随段落数增长，完整管道的长会内存表现待验证。 [实验记录](EVALUATION.md#bounded-translation-reuse-cache-2026-12-17)
+
 翻译请求超时重启时保留仍在期限内的队列。30 条真实 ASR 结果定速输入本地翻译模型，0.5 秒间隔全部返回候选，0.1 秒间隔返回 14 条候选及 16 条期限错误。该筛查未评估语义质量和真实会议体验。 [研究记录](EVALUATION.md#translation-queue-under-paced-and-burst-input-2026-12-17)
 
 ## 下一轮顺序

@@ -207,6 +207,18 @@ class LiveTranslationTests(unittest.TestCase):
         self.service.close(timeout=1)
         self.assertEqual(self.requests.value, 1)
 
+    def test_unfinalized_translation_cache_is_bounded_and_eviction_recovers(self):
+        self.service.pending_limit = 2
+        for utterance in range(1, 5):
+            self.service.accept(dict(event(1, f'text {utterance}'), utterance_id=utterance))
+            self.assertTrue(self.wait_for(lambda xs: sum(x['type'] == 'translation' for x in xs) >= utterance))
+        self.assertLessEqual(len(self.service.translations), 2)
+        self.service.accept(dict(event(2, 'text 1', 'final'), utterance_id=1))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('type') == 'translation' and
+                                                    x.get('utterance_id') == 1 and
+                                                    x.get('source_revision') == 2 for x in xs)))
+        self.assertEqual(self.requests.value, 5)
+
     def test_model_failure_keeps_original_and_identifies_interval(self):
         self.service.accept(event(1, 'error', 'final'))
         self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation_error' for x in xs)))

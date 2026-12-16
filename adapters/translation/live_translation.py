@@ -88,7 +88,7 @@ class LiveTranslation:
         self.changed = threading.Condition(self.lock)
         self.pending = OrderedDict()
         self.latest = {}
-        self.translations = {}
+        self.translations = OrderedDict()
         self.active = None
         self.next_job = 1
         self.ready = False
@@ -221,6 +221,8 @@ class LiveTranslation:
                             elif kind == 'result':
                                 if event['type'] != 'final':
                                     self.translations[event['utterance_id']] = (event['text'], response[2])
+                                    while len(self.translations) > self.pending_limit:
+                                        self.translations.popitem(last=False)
                                 self.sink({'type': 'translation', 'utterance_id': event['utterance_id'],
                                            'source_revision': event['revision'], 'start': event['start'],
                                            'end': event['end'], 'direction': self.direction,
