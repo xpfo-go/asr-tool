@@ -4050,3 +4050,40 @@ and the manifest SHA-256 is
 `ec351f36a775e111c2887400725747cbdd0a8904027dba60134335574df40ae4`.
 The evaluation must be repeated with sufficient host memory before comparing
 complete transcripts. The existing memory guard remains enabled.
+
+### Explicit RMB and mixed-currency translation screen (2026-12-17)
+
+A network-denied OPUS-MT Chinese-to-English screen used 20 constructed short
+sentences, all explicitly mentioning RMB. Seven contain only RMB and thirteen
+also mention another currency, a conversion, or a currency symbol. The fixed
+sentences are in the retained probe. The model used the existing local zh-en
+weights, four CPU threads and a 128-token generation limit. All 20 outputs ended
+with EOS. The run took 9.12 seconds including model loading and peaked at
+776,667,136 bytes of sampled process-tree RSS, with memory pressure level 1.
+These sentences are constructed development probes, not a representative
+meeting set or an end-to-end latency measurement.
+
+The seven RMB-only examples retained the RMB identity in their translations.
+Two mixed-currency examples exposed attribution errors. “人民币预算五百元，另付
+二十澳元” became “The yuan budget is $500 and an additional $20.” “人民币价格
+一百元，美元价格十五元” became “The RMB is worth 100 yuan and the dollar is
+worth 15 yuan.” Other mixed-currency sentences legitimately produced dollar
+terms or symbols, including an RMB amount followed by a USD freight charge,
+and a conversion to Canadian dollars. A rule that merely flags a dollar symbol
+whenever the source mentions RMB would therefore reject valid translations.
+Matching currency words globally also cannot establish which amount they qualify.
+No automatic currency rule was enabled. Evaluating a candidate requires
+amount-to-currency association and diverse manually reviewed examples, including
+multi-currency statements and conversion contexts.
+
+The sentences, exact outputs, probe and resource record are retained in
+`.cache/evaluation/opus-explicit-currency-screen-20261217/`. Probe SHA-256 is
+`76c03f0c78cca90e8aec29f5b7ed5539b649cbd3ddd3dd3842fa8cd1812bd800`,
+runner SHA-256 is
+`e0fde900281c1786c8466e2cb404486ef5e1f719bf4026a8cf2c150af27d8b5e`, and
+results SHA-256 is
+`cca00dd014d836fd011632a5e59748a1ac0c3af9a33b329d920aafc6dc00dd83`.
+The model weights SHA-256 is
+`9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0`.
+The earlier budget source said “元”; its reference specified yuan. That example
+alone does not establish that the source explicitly said RMB.
