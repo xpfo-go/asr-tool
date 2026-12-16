@@ -4020,3 +4020,33 @@ the scoring script SHA-256 is
 `858fadf9fe1adf3b245efb35f63cd0cd279a6f3b11a5effd1b73e861ff28f4c7`,
 and each CLI output SHA-256 is
 `e4b6f30ccb6096cdd09bdcce24ab1f309c318680661b316bf65289ba8e0f3c9f`.
+
+### Restart window policy on ASCEND under host memory pressure (2026-12-17)
+
+The greedy FireRed AED restart-window candidate was selected for a paired screen
+on the four `ascend-spk12` development recordings. The candidate uses the same
+model and decoding profile as the earlier greedy gap experiment. The planned
+comparison tests whether the long-pause window improvement observed on FLEURS
+also transfers to mixed Mandarin and English speech. It is a development screen,
+not an acceptance run.
+
+The first launch failed before inference because the freshly built binary had
+no runtime search path for `libsherpa-onnx-c-api.dylib`. Adding the local library
+path to the binary allowed a network-denied run to start. During the first
+recording, after the first of three windows, the resource guard stopped the
+process at macOS memory pressure level 2. The sampled process-tree peak was
+1,860,550,656 bytes and elapsed time was 14.37 seconds. No complete transcript
+or accuracy score was produced. The partially written JSON is not a result.
+The screen provides no evidence for or against the window policy on ASCEND.
+
+The failed startup and interrupted run are retained respectively in
+`.cache/evaluation/ascend-firered-restart-spk12-screen-20261217/` and
+`.cache/evaluation/ascend-firered-restart-spk12-rpath-screen-20261217/`.
+The corrected binary SHA-256 is
+`e3346f6b071e1fc4f24e6e6216707aa33f18deab724ee83d20e6ccbc1df01280`,
+the interrupted log SHA-256 is
+`b6c984d322847317444cf157125fe2f30042c3d3b43b52088cfca76733f88400`,
+and the manifest SHA-256 is
+`ec351f36a775e111c2887400725747cbdd0a8904027dba60134335574df40ae4`.
+The evaluation must be repeated with sufficient host memory before comparing
+complete transcripts. The existing memory guard remains enabled.

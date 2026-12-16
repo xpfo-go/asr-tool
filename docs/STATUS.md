@@ -87,6 +87,8 @@ MCP 文件任务可传术语提示，真实 CLI 集成已验证提示词和说�
 
 共享 FireRed 改用单线程后完成此前中断的 `spk20-ses1`，下一条仍因内存压力中止。五条共享流程的字符错误合计 165/1530，旧 SDK 路径为 173/1530，其中共享流程的线程配置不统一，完整 11 条对照尚未完成。 [实验记录](EVALUATION.md#shared-firered-single-thread-memory-screen-2026-12-17)
 
+FireRed 长停顿后重排窗口的混说筛查在首条录音推理时触发本机内存压力保护，未生成完整稿件或准确率结果。 [实验记录](EVALUATION.md#restart-window-policy-on-ascend-under-host-memory-pressure-2026-12-17)
+
 混说评测增加英文词错误数与 `english_wer`，用于观察英文词粘连。单条 ASCEND 开发录音的 FireRed 得分为 46/68，配对 Whisper 为 71/68。参考稿含未知标记，两个路径的模型与配置不同，此结果用于开发排查。 [计分规则](04-testing/04-benchmark.md#计分与计时) · [研究记录](EVALUATION.md#english-word-scoring-on-mixed-speech-2026-12-17)
 
 本地 Qwen3 0.6B 的英文空格恢复实验未产生可采纳的修复。添加提示示例后有三处改动字母，被完整性检查拒绝，五个已正确单词对照保持原样。 [实验记录](EVALUATION.md#qwen3-06b-word-spacing-screen-2026-12-17)
