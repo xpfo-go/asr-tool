@@ -12,6 +12,7 @@ struct SherpaOnnxOnlineStream { mutable bool finished = false; };
 namespace {
 int accepted = 0;
 int closed = 0;
+int model_loads = 0;
 void check(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -29,6 +30,7 @@ void fails(Function action, const std::string& message) {
 // Enforce the native stream's end-of-input contract without loading model weights.
 extern "C" {
 const SherpaOnnxOnlineRecognizer* SherpaOnnxCreateOnlineRecognizer(const SherpaOnnxOnlineRecognizerConfig*) {
+    ++model_loads;
     return new SherpaOnnxOnlineRecognizer;
 }
 void SherpaOnnxDestroyOnlineRecognizer(const SherpaOnnxOnlineRecognizer* recognizer) { delete recognizer; }
@@ -106,6 +108,26 @@ int main() {
             stream.finish();
             queue.finish();
             check(finals == 1, "valid stream must still finalize exactly once");
+        }
+        {
+            const int previous_model_loads = model_loads;
+            const int previous_closed_streams = closed;
+            StreamingModel model(directory.path(), "");
+            for (int session = 0; session < 2; ++session) {
+                std::vector<LiveEvent> finals;
+                LiveReviewQueue queue(reviewer, [&](const auto& event) {
+                    if (event.kind == LiveEventKind::Final) finals.push_back(event);
+                });
+                StreamingTranscriber stream(model, queue, [](const auto&) {});
+                stream.push(&sample, 1);
+                stream.finish();
+                queue.finish();
+                check(finals.size() == 1 && finals.front().utterance_id == 1 &&
+                      finals.front().revision == 3 && finals.front().start_sample == 0 &&
+                      finals.front().end_sample == 1, "a new session must have fresh audio and event identity");
+            }
+            check(model_loads == previous_model_loads + 1 && closed == previous_closed_streams + 2,
+                  "sessions must share model weights and close separate native streams");
         }
         return 0;
     } catch (const std::exception& error) {

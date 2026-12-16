@@ -23,11 +23,17 @@ std::string hotwords(std::string prompt) {
 
 }  // namespace
 
-struct StreamingTranscriber::Impl {
+struct StreamingModel::Impl {
     using Recognizer = std::unique_ptr<const SherpaOnnxOnlineRecognizer,
                                       decltype(&SherpaOnnxDestroyOnlineRecognizer)>;
-    using Stream = std::unique_ptr<const SherpaOnnxOnlineStream, decltype(&SherpaOnnxDestroyOnlineStream)>;
     Recognizer recognizer{nullptr, SherpaOnnxDestroyOnlineRecognizer};
+
+    Impl(const std::filesystem::path& model_directory, const std::string& prompt);
+};
+
+struct StreamingTranscriber::Impl {
+    using Stream = std::unique_ptr<const SherpaOnnxOnlineStream, decltype(&SherpaOnnxDestroyOnlineStream)>;
+    std::shared_ptr<const StreamingModel::Impl> model;
     Stream stream{nullptr, SherpaOnnxDestroyOnlineStream};
     LiveReviewQueue& review;
     LiveReviewQueue::Sink sink;
@@ -40,24 +46,26 @@ struct StreamingTranscriber::Impl {
     bool active = false;
     std::exception_ptr failure;
 
-    Impl(LiveReviewQueue& queue, LiveReviewQueue::Sink output)
-        : review(queue), sink(std::move(output)) {}
+    Impl(std::shared_ptr<const StreamingModel::Impl> loaded, LiveReviewQueue& queue, LiveReviewQueue::Sink output)
+        : model(std::move(loaded)), review(queue), sink(std::move(output)) {}
+
+    const SherpaOnnxOnlineRecognizer* recognizer() const { return model->recognizer.get(); }
 
     void open() {
-        stream.reset(SherpaOnnxCreateOnlineStream(recognizer.get()));
+        stream.reset(SherpaOnnxCreateOnlineStream(recognizer()));
         if (!stream) throw std::runtime_error("Could not create local streaming recognizer state");
     }
 
     void decode() {
-        while (SherpaOnnxIsOnlineStreamReady(recognizer.get(), stream.get())) {
-            SherpaOnnxDecodeOnlineStream(recognizer.get(), stream.get());
+        while (SherpaOnnxIsOnlineStreamReady(recognizer(), stream.get())) {
+            SherpaOnnxDecodeOnlineStream(recognizer(), stream.get());
         }
     }
 
     void publish(bool endpoint = false) {
         using Result = std::unique_ptr<const SherpaOnnxOnlineRecognizerResult,
                                        decltype(&SherpaOnnxDestroyOnlineRecognizerResult)>;
-        Result result(SherpaOnnxGetOnlineStreamResult(recognizer.get(), stream.get()),
+        Result result(SherpaOnnxGetOnlineStreamResult(recognizer(), stream.get()),
                       SherpaOnnxDestroyOnlineRecognizerResult);
         if (!result || !result->text) throw std::runtime_error("Missing streaming ASR result");
         if (text != result->text || endpoint) {
@@ -88,11 +96,7 @@ struct StreamingTranscriber::Impl {
     }
 };
 
-StreamingTranscriber::StreamingTranscriber(const std::filesystem::path& model_directory,
-                                         const std::string& prompt, LiveReviewQueue& review,
-                                         LiveReviewQueue::Sink sink)
-    : impl_(std::make_unique<Impl>(review, std::move(sink))) {
-    if (!impl_->sink) throw std::invalid_argument("Missing streaming event sink");
+StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const std::string& prompt) {
     const auto encoder = (model_directory / "encoder-epoch-99-avg-1.int8.onnx").string();
     const auto decoder = (model_directory / "decoder-epoch-99-avg-1.onnx").string();
     const auto joiner = (model_directory / "joiner-epoch-99-avg-1.int8.onnx").string();
@@ -122,9 +126,23 @@ StreamingTranscriber::StreamingTranscriber(const std::filesystem::path& model_di
     config.rule1_min_trailing_silence = 2.4f;
     config.rule2_min_trailing_silence = 1.6f;
     config.rule3_min_utterance_length = 10.0f;
-    impl_->recognizer.reset(SherpaOnnxCreateOnlineRecognizer(&config));
-    if (!impl_->recognizer) throw std::runtime_error("Could not initialize local streaming recognizer");
+    recognizer.reset(SherpaOnnxCreateOnlineRecognizer(&config));
+    if (!recognizer) throw std::runtime_error("Could not initialize local streaming recognizer");
 }
+
+StreamingModel::StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt)
+    : impl_(std::make_shared<Impl>(model_directory, prompt)) {}
+
+StreamingTranscriber::StreamingTranscriber(const StreamingModel& model, LiveReviewQueue& review,
+                                           LiveReviewQueue::Sink sink)
+    : impl_(std::make_unique<Impl>(model.impl_, review, std::move(sink))) {
+    if (!impl_->sink) throw std::invalid_argument("Missing streaming event sink");
+}
+
+StreamingTranscriber::StreamingTranscriber(const std::filesystem::path& model_directory,
+                                           const std::string& prompt, LiveReviewQueue& review,
+                                           LiveReviewQueue::Sink sink)
+    : StreamingTranscriber(StreamingModel(model_directory, prompt), review, std::move(sink)) {}
 
 StreamingTranscriber::~StreamingTranscriber() = default;
 
@@ -146,7 +164,7 @@ void StreamingTranscriber::push(const float* samples, size_t count) {
         impl_->decode();
         impl_->publish();
         if (impl_->audio.size() == maximum ||
-            SherpaOnnxOnlineStreamIsEndpoint(impl_->recognizer.get(), impl_->stream.get())) {
+            SherpaOnnxOnlineStreamIsEndpoint(impl_->recognizer(), impl_->stream.get())) {
             impl_->complete();
         }
         offset += size;
