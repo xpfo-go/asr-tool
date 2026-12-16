@@ -38,10 +38,11 @@ public struct CorrectionConfiguration {
     public static let localModel = "gemma3:4b"
     public var isLocal: Bool { apiKey == nil }
 
-    fileprivate init(ollamaPort: UInt16) {
+    fileprivate init(ollamaPort: UInt16, model: String) {
         endpoint = URL(string: "http://127.0.0.1:\(ollamaPort)/v1/chat/completions")!
         apiKey = nil
-        model = Self.localModel
+        let selectedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.model = selectedModel.isEmpty ? Self.localModel : selectedModel
         responsesAPI = false
     }
 }
@@ -50,10 +51,11 @@ public enum CorrectionMode: String, CaseIterable {
     case off, local, codex
 
     public func configuration(ollamaPort: UInt16 = 11434,
+                              localModel: String = CorrectionConfiguration.localModel,
                               codex: () throws -> CorrectionConfiguration) rethrows -> CorrectionConfiguration? {
         switch self {
         case .off: return nil
-        case .local: return CorrectionConfiguration(ollamaPort: ollamaPort)
+        case .local: return CorrectionConfiguration(ollamaPort: ollamaPort, model: localModel)
         case .codex: return try codex()
         }
     }

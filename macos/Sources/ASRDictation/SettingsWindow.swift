@@ -94,7 +94,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         modelRow.isHidden = mode != .codex
         switch mode {
         case .off: service.stringValue = "交付本地识别原稿"
-        case .local: service.stringValue = "使用本机 Ollama 中的 \(CorrectionConfiguration.localModel)"
+        case .local:
+            let localModel = defaults.string(forKey: "localCorrectionModel")
+                .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                ?? CorrectionConfiguration.localModel
+            service.stringValue = "使用本机 Ollama 中的 \(localModel)"
         case .codex:
             if let config = try? mode.resolve(in: defaults), let host = config.endpoint.host {
                 service.stringValue = "发送本次转写文字及术语到 \(host)"
@@ -175,7 +179,8 @@ extension CorrectionMode {
     }
 
     func resolve(in defaults: UserDefaults = .standard) throws -> CorrectionConfiguration? {
-        try configuration {
+        try configuration(localModel: defaults.string(forKey: "localCorrectionModel")
+            ?? CorrectionConfiguration.localModel) {
             try CodexConfiguration.load(model: defaults.string(forKey: "correctionModel") ?? "gpt-5.6-luna")
         }
     }

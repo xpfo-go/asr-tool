@@ -39,7 +39,8 @@ final class CorrectionClientTests: XCTestCase {
     }
     func testLocalCorrectionUsesLoopbackWithoutCredentials() async throws {
         var remoteLookups = 0
-        let config = try XCTUnwrap(CorrectionMode.local.configuration {
+        let config = try XCTUnwrap(CorrectionMode.local.configuration(ollamaPort: 11435,
+                                                                     localModel: "qwen3:0.6b") {
             remoteLookups += 1
             return try self.config()
         })
@@ -47,9 +48,19 @@ final class CorrectionClientTests: XCTestCase {
             remoteLookups += 1
             return try self.config()
         })
+        let defaultLocal = try XCTUnwrap(CorrectionMode.local.configuration {
+            remoteLookups += 1
+            return try self.config()
+        })
+        XCTAssertEqual(defaultLocal.model, CorrectionConfiguration.localModel)
+        let blankLocal = try XCTUnwrap(CorrectionMode.local.configuration(localModel: "   ") {
+            remoteLookups += 1
+            return try self.config()
+        })
+        XCTAssertEqual(blankLocal.model, CorrectionConfiguration.localModel)
         XCTAssertEqual(remoteLookups, 0)
         StubTransport.respond = { request in
-            XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:11434/v1/chat/completions")
+            XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:11435/v1/chat/completions")
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
             let body: Data
             if let data = request.httpBody { body = data }
@@ -68,7 +79,7 @@ final class CorrectionClientTests: XCTestCase {
                 body = data
             }
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-            XCTAssertEqual(json["model"] as? String, "gemma3:4b")
+            XCTAssertEqual(json["model"] as? String, "qwen3:0.6b")
             XCTAssertEqual(json["stream"] as? Bool, false)
             return (200, Data(#"{"choices":[{"message":{"content":"空车载重。"}}]}"#.utf8))
         }
