@@ -56,7 +56,7 @@ macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tes
 
 ### 桌面任务反馈
 
-swift test --package-path macos --filter FileTaskProgressTests 覆盖 CLI 进度行到短 UI 状态的映射。FileTranscriptionTaskTests 使用可控子进程覆盖状态进度、成功发布、取消传播及进程结束。签名 App 另以公开音频离线回放，确认同一状态确实送入桌面进度回调。最终按钮交互按 [桌面实际操作](../04-testing/02-test-cases.md#真实-macos-操作) 执行。
+swift test --package-path macos 覆盖 CLI 进度行映射、浮窗按钮 target-action、成功发布及收到进度后取消任务。签名 App 另以公开音频离线回放，确认状态确实送入桌面进度回调。AppKit 动作测试不能代替真实鼠标点按，最终手动操作按 [桌面实际操作](../04-testing/02-test-cases.md#真实-macos-操作) 执行。
 
 ### REPLAY-01
 

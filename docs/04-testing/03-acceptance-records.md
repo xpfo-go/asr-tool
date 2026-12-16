@@ -268,7 +268,9 @@ M2 Pro、macOS 15.4.1、Metal，签名候选禁网执行 S1 文件回放，关�
 
 App 从子进程 stderr 读取已完成的转写窗口和复核窗口，将百分比及复核计数更新到状态栏。4 项进度和任务测试检查进度行解析、无关日志忽略、任务成功取稿和收到窗口进度后取消执行进程。取消测试用进程级可控脚本，收到 SIGTERM 后写入终止标记，任务以 `CancellationError` 返回。
 
-签名候选禁网回放 S1 产生“正在本地转写录音”与“正在转写录音 100%”两条 App 进度回调，任务库最终状态为 succeeded，关键句及归档正常。11 项 CTest 和完整 43 项 Swift 测试通过。App SHA-256 为 `6e02f18f91481e48117ea6fed7baee2d981e1b19259364ba329676a8fefedc9d`。日志 SHA-256 为 `2236e0a4b0790df06fe21b8e7907717524c54db4a99de01ce7a9f16046074762`。证据位于 `.cache/evaluation/macos-desktop-progress-final/`。测试触发了 FileTranscription 的取消路径，实际鼠标点击浮窗停止按钮及真实长任务进度尚未实机确认。
+签名候选禁网回放 S1 产生“正在本地转写录音”与“正在转写录音 100%”两条 App 进度回调，任务库最终状态为 succeeded，关键句及归档正常。11 项 CTest 和完整 45 项 Swift 测试通过。App SHA-256 为 `6e02f18f91481e48117ea6fed7baee2d981e1b19259364ba329676a8fefedc9d`。日志 SHA-256 为 `2236e0a4b0790df06fe21b8e7907717524c54db4a99de01ce7a9f16046074762`。证据位于 `.cache/evaluation/macos-desktop-progress-final/`。
+
+新增 2 项 FloatingPanelTests 直接调用“结束听写”按钮的 AppKit target-action，核对活动任务时按钮显示、完成时隐藏，以及点击后停止回调触发一次。FileTranscriptionTaskTests 进一步验证进度回调会取消正在运行的任务子进程。系统 UI 自动化没有枚举到该菜单栏 App 的浮窗，真实鼠标点按和长任务中实时观察进度仍待实机确认。
 
 ### FireRed AED 单线程资源复跑
 
