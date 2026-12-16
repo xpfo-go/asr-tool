@@ -123,6 +123,14 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 model_fingerprint(directory)
 
+    def test_model_fingerprint_accepts_mlx_safetensors_weights(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            model = directory / "model.safetensors"
+            model.write_bytes(b"safetensors-test-fixture")
+            self.assertEqual(model_fingerprint(directory)[model.name]["sha256"],
+                             sha256(model))
+
     def test_fleurs_uses_all_human_clips_in_frozen_order_without_speaker_claims(self):
         with tempfile.TemporaryDirectory() as root, mock.patch("sys.stdout", new_callable=io.StringIO):
             cache = Path(root)
@@ -646,6 +654,33 @@ class EvaluationTest(unittest.TestCase):
             other = next(name for name in identities if name != candidate)
             with self.assertRaisesRegex(ValueError, "identity"):
                 native_hypothesis(raw, other)
+
+    def test_mlx_qwen_identity_and_language_output_are_normalized(self):
+        model = "mlx-community/Qwen3-ASR-0.6B-4bit@70ccd0ba0c24b0c78efc313ce81c1c78c64a3dd7"
+        raw = {"duration": 1, "settings": {}, "model": model, "windows": [
+            {"start": 0, "end": 1,
+             "result": {"text": "不要延期", "lang": ["Chinese"]}}]}
+        hypothesis = native_hypothesis(raw, "qwen3-mlx")
+        self.assertEqual(hypothesis["model"], model)
+        self.assertEqual(hypothesis["language"], "zh")
+        self.assertEqual(hypothesis["text"], "不要延期")
+        raw["model"] = "unverified-model"
+        with self.assertRaisesRegex(ValueError, "identity"):
+            native_hypothesis(raw, "qwen3-mlx")
+
+    def test_native_candidate_rejects_invalid_language_values(self):
+        raw = {"duration": 1, "settings": {}, "windows": [
+            {"start": 0, "end": 1, "result": {"text": "hello", "lang": [None]}}]}
+        with self.assertRaisesRegex(ValueError, "language"):
+            native_hypothesis(raw)
+
+    def test_mlx_candidate_rejects_unverifiable_generation(self):
+        from mlx_qwen_candidate import validate_generation
+        validate_generation(Namespace(segments=[{}], generation_tokens=8191), 8192)
+        for result in (Namespace(segments=[{}], generation_tokens=8192),
+                       Namespace(segments=[{}, {}], generation_tokens=2)):
+            with self.assertRaisesRegex(ValueError, "generation"):
+                validate_generation(result, 8192)
 
     def test_firered_rejects_duration_and_context_exhaustion(self):
         raw = {"settings": {"max_token_per_second": 8}, "windows": [

@@ -375,7 +375,7 @@ def main():
     runner.add_argument("--model-dir", type=Path, default=Path.home() / ".cache/whisper")
     runner.add_argument("--prompt", default="")
     runner.add_argument("--no-speakers", action="store_true")
-    runner.add_argument("--candidate", choices=["whisper", "qwen", "sensevoice", "funasr-nano",
+    runner.add_argument("--candidate", choices=["whisper", "qwen", "qwen3-mlx", "sensevoice", "funasr-nano",
                                                "firered-ctc", "firered-aed", "firered-aed-fp32",
                                                "diarization", "sortformer"], default="whisper")
     runner.add_argument("--acceptance", action="store_true")

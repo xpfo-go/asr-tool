@@ -98,9 +98,18 @@ def native_hypothesis(raw, candidate="qwen"):
         result = window["result"]
         text = result["text"]
         validate_text(text)
-        language = (result.get("lang") or "auto").lower()
-        languages.add({"chinese": "zh", "english": "en", "<|zh|>": "zh", "<|en|>": "en",
-                       "<|ja|>": "ja", "<|ko|>": "ko", "<|yue|>": "yue"}.get(language, language))
+        reported_languages = result.get("lang") or "auto"
+        if isinstance(reported_languages, str):
+            reported_languages = [reported_languages]
+        if not isinstance(reported_languages, list) or any(
+            not isinstance(language, str) or not language for language in reported_languages
+        ):
+            raise ValueError("Invalid candidate language")
+        for reported_language in reported_languages:
+            language = reported_language.lower()
+            languages.add({"chinese": "zh", "english": "en", "japanese": "ja",
+                           "cantonese": "yue", "<|zh|>": "zh", "<|en|>": "en",
+                           "<|ja|>": "ja", "<|ko|>": "ko", "<|yue|>": "yue"}.get(language, language))
         if not text:
             continue
         # Only audio-window boundaries are known. Never invent token alignment.
@@ -109,6 +118,7 @@ def native_hypothesis(raw, candidate="qwen"):
                          "speaker": None, "confidence": 0, "confidence_available": False,
                          "needs_review": True, "review_reasons": ["timing_approximate"]})
     expected_model = {"qwen": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+                      "qwen3-mlx": "mlx-community/Qwen3-ASR-0.6B-4bit@70ccd0ba0c24b0c78efc313ce81c1c78c64a3dd7",
                       "sensevoice": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
                       "funasr-nano": "sherpa-onnx-funasr-nano-int8-2025-12-30",
                       "firered-ctc": "sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25",

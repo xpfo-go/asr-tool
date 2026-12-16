@@ -55,7 +55,7 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 
 当前源码重新构建的候选 SHA-256 为 `99724c587521c23e77ebf9b6d11459d057f59854223c501e20a6a66e9128a14e`。干净模型目录下的禁网复跑完成 `ascend-spk12-ses1`，CER 为 16.28%（63 / 387），与当轮 Whisper Metal 同组分数相同，用时 24.05 秒，采样峰值 RSS 为 1.96 GiB。报告、日志和清单保存在 `.cache/evaluation/macos-firered-spk12-ses1-current/`，清单 SHA-256 为 `32ea47c65db9641a5fb9067e18e761f72ad94703f3ed7bc61fb28598eebbd9f9`。
 
-完整当前候选复跑在 `ascend-spk12-ses2` 原生窗口 8/11 时，评测器观察到 macOS 内存压力升至 2 并终止。随后单组复跑 `ascend-spk20-ses2` 在 2/3 窗口被相同条件终止，均未发布不完整稿件。系统随后恢复至压力级别 1。当前源码候选的 11 组复跑尚未完成，不能据第一组结果声称整组性能已复现。
+早期运行库上的完整当前候选复跑在 `ascend-spk12-ses2` 原生窗口 8/11 时，评测器观察到 macOS 内存压力升至 2 并终止。随后单组复跑 `ascend-spk20-ses2` 在 2/3 窗口被相同条件终止，均未发布不完整稿件。更新至隔离 ONNX Runtime 1.16 运行库后，当前源码候选已完成 ASCEND 11 组开发集复跑，资源与识别结果见本页“FireRed AED 线程数配对复跑”。
 
 随后分别复跑 `ascend-spk12-ses2` 和 `ascend-spk12-ses3`，两次均因系统内存压力达到 2 停止，未生成分数。运行日志保存在 `.cache/evaluation/macos-firered-gap-fbac61f/`。后续实验需测量并控制候选自身的峰值内存。
 
@@ -68,7 +68,7 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 | 当前 Whisper Metal | 23.96% | 139.95 秒 | 1163.08 秒 | 0.120 | 1.18 GiB |
 | 已存档 FireRed AED gap | 13.65% | 447.52 秒 | 1163.08 秒 | 0.385 | 1.95 GiB |
 
-历史候选二进制 SHA-256 为 `68902df7b7b30b63f67738aa8977157b5c2b11139180ec40d1dc85bb99da956b`，评测清单 SHA-256 为 `3c83ee50b1dc8bc3414f2de7a92970eb5859fd7956a0626391ee89472982a2cc`。当前 Whisper CLI SHA-256 为 `b765b0f82c7c647bb3fd39cb9dd4cd03a2df088ca30ae432e161058baec596ef`，语言连续性配对清单 SHA-256 为 `19b7454fd0c3769b2b48c5e8b57a9d0b600c222f0c6d59c3f72610904835c772`。当前构建首组 CER 与 FireRed 历史值逐字得分一致。完整历史分项见 [模型评测](../EVALUATION.md#native-aed-beam-experiment)。在当前源码候选完成 11 组重新评分，并在独立验收样本验证前，不更新模型选择。
+历史候选二进制 SHA-256 为 `68902df7b7b30b63f67738aa8977157b5c2b11139180ec40d1dc85bb99da956b`，评测清单 SHA-256 为 `3c83ee50b1dc8bc3414f2de7a92970eb5859fd7956a0626391ee89472982a2cc`。当前 Whisper CLI SHA-256 为 `b765b0f82c7c647bb3fd39cb9dd4cd03a2df088ca30ae432e161058baec596ef`，语言连续性配对清单 SHA-256 为 `19b7454fd0c3769b2b48c5e8b57a9d0b600c222f0c6d59c3f72610904835c772`。当前构建首组 CER 与 FireRed 历史值逐字得分一致。完整历史分项见 [模型评测](../EVALUATION.md#native-aed-beam-experiment)。当前源码候选已完成 11 组开发集重新评分，模型选择仍待独立验收样本验证。
 
 ## 2026-12-16 macOS 会议稿回听
 
@@ -275,6 +275,19 @@ App 从子进程 stderr 读取已完成的转写窗口和复核窗口，将百�
 ### FireRed AED 单线程资源复跑
 
 固定同一 FireRed AED int8 模型、11 窗口策略和输入，仅将 ONNX Runtime 线程数从 4 降至 1，禁网运行 ASCEND 开发组 `ascend-spk12-ses1`。模型运行尚未产出假设稿件，评测器在 11.28 秒时因 macOS 内存压力达到 2 中止，采样进程树峰值 RSS 为 1,768,606,720 字节。此项未生成 CER；降低线程数在当前主机状态下不足以解除压力。候选 SHA-256 为 `d541b79d08733ce3e0a0edef4f11493a007eb83d8aafa5adedd9f89e57654be5`，修改后候选源码 SHA-256 为 `e7587f8e5db3eef71ff4a0aded6df297a3fa8eb18541ed826c6ff64cb11faec5`。运行日志和构建脚本位于 `.cache/evaluation/firered-aed-gap-threads1/`。没有用不完整输出评分。
+
+### FireRed AED 线程数配对复跑
+
+在 M2 Pro、macOS 15.4.1 上，固定同一 FireRed AED int8 权重、11 组 ASCEND 混说开发集、60 个窗口边界、VAD 与解码参数以及评分器，仅比较 ONNX Runtime CPU 线程数 1 和 4。运行使用隔离的 ONNX Runtime 1.16.3、禁网执行。两组的 11 个音频哈希、参考稿哈希、窗口采样数与边界均匹配。两组 CER、WER 和逐窗口识别文字逐项一致。
+
+| ORT CPU 线程数 | 字符错误 / 参考字符 | 加权 CER | 推理耗时合计 | 峰值采样进程树 RSS | 系统压力峰值 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 868 / 6,361 | 13.65% | 463.52 秒 | 2,451,996,672 字节（2.28 GiB） | 1 |
+| 4 | 868 / 6,361 | 13.65% | 299.49 秒 | 2,427,486,208 字节（2.26 GiB） | 1 |
+
+四线程耗时减少 164.03 秒（35.4%），峰值 RSS 少 24,510,464 字节（约 1.0%）。两次均未触发系统内存压力保护。该测量是在同一主机状态下先后执行的一轮配对筛查，不是多轮方差评估；进程树 RSS 不包含驱动或 ANE 分配。四线程候选可用于后续开发集实验，但当前 13.65% CER 仍高于 10% 的产品目标，且最差组 CER 为 21.21%，不能据此判为识别质量验收通过。
+
+运行目录为 `.cache/evaluation/macos-firered-sdk-ort116-threads1-ascend-dev/` 与 `.cache/evaluation/macos-firered-sdk-ort116-threads4-ascend-dev/`。前者候选二进制 SHA-256 为 `cecb1b9643a9644d07344bd123a062babec01ec4a194a48dd99c348ac919e97d`，后者为 `abbfe94ddf65e0e8ee3cca88c72bfd3fcd314775938fe76a310722e0f096724e`。运行清单记录同一组模型权重哈希。逐窗口 JSON 含各自计时字段，因此文件哈希不同，识别文字经逐组逐窗口比较一致。
 
 ## 2026-12-16 本机纠错模型替换实验
 

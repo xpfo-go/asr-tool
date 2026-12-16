@@ -1303,6 +1303,73 @@ more memory. No automatic model selection was implemented. Any useful routing
 candidate must choose from runtime-available evidence and improve a separate
 development set without increasing errors on other scenarios.
 
+#### FireRed AED CPU thread count screen (2026-12-16)
+
+On the M2 Pro host, paired the complete 11-recording ASCEND mixed-language
+development set with the same FireRed AED int8 weights, 60 window boundaries,
+VAD, decoding parameters, and scorer. The only intended change was ONNX Runtime
+CPU threads, from one to four. Both runs denied network access. Audio and
+reference hashes, window boundaries/sample counts, per-recording CER and WER,
+and every decoded window text matched.
+
+| ORT CPU threads | CER | Total inference time | Peak sampled process-tree RSS | Host memory pressure |
+|---:|---:|---:|---:|---:|
+| 1 | 13.65% (868 / 6361) | 463.52 s | 2,451,996,672 bytes | 1 |
+| 4 | 13.65% (868 / 6361) | 299.49 s | 2,427,486,208 bytes | 1 |
+
+Four threads reduced total elapsed time by 35.4% and measured peak RSS by
+about 1.0%. This is one sequential paired screen, not a repeated variance
+study. Process-tree RSS excludes driver and ANE allocations. The score remains
+above the 10% product CER target, with a worst recording at 21.21%, so the
+thread-count result is a resource/throughput finding rather than an acceptance
+pass. Detailed manifests, logs, and per-recording outputs remain under
+`.cache/evaluation/macos-firered-sdk-ort116-threads1-ascend-dev/` and
+`.cache/evaluation/macos-firered-sdk-ort116-threads4-ascend-dev/`. The output
+JSON hashes differ because they contain run-specific timings, while decoded
+text matches at every window.
+
+#### Qwen3-ASR MLX adapter screen (2026-12-16)
+
+Added a developer-only candidate adapter for `mlx-audio` Qwen3-ASR so the same
+fixture validator, scorer, network-denial sandbox, and resource monitor can be
+used for an Apple Silicon model comparison. The model was downloaded from
+ModelScope through the authorized `127.0.0.1:7890` proxy. The pinned repository
+revision is `70ccd0ba0c24b0c78efc313ce81c1c78c64a3dd7`. Its Apache-2.0 4-bit
+`model.safetensors` file is 708,236,945 bytes with SHA-256
+`70c7e67e588062adce4f10796e47ad42ead51c6671eda61a0987eae38ca95ddf`.
+The `mlx-audio==0.6.12` wheel SHA-256 is
+`9de18c5223cd2ee0aa37c57f7e4cbee0bb856fe0f259ce66fc04a55e406ca310`, and the
+isolated environment uses MLX 0.32.5 on the M2 Pro, macOS 15.4.1.
+
+The complete `ascend-spk12-ses1-mixed-dev` recording ran with network denied.
+The scored CER is 21.96% (85 / 387), WER is 56.72% (38 / 67), model load was
+1.01 seconds, inference was 1.46 seconds, sampled process-tree peak RSS was
+981,712,896 bytes, and host memory pressure stayed at level 1. The paired
+FireRed AED run on the same recording scored 16.28% (63 / 387). This first
+development sample therefore does not show a quality advantage for the MLX
+candidate. It is too small to decide model selection. This earlier run did not
+record generation-token count, so it cannot establish whether generation reached
+the model's token limit.
+
+The candidate now records the 8,192-token limit and generated-token count,
+and rejects a result that reaches the limit or contains multiple internal chunks.
+The library reports an aggregate token count across chunks, so the latter cannot
+establish whether an individual chunk reached its limit. A guarded repeat of
+the single recording stopped at host memory pressure level 2 after 2.07 seconds,
+with a sampled process-tree peak of 959,234,048 bytes. It produced no score.
+Evidence is retained under `.cache/evaluation/mlx-qwen-generation-guard-spk12-ses1/`.
+
+An initial single-recording attempt and two complete-set attempts used the normal
+resource monitor. Each stopped before producing a scored recording when host
+memory pressure reached level 2. The single-recording attempt stopped after
+4.12 seconds at a sampled process-tree peak of 654,721,024 bytes. The complete-set
+attempts stopped after 2.13 and 2.11 seconds at peaks of 703,905,792 and
+970,014,720 bytes. They are recorded as incomplete runs, not model scores. The separate single-recording screen
+completed at pressure level 1. Re-run the complete paired comparison when the
+host can sustain the MLX model load without crossing the resource guard. The adapter is tracked at `tests/evaluation/mlx_qwen_candidate.py`. The checkpoint,
+isolated runtimes, run logs, and manifests are under the ignored `.cache/evaluation/`
+directory. Product defaults are unchanged.
+
 #### FireRed CoreML provider and resource probe (2026-12-16)
 
 The sherpa-onnx Python wheel cached on this host resolves ONNX Runtime 1.16.3,

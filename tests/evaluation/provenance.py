@@ -53,7 +53,7 @@ def model_fingerprint(directory):
     if not directory.is_dir():
         raise ValueError(f"Missing model directory: {directory}")
     visit(directory, set())
-    if not any(name.endswith((".bin", ".onnx", ".gguf")) for name in files):
+    if not any(name.endswith((".bin", ".onnx", ".gguf", ".safetensors")) for name in files):
         raise ValueError("No model weight files in evaluation directory")
     return files
 
