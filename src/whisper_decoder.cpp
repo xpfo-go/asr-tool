@@ -64,9 +64,12 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
     params.n_threads = settings.threads;
     std::string selected_language = language;
     if (language == "auto") {
-        if (whisper_pcm_to_mel(ctx, samples, count, params.n_threads) != 0) return result;
+        const int mel_status = whisper_pcm_to_mel(ctx, samples, count, params.n_threads);
+        check_cancelled(cancelled);
+        if (mel_status != 0) return result;
         std::vector<float> probabilities(whisper_lang_max_id() + 1, 0.0f);
         const int detected = whisper_lang_auto_detect(ctx, 0, params.n_threads, probabilities.data());
+        check_cancelled(cancelled);
         if (detected < 0) return result;
         const int previous_id = previous_language.empty() ? -1 : whisper_lang_id(previous_language.c_str());
         const int selected = choose_language(probabilities, previous_id);

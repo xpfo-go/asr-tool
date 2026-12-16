@@ -1,0 +1,75 @@
+#include "whisper_decoder.hpp"
+
+#include <whisper.h>
+
+#include <stdexcept>
+
+namespace {
+bool cancelled = false;
+bool cancel_in_mel = false;
+bool cancel_in_detection = false;
+int mel_status = 0;
+int detection_calls = 0;
+int detection_status = -1;
+}
+
+extern "C" int test_whisper_pcm_to_mel(whisper_context*, const float*, int, int) {
+    if (cancel_in_mel) cancelled = true;
+    return mel_status;
+}
+
+extern "C" int test_whisper_lang_auto_detect(whisper_context*, int, int, float*) {
+    ++detection_calls;
+    if (cancel_in_detection) cancelled = true;
+    return detection_status;
+}
+
+int main() {
+    whisper_decoder::Decoder decoder("", Backend::CPU, false);
+    const float sample = 0;
+    auto decode = [&] {
+        return decoder.decode(&sample, 1, "auto", {}, {}, 0, "", [] { return cancelled; });
+    };
+    auto expect_cancelled = [&] {
+        try {
+            (void)decode();
+        } catch (const OperationCancelled&) {
+            return;
+        }
+        throw std::runtime_error("Cancellation must propagate from language preparation");
+    };
+
+    cancel_in_mel = true;
+    expect_cancelled();
+    if (detection_calls != 0)
+        throw std::runtime_error("Cancellation during mel must skip language detection");
+
+    cancelled = false;
+    mel_status = -1;
+    expect_cancelled();
+    if (detection_calls != 0)
+        throw std::runtime_error("Failed mel must skip language detection");
+
+    cancelled = false;
+    cancel_in_mel = false;
+    cancel_in_detection = true;
+    mel_status = 0;
+    expect_cancelled();
+    if (detection_calls != 1)
+        throw std::runtime_error("Language detection should have run once");
+
+    cancelled = false;
+    detection_status = 0;
+    expect_cancelled();
+    if (detection_calls != 2)
+        throw std::runtime_error("Successful language detection should propagate cancellation");
+
+    cancelled = false;
+    cancel_in_detection = false;
+    detection_status = -1;
+    if (decode().success)
+        throw std::runtime_error("Language detection failure must remain a failure");
+    mel_status = -1;
+    if (decode().success || detection_calls != 3)
+        throw std::runtime_error("Mel failure must skip language detection and remain a failure");
+}

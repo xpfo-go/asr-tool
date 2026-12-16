@@ -291,6 +291,14 @@ if(BUILD_TESTING)
     target_include_directories(whisper_decoder_test PRIVATE include src)
     target_link_libraries(whisper_decoder_test PRIVATE whisper)
     add_test(NAME whisper_decoder COMMAND whisper_decoder_test)
+    add_executable(whisper_cancellation_test tests/whisper_cancellation_test.cpp
+        src/whisper_decoder.cpp src/meeting.cpp)
+    target_include_directories(whisper_cancellation_test PRIVATE include src)
+    target_compile_definitions(whisper_cancellation_test PRIVATE
+        whisper_pcm_to_mel=test_whisper_pcm_to_mel
+        whisper_lang_auto_detect=test_whisper_lang_auto_detect)
+    target_link_libraries(whisper_cancellation_test PRIVATE whisper)
+    add_test(NAME whisper_cancellation COMMAND whisper_cancellation_test)
     add_executable(transcriber_decoder_test tests/transcriber_decoder_test.cpp
         src/audio.cpp src/transcriber.cpp src/speech_detector.cpp src/vad.cpp src/whisper_decoder.cpp
         src/meeting.cpp src/diarizer.cpp src/speaker_refinement.cpp)
