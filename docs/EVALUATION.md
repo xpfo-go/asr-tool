@@ -2699,3 +2699,30 @@ the paired translations SHA-256 is
 `08140b8be423534059cfe1696feadc8d8875631fbb5469b14d99c2300bdb4546`.
 These runs neither establish the 60-minute acceptance metrics nor measure
 concurrent translation latency.
+
+### Streaming capture padding probe (2026-12-17)
+
+Three recordings with missing English content in the preceding screen were
+replayed with one second of leading silence, two seconds of trailing silence,
+and both, holding the models and real-time capture substitute constant. The
+original MP3s and the generated 16 kHz mono WAVs use different audio conversion
+paths, so the comparison does not isolate padding as the only possible cause.
+Each run completed with network denied. Peak sampled process-tree RSS across
+the nine runs was 1,557,512,192 bytes and pressure remained at level 1.
+
+For row 320, leading silence yielded the full reference sentence at the
+streaming endpoint, while the original and trailing-silence runs omitted its
+opening. For row 4620, the leading-silence run produced empty streaming
+endpoints. With both pads the reviewer produced “He also wrote the lyrics to a
+number” and “of popular songs.” for two separate intervals, but both were
+rejected against empty streaming text and the final text remained empty. With
+trailing silence the reviewer returned the complete sentence, but it was
+rejected against “NUMBER OF POPULOUS SONGS”. The third case also changed
+segmentation and retained substantial recognition errors. These examples show
+that startup and endpoint behavior warrant further investigation; they do not
+establish a general padding fix or justify accepting all reviewer output, which
+could admit hallucinations.
+
+Scripts, generated WAVs, complete event logs and resource records are retained
+in `.cache/evaluation/stream-padding-dev/`. Records SHA-256 is
+`a7e3fe71066c8c60abdd2b54d0f46ac132db2cd4a276ef0378d35df9870c6133`.
