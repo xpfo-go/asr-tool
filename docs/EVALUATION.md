@@ -2168,6 +2168,44 @@ Scripts, model files, raw results and resource logs are retained under
 `76db0777c8592f979ea6c619e3513c799562ab9616979c0cfb79cbd542e62948` and results
 SHA-256 is `be94d3a844b7fab3e382da353d2b5d75456a0d5311935e775dff87d1557ba016`.
 
+### OPUS-MT currency context screen (2026-12-17)
+
+The same zh-en model was tested on ten synthetic monetary sentences and paired
+variants explicitly adding `人民币` before each amount. Nine original inputs
+were translated with dollar currency and one rendered `零点五元` as `0:05`.
+All ten manually qualified variants used RMB or yuan and preserved the listed
+amounts. For example, `预算是五百万元` became `The budget is $5 million`, while
+`预算是人民币五百万元` became `The budget is RMB 5 million`. These results are
+manual observations on a small constructed set. The original sentences do
+not independently establish which currency the speaker intended.
+
+A separate ten-case challenge deliberately inserted `人民币` into sentences
+with dollar, Hong Kong dollar, yen, Taiwan dollar, ambiguous currency, and
+non-currency uses of `元`. The constructed insertion changed `金额是五百美元`
+from `$500` to `500 yuan`, and changed the translation of `五百万元素` from
+`five million elements` to `five million elements of the renminbi`. In another
+case, a source explicitly specifying Hong Kong dollars remained `HK$ 200` even
+after an incompatible RMB insertion. These deliberately altered inputs are not
+the output of an automatic preprocessing implementation. They show that adding
+currency context requires evidence about the speaker's intended currency and
+linguistic context. No insertion rule or translation model is adopted.
+
+Both screens used the previously pinned OPUS zh-en weights, CPU four-thread
+inference and network denial. Each of the 40 generations terminated with EOS.
+The monetary screen took 8.46 seconds with sampled peak RSS 733 MiB, and the
+challenge took 7.56 seconds with 735 MiB. Memory pressure stayed at level 1.
+Times include model loading and both variants, and exclude live audio and
+display. Scripts, complete paired outputs and resource records are retained in
+`.cache/evaluation/opus-currency-context-dev/` and
+`.cache/evaluation/opus-currency-counterexamples-dev/`. Probe SHA-256 values
+are `f327499426efad29a6cdca50bd376865d8b385ef73f74d3f715b625e4c71aacf` and
+`b3c698f204c5a12cc640ff37faf2e864753c1457566285e72a7f4aa1b78a05e0`.
+Output SHA-256 values are
+`d12a57c6a78066b568081f94b1da069267390c131b34da5828e1c805903d1d9e` and
+`d09eec465079d30c07fcc011be01c9b720bfeb857ec24428214f327934778181`.
+Real meeting quality, attribution, upstream license and the end-to-end
+translation acceptance criteria remain unverified.
+
 ### Local Correction Model Screen (2026-12-16)
 
 #### Qwen3 1.7B Q4 single-paragraph correction (2026-12-17)
