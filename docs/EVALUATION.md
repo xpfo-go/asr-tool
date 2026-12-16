@@ -1671,6 +1671,42 @@ updated runner (`vad-level-controls-fingerprint-dev`). These deterministic
 controls do not prove robustness to real-room noises. Complete cross-recording
 regressions and the <=10% meeting gate remain open; no product default changed.
 
+### Leveling follow-up and resource interruption
+
+At the start of this follow-up, the retained cache contained the earlier meeting
+reports but lacked their fixtures, detailed hypotheses, manifests, and beam executables. The
+official checksum-pinned AliMeeting archive was downloaded again and all eight
+selected fixtures were reconstructed. The R8001 reference hash matches the
+earlier report. The beam experiment still needs its ONNX Runtime and sherpa
+internal headers restored. Missing detailed hypotheses and manifests limit
+independent reinspection of the earlier runs.
+
+A separately rebuilt FireRed AED greedy gap candidate with the same offline
+leveling filter was screened on ASCEND development audio. The first recording,
+`ascend-spk12-ses1-mixed-dev`, produced 59 errors / 387 characters (15.25%),
+against 63 / 387 (16.28%) in the earlier greedy gap report. Audio and reference
+SHA-256 values match. The filtered result includes 29 English word errors / 65
+reference English words. This single recording does not establish a general
+accuracy improvement or support a product default change.
+
+The following recording was interrupted when the macOS memory-pressure guard
+observed level 2. A later isolated retry was also interrupted at level 2 during
+model loading. The tested process trees had sampled peaks of 1.93 GiB and
+1.83 GiB respectively. Partial output was not scored. At the time, an existing
+Docker backend process had approximately 5.6 GiB RSS. Other processes and
+system memory accounting also affect pressure, so no single cause is established.
+The first completed result, run manifests, logs, and interrupted output are in
+`.cache/evaluation/ascend-firered-greedy-level-rpath-dev/` and
+`.cache/evaluation/ascend-firered-greedy-level-ses2-dev/`. The separately rebuilt
+binary SHA-256 is `bc4e3a69fd17893c7a3306c7b86e0a54b63bc8b8c5734960f5fdce34112447d6`.
+
+After restoring the fixtures, the filtered greedy candidate was run on the full
+R8007_M8010 development recording. It stopped after 52.16 seconds when memory
+pressure reached level 2, with a sampled process-tree peak of 2.20 GiB. No
+complete transcript or score was produced. The log and manifest are retained in
+`.cache/evaluation/ali-firered-greedy-level-r8007-dev/`. The required paired
+meeting comparison remains open.
+
 ## Number Formatting Probe
 
 The GitHub `asr-models` release's `itn_zh_number.fst` was tested separately with
