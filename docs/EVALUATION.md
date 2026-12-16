@@ -2666,3 +2666,36 @@ regression test covers both boundaries and missing EOS. With the real local
 model and network denied, the same uppercase input produced a versioned
 `translation_error` and retained the original event. The observed result is in
 `.cache/evaluation/opus-casing-dev/truncation-adapter.json`.
+
+#### Actual streaming recognition text
+
+The same 30 recordings were then replayed at audio speed through the real
+streaming and review models using the file capture substitute, with network
+denied. These are development recordings, not live microphones. All 30 runs
+reported completion and produced 32 final events, including two empty events.
+Thirty-one final events had `review_deadline` and one had `low_asr_confidence`.
+The capture substitute immediately sends SIGINT at the end of each file, so
+these review outcomes do not measure a continuously running meeting. Sampled
+process-tree RSS peaked at 1,604,616,192 bytes across runs and memory pressure
+remained at level 1; GPU/ANE allocations are excluded.
+
+The original final-event text and its lowercase form were translated separately
+with the same local OPUS model. Thirty of 32 output pairs differed. For the
+selected “a half” recording, lowercase removed the invented “时间”. In another
+recording the recognizer produced a mixed-language error and the lowercase
+translation repeated “不” to the 128-token limit, ending in forced EOS. The
+production adapter skips empty input, while this research probe also translated
+the two empty final events to expose model behavior. ASR errors also dominate
+some cases: the “popular songs” recording emitted a provisional “NUMBER OF
+POPULOUS SONGS” and later finalized only “SONGS”. These paired comparisons do
+not isolate the original meaning when ASR has already changed or omitted it,
+and they do not justify a universal lowercasing policy.
+
+Audio hashes, individual event logs, resource measurements, capture and
+translation scripts and outputs are retained in
+`.cache/evaluation/opus-casing-real-asr-dev/`. The capture records SHA-256 is
+`2b565aa8e0979d3f77c92eeb107bc6cf98d7a6678aa22d1bcc929321cade651f` and
+the paired translations SHA-256 is
+`08140b8be423534059cfe1696feadc8d8875631fbb5469b14d99c2300bdb4546`.
+These runs neither establish the 60-minute acceptance metrics nor measure
+concurrent translation latency.
