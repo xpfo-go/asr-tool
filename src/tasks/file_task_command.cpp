@@ -94,7 +94,7 @@ void require_spawn(int code) {
     if (code) throw std::system_error(code, std::generic_category(), "Start transcription worker");
 }
 
-pid_t start_transcriber(const FileTaskRequest& request, const std::filesystem::path& target,
+pid_t start_transcriber(const FileTask& task, const std::filesystem::path& target,
                         const WorkerLease& lease) {
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
@@ -102,8 +102,12 @@ pid_t start_transcriber(const FileTaskRequest& request, const std::filesystem::p
     if (_NSGetExecutablePath(executable.data(), &size) != 0)
         throw std::runtime_error("Cannot locate the transcription executable");
     executable.resize(std::char_traits<char>::length(executable.c_str()));
-    std::vector<std::string> args{executable, request.source_path, "-o", target.string()};
-    if (request.options_json == speakers_disabled) args.emplace_back("--no-speakers");
+    std::vector<std::string> args{executable, task.request.source_path, "-o", target.string()};
+    if (!task.speakers) args.emplace_back("--no-speakers");
+    if (!task.request.prompt.empty()) {
+        args.emplace_back("-p");
+        args.push_back(task.request.prompt);
+    }
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
@@ -173,7 +177,7 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
         if (store.start(id, R"({"entry":"asr-tool","format":"json"})")) {
             TemporaryDirectory staging(directory);
             const auto target = staging.path() / "transcript.json";
-            const auto status = wait_for_worker(start_transcriber(task.request, target, lease), store, id, cancelled);
+            const auto status = wait_for_worker(start_transcriber(task, target, lease), store, id, cancelled);
             if (cancelled() || status == 130) store.cancel(id);
             if (status == 0 && store.find(id).value().state == FileTaskState::Running) {
                 std::ifstream file(target, std::ios::binary);
@@ -200,10 +204,21 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                           const CancellationCheck& cancelled) {
     const std::string operation = argc >= 3 ? argv[2] : "";
     const bool run = operation == "run";
-    const bool no_speakers = run && argc == 5 && std::string(argv[4]) == "--no-speakers";
+    bool no_speakers = false, valid = argc >= 4;
+    std::string prompt;
+    if (run) {
+        for (int i = 4; i < argc; ++i) {
+            const std::string option = argv[i];
+            if (option == "--no-speakers") no_speakers = true;
+            else if ((option == "-p" || option == "--prompt") && i + 1 < argc) prompt = argv[++i];
+            else { valid = false; break; }
+        }
+    } else {
+        valid = argc == 4;
+    }
     if ((!run && operation != "retry" && operation != "status" &&
-         operation != "cancel" && operation != "result") || (argc != 4 && !no_speakers)) {
-        std::cerr << "Usage: asr-tool task run FILE [--no-speakers]\n"
+         operation != "cancel" && operation != "result") || !valid) {
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [--no-speakers]\n"
                      "       asr-tool task {status|cancel|result|retry} TASK_ID\n";
         return operation.empty() || operation == "--help" ? 0 : 1;
     }
@@ -217,7 +232,8 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
             const auto input = std::filesystem::canonical(argument);
             const auto hash = checked_source(input, fingerprint, cancelled);
             return execute(store, directory,
-                           store.submit({input.string(), hash, no_speakers ? speakers_disabled : speakers_enabled}),
+                           store.submit({input.string(), hash, no_speakers ? speakers_disabled : speakers_enabled,
+                                         prompt}),
                            lease, cancelled);
         }
         const auto original = store.find(argument);

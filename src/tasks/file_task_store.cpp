@@ -125,19 +125,21 @@ FileTaskStore::~FileTaskStore() = default;
 std::string FileTaskStore::submit(const FileTaskRequest& request) {
     return impl_->returning_text(R"sql(
         INSERT INTO file_tasks (source_path, source_sha256, options_json)
-        VALUES (?1, ?2, ?3) RETURNING id
-    )sql", {&request.source_path, &request.source_sha256, &request.options_json}).value();
+        VALUES (?1, ?2, CASE WHEN ?4 = '' THEN ?3 ELSE json_set(?3, '$.prompt', ?4) END) RETURNING id
+    )sql", {&request.source_path, &request.source_sha256, &request.options_json, &request.prompt}).value();
 }
 
 std::optional<FileTask> FileTaskStore::find(const std::string& id) {
     Statement query(impl_->connection.get(), R"sql(
         SELECT id, previous_id, attempt, state, source_path, source_sha256, options_json,
-               effective_settings_json, error_code
+               effective_settings_json, error_code, coalesce(json_extract(options_json, '$.prompt'), ''),
+               coalesce(json_extract(options_json, '$.speakers'), 1)
         FROM file_tasks WHERE id = ?1
     )sql", {&id});
     if (!query.row()) return std::nullopt;
     return FileTask{query.text(0), query.optional_text(1), query.integer(2), parse_state(query.text(3)),
-                    {query.text(4), query.text(5), query.text(6)}, query.optional_text(7), query.optional_text(8)};
+                    {query.text(4), query.text(5), query.text(6), query.text(9)},
+                    query.optional_text(7), query.optional_text(8), query.integer(10) != 0};
 }
 
 std::vector<std::string> FileTaskStore::queued() {

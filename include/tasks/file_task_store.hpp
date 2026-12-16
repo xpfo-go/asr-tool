@@ -14,6 +14,7 @@ struct FileTaskRequest {
     std::string source_path;
     std::string source_sha256;
     std::string options_json;
+    std::string prompt{};
 };
 
 struct FileTask {
@@ -24,6 +25,7 @@ struct FileTask {
     FileTaskRequest request;
     std::optional<std::string> effective_settings_json;
     std::optional<std::string> error_code;
+    bool speakers = true;
 };
 
 // Engine-owned database. Use a separate connection for each concurrent caller.

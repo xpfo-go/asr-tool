@@ -35,7 +35,8 @@ exec /bin/sleep 30
         shim.chmod(0o700)
         marker = work / "ffmpeg.pid"
         slow = dict(env, PATH=f"{work}:{env['PATH']}", ASR_TEST_FFMPEG_PID=str(marker))
-        with subprocess.Popen(command + ["run", source, "--no-speakers"], env=slow,
+        terms = 'Alpha "review"，项目'
+        with subprocess.Popen(command + ["run", source, "--no-speakers", "-p", terms], env=slow,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as run:
             try:
                 assert select.select([run.stdout], [], [], 10)[0], "missing task ID"
@@ -61,7 +62,9 @@ exec /bin/sleep 30
         assert not call("result", task_id, success=False)
         assert not list(tasks.glob(".asr-tool-*"))
 
-        events = [json.loads(line) for line in call("retry", task_id).splitlines()]
+        retry = subprocess.run(command + ["retry", task_id], env=env, capture_output=True, text=True, timeout=30)
+        assert retry.returncode == 0 and f"Prompt: {terms}" in retry.stderr, retry.stderr
+        events = [json.loads(line) for line in retry.stdout.splitlines()]
         retry_id = events[0]["id"]
         assert retry_id != task_id
         assert events[-1]["state"] == "succeeded"

@@ -252,6 +252,12 @@ M2 Pro、macOS 15.4.1，禁网，官方 MCP SDK 1.26.0，S1 公开音频。MCP �
 
 3 项只读 MCP 回归和 11 项 CTest 通过。跨入口运行日志位于 `.cache/evaluation/macos-mcp-file-tasks/`，SHA-256 为 `a16acb00d4aeb5984987a170adcb2c39f23f16dfb745244d6e9051a2e0020719`。AGT-02 已覆盖 MCP 与 CLI 的任务控制子项，桌面任务控制、HTTP API、常驻执行和真实长会议仍待验收。 [MCP 配置](../03-design/01-runtime-contracts.md#mcp-文件任务)
 
+### 桌面文件转写接入共享任务
+
+M2 Pro、macOS 15.4.1、Metal，签名候选禁网执行 S1 文件回放，关闭纠错，术语设为 `United States`。任务库保留术语并记录成功状态。以 App 输出的任务 ID 调用包内 CLI 读取同一稿件，8 个段落的文字、区间、归属、重叠及时间精度一致，英文关键句和原音 SHA-256 一致。桌面同时导出文本和可回听归档。
+
+39 项 Swift 测试和 11 项 CTest 通过。CLI 重试复跑验证了含引号与中文标点的术语，MCP 跨入口用例通过。证据位于 `.cache/evaluation/macos-desktop-file-task/`。App 可执行文件 SHA-256 为 `d0e21a0730545481a060678b050dc46e4cf56ef0133ed641ce6dfb2fd810c252`，包内 CLI 为 `3091ff288fbf999ea498b5392c4e63175f7ff0c8e2304576c18427340b4fde33`。本轮覆盖桌面共享任务的正常路径。桌面实机取消、开启纠错后的导出以及真实长会议待复测。 [桌面回放](../../macos/README.md#验证)
+
 ## 2026-12-16 本机纠错模型替换实验
 
 让本机 Ollama 复用已有端口与模型选择契约，避免为更换本地校对模型改写听写和会议流程。单测确认默认 `gemma3:4b` 不变，也可把模型指定为 `qwen3:0.6b`。本轮在隔离端口 11435 的 Ollama 0.11.8 用现有 Gemma 模型重跑同一份 12 段、255 字符的 ASCEND 双人开发稿。最终听写 CER 仍为 10.59%（27 / 255），原稿 CER 也为 10.59%。Gemma 仅采纳了 1 处有效改动，等待中位数 0.323 秒、最大 0.724 秒。会议批量纠错由 5.27 秒增至 8.02 秒，交付字词不变。记录和完整探针输出在 `.cache/evaluation/macos-local-correction-model-reuse/`，结果 SHA-256 为 `8abd6a9ba38e668b4fdec34f8c35f3c5d15fee542fa15ebe60962550c49d3b4d`。

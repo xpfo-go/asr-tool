@@ -615,6 +615,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     }
                 }
                 if fileReplay {
+                    if let taskID = output.taskID { print("File task: \(taskID)") }
                     if let textFile = output.textFile {
                         print("File replay: \(textFile.path); correction fallback: \(output.correctionFallback)")
                     }
