@@ -540,3 +540,5 @@ MCP `submit_file_task` 支持可选 `prompt`，与 CLI 的 `-p` 使用同一任�
 M2 Pro 本机完整构建和 CTest 16 项通过。模型管理测试覆盖并发准备、下载失败、缺失文件和同尺寸词表损坏。使用禁网沙箱、真实英文流式模型与 Whisper 复核模型，对 1 条公开英文开发录音进行原速文件回放，携带术语提示时完成识别。另验证 `auto` 选择双语模型，以及旧缓存下 `-l en` 显示提示并回退双语模型。三次事件中的模型名称均与实际选择一致。
 
 该验证使用文件替代麦克风采集，未证明真实麦克风、长会议和独立验收集达到要求。此前 30 条英文开发集比较使用研究模型映射，结果和局限见 [研究记录](../EVALUATION.md#english-only-streaming-candidate)。本次接入脚本和日志保留于 `.cache/evaluation/english-adapter-validation/`。
+
+随后用正式接入路径复跑 30 条英文开发录音，禁网、原速送入，最终文本与研究映射逐条一致，WER 为 35/333（10.51%）。本次为同一开发集复验，逐条日志和评分保留在 `.cache/evaluation/english-adapter-full-dev/`，独立验收仍待执行。

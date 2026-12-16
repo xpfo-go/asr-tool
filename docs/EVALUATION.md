@@ -2878,3 +2878,14 @@ run completed with network denied. Separate replays verified automatic-language
 selection and the diagnostic fallback with an older cache. These are file-fed
 capture substitutes, not microphone or long-meeting acceptance tests. Logs and
 replay script are retained in `.cache/evaluation/english-adapter-validation/`.
+
+The integrated CLI was then replayed over all 30 English development recordings
+at audio speed, with network denied, `-l en`, no prompt and the same Whisper
+reviewer. All runs completed and selected the English model. Final text matched
+the earlier research substitution exactly for all 30 recordings. Normalized WER
+was 35/333 (10.51%). Sampled process-tree RSS peaked at 1,412,890,624 bytes and
+observed memory pressure remained at level 1. This repeats the development set,
+so it does not establish independent accuracy, microphone performance or
+long-meeting stability. Scripts, individual logs and score details are retained
+in `.cache/evaluation/english-adapter-full-dev/`. The records SHA-256 is
+`52b25423ffda593b4f1ada15c24439c344f2d44ade39d158d5864fda16547d48`.
