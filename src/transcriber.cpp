@@ -206,6 +206,19 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     if (impl_->decoder->prompt_truncated(impl_->prompt)) {
         result.warnings.push_back("prompt 超过 160 tokens，仅使用末尾术语；请缩短提示文本");
     }
+    const auto retry_decode = [&](const float* data, int count, const std::string& language,
+                                  const SpeechPromptContext& prompt, const DecodingSettings& settings,
+                                  bool has_original) {
+        try {
+            return impl_->decoder->decode(data, count, language, prompt, settings,
+                                          settings.retry_beam_size, {}, cancelled);
+        } catch (const std::runtime_error& error) {
+            check_cancelled(cancelled);
+            if (!has_original) throw;
+            result.warnings.push_back(std::string("片段重试失败，保留原稿: ") + error.what());
+            return DecodeResult{};
+        }
+    };
     std::string history;
     std::vector<WindowResult> first_pass;
     first_pass.reserve(windows.size());
@@ -231,12 +244,13 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         const auto confident_language = decoded.confident_language;
         bool review = !decoded.success || (decoded.confidence && *decoded.confidence < settings.review_threshold) || decoded.repetitive;
         bool correction_rejected = false;
+        bool retry_failed = false;
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
         if (review) {
             ++result.retried_windows;
-            const auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
-                                                      decoded.success ? decoded.language : impl_->language, prompt,
-                                                      settings, settings.retry_beam_size, {}, cancelled);
+            const auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
+                                            decoded.success ? decoded.language : impl_->language,
+                                            prompt, settings, decoded.success);
             const bool consistent = has_consistent_text(retry);
             const auto guard = !consistent ? "inconsistent_decode" :
                 (decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "");
@@ -257,6 +271,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             }
             review = (decoded.confidence && *decoded.confidence < settings.review_threshold) || decoded.repetitive;
             correction_rejected = retry.success && !safe;
+            retry_failed = !retry.success;
         }
         if (!decoded.success) {
             error_message_ = "片段转写失败，未生成完整结果: " + std::to_string(window.audio.start_ms / 1000.0) + "s";
@@ -268,6 +283,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         if (decoded.confidence && *decoded.confidence < settings.review_threshold) reasons.push_back("low_asr_confidence");
         if (decoded.repetitive) reasons.push_back("repetition");
         if (correction_rejected) reasons.push_back("correction_rejected");
+        if (retry_failed) reasons.push_back("decode_retry_failed");
         append_decoded_window(result, decoded.tokens, window, turns, decoded.confidence,
                                reasons);
         history = review || !settings.history_prompt ? std::string{}
@@ -295,9 +311,8 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
             const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
             const auto& settings = impl_->decoding_settings;
-            auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
-                                                decoded.language, saved.prompt, settings,
-                                                settings.retry_beam_size, {}, cancelled);
+            auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
+                                      decoded.language, saved.prompt, settings, true);
             const bool consistent = has_consistent_text(retry);
             const auto guard = consistent ? correction_rejection_reason(decoded.text, retry.text)
                                           : "inconsistent_decode";
@@ -318,6 +333,8 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                 decoded = std::move(retry);
             } else if (retry.success && !safe) {
                 saved.reasons.push_back("correction_rejected");
+            } else if (!retry.success) {
+                saved.reasons.push_back("decode_retry_failed");
             }
             (void)fprintf(stderr, "[INFO] 自动选优: %zu/%zu\n", i + 1, windows.size());
         }

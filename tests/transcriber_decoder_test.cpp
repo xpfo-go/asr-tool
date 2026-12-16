@@ -50,6 +50,8 @@ public:
                               const DecodingSettings&, int, const std::string&,
                               const CancellationCheck&) override {
         ++calls;
+        if (throw_retry && calls == 2) throw std::runtime_error("decoder unavailable");
+        if (cancel_retry && calls == 2) throw OperationCancelled{};
         SpeechDecodeResult result;
         result.success = !(fail_first && calls == 1);
         result.text = empty_ ? "" : (calls == 1 ? "hello" : "hullo");
@@ -63,6 +65,8 @@ public:
     int calls = 0;
     bool fail_first = false;
     bool weak_tokens = false;
+    bool throw_retry = false;
+    bool cancel_retry = false;
 private:
     bool repetitive_;
     std::optional<double> original_;
@@ -115,6 +119,49 @@ int main(int argc, char** argv) {
             incomplete_retry.decoding_reviews[0].rejection_reasons.end() ||
         incomplete_retry.segments.size() != 1 || !incomplete_retry.segments[0].needs_review)
         throw std::runtime_error("An inconsistent retry must preserve and flag the original result");
+
+    auto throwing = std::make_unique<Decoder>(true, .5, .9);
+    throwing->throw_retry = true;
+    Transcriber retry_error("fake", "auto", "", Backend::CPU, false,
+                            std::make_unique<Detector>(), std::move(throwing));
+    const auto fallback = retry_error.transcribe(audio);
+    if (!fallback.success || fallback.full_text != "hello" || fallback.decoding_reviews.size() != 1 ||
+        fallback.decoding_reviews[0].rejection_reasons != std::vector<std::string>{"decode_failed"} ||
+        fallback.segments.empty() || !fallback.segments[0].needs_review || fallback.warnings.empty())
+        throw std::runtime_error("A retry exception must preserve and flag the original transcript");
+
+    auto cancelled_decoder = std::make_unique<Decoder>(true, .5, .9);
+    cancelled_decoder->cancel_retry = true;
+    Transcriber cancelled("fake", "auto", "", Backend::CPU, false,
+                          std::make_unique<Detector>(), std::move(cancelled_decoder));
+    bool cancellation_propagated = false;
+    try { (void)cancelled.transcribe(audio); }
+    catch (const OperationCancelled&) { cancellation_propagated = true; }
+    if (!cancellation_propagated) throw std::runtime_error("Cancellation must propagate during retry");
+
+    auto local_throwing = std::make_unique<Decoder>(false, .9, .99);
+    local_throwing->weak_tokens = true;
+    local_throwing->throw_retry = true;
+    Transcriber local_retry_error("fake", "auto", "", Backend::CPU, false,
+                                  std::make_unique<Detector>(), std::move(local_throwing));
+    const auto local_fallback = local_retry_error.transcribe(audio);
+    if (!local_fallback.success || local_fallback.full_text != "hello" ||
+        local_fallback.local_retry_windows != 1 || local_fallback.decoding_reviews.size() != 1 ||
+        local_fallback.decoding_reviews[0].rejection_reasons != std::vector<std::string>{"decode_failed"} ||
+        local_fallback.segments.size() != 1 || !local_fallback.segments[0].needs_review ||
+        std::find(local_fallback.segments[0].review_reasons.begin(), local_fallback.segments[0].review_reasons.end(),
+                  "decode_retry_failed") == local_fallback.segments[0].review_reasons.end() ||
+        local_fallback.warnings.empty())
+        throw std::runtime_error("A local retry exception must preserve and flag the original transcript");
+
+    auto failed_throwing = std::make_unique<Decoder>();
+    failed_throwing->fail_first = true;
+    failed_throwing->throw_retry = true;
+    Transcriber failed_retry("fake", "auto", "", Backend::CPU, false,
+                             std::make_unique<Detector>(), std::move(failed_throwing));
+    const auto failed_result = failed_retry.transcribe(audio);
+    if (failed_result.success || failed_retry.error_message().find("decoder unavailable") == std::string::npos)
+        throw std::runtime_error("A retry exception without an original must fail the transcription");
 
     auto no_original = std::make_unique<Decoder>(false, std::nullopt, .9, 2);
     no_original->fail_first = true;
