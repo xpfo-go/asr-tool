@@ -65,6 +65,33 @@ bool worker_is_active(const std::filesystem::path& path) {
     throw std::system_error(error, std::generic_category(), "Inspect task worker lease");
 }
 
+void clean_staging(FileTaskStore& store, const std::filesystem::path& directory) {
+    for (const auto& [id, name] : store.staging()) {
+        const std::filesystem::path relative(name);
+        if (relative.filename() != relative || name.rfind(".asr-tool-", 0) != 0) {
+            std::cerr << "[WARN] Invalid task staging entry for " << id << '\n';
+            continue;
+        }
+        const auto path = directory / relative;
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        if (error && error != std::errc::no_such_file_or_directory) {
+            std::cerr << "[WARN] Cannot inspect task staging for " << id << ": " << error.message() << '\n';
+            continue;
+        }
+        if (std::filesystem::exists(status) && !std::filesystem::is_directory(status)) {
+            std::cerr << "[WARN] Unexpected task staging entry for " << id << '\n';
+            continue;
+        }
+        if (std::filesystem::exists(status)) std::filesystem::remove_all(path, error);
+        if (error && error != std::errc::no_such_file_or_directory) {
+            std::cerr << "[WARN] Cannot remove task staging for " << id << ": " << error.message() << '\n';
+            continue;
+        }
+        store.forget_staging(id);
+    }
+}
+
 std::filesystem::path task_directory() {
     std::filesystem::path directory;
     if (const auto* configured = std::getenv("ASR_TASK_DIRECTORY"); configured && *configured) {
@@ -200,6 +227,7 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
         if (cancelled()) store.cancel(id);
         if (store.start(id, R"({"entry":"asr-tool","format":"json"})")) {
             TemporaryDirectory staging(directory);
+            store.remember_staging(id, staging.path().filename().string());
             const auto target = staging.path() / "transcript.json";
             const auto status = wait_for_worker(start_transcriber(task, target, lease), store, id, cancelled);
             if (cancelled() || status == 130) store.cancel(id);
@@ -251,6 +279,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     FileTaskStore store(directory / "tasks.sqlite3");
     if (run || operation == "retry") {
         WorkerLease lease(directory / "worker.lock");
+        clean_staging(store, directory);
         store.mark_interrupted();
         if (run) {
             const auto input = std::filesystem::canonical(argument);

@@ -63,8 +63,24 @@ exec /bin/sleep 30
                 assert time.monotonic() < deadline, abandoned
                 time.sleep(.05)
             assert abandoned["error_code"] == "interrupted"
+            stale = list((work / "tasks").glob(".asr-tool-*"))
+            assert len(stale) == 1, stale
+            unrelated = work / "tasks" / ".asr-tool-user-data"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("keep")
+            outside = work / "outside"
+            outside.mkdir()
+            (outside / "keep.txt").write_text("outside")
+            link = work / "tasks" / ".asr-tool-linkxx"
+            link.symlink_to(outside, target_is_directory=True)
             with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
                 state = database.execute("SELECT state FROM file_tasks WHERE id = ?", (task_id,)).fetchone()
+                for fixture_id, name in [("e" * 32, "../outside"), ("f" * 32, link.name)]:
+                    database.execute("INSERT INTO file_tasks (id, source_path, source_sha256, options_json) "
+                                     "SELECT ?, source_path, source_sha256, options_json FROM file_tasks WHERE id = ?",
+                                     (fixture_id, task_id))
+                    database.execute("INSERT INTO file_task_staging (task_id, name) VALUES (?, ?)",
+                                     (fixture_id, name))
             assert state == ("running",), "status unexpectedly modified the task database"
             if cancel_before_retry:
                 cancelled = subprocess.run(command + ["cancel", task_id], env=env, capture_output=True,
@@ -87,6 +103,9 @@ exec /bin/sleep 30
             try:
                 retried = json.loads(line)
                 assert retried["previous_id"] == task_id and retried["state"] == "queued"
+                assert not stale[0].exists(), "interrupted task staging was not cleaned"
+                assert (unrelated / "keep.txt").read_text() == "keep"
+                assert link.is_symlink() and (outside / "keep.txt").read_text() == "outside"
                 status = subprocess.run(command + ["status", task_id], env=env, capture_output=True,
                                         text=True, timeout=10, check=True)
                 assert json.loads(status.stdout)["error_code"] == "interrupted"

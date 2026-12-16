@@ -100,6 +100,8 @@ struct FileTaskStore::Impl {
         execute("PRAGMA foreign_keys = ON");
         execute("PRAGMA synchronous = FULL");
         execute(schema);
+        execute("CREATE TABLE IF NOT EXISTS file_task_staging ("
+                "task_id TEXT PRIMARY KEY REFERENCES file_tasks(id), name TEXT NOT NULL)");
     }
 
     bool execute(const char* sql, std::initializer_list<const std::string*> values = {}) {
@@ -189,6 +191,21 @@ std::optional<std::string> FileTaskStore::retry(const std::string& id, const std
         FROM file_tasks WHERE id = ?1 AND source_sha256 = ?2 AND state IN ('succeeded', 'failed', 'cancelled')
         RETURNING id
     )sql", {&id, &verified_source_sha256});
+}
+
+void FileTaskStore::remember_staging(const std::string& id, const std::string& name) {
+    impl_->execute("INSERT INTO file_task_staging (task_id, name) VALUES (?1, ?2)", {&id, &name});
+}
+
+std::vector<std::pair<std::string, std::string>> FileTaskStore::staging() {
+    Statement query(impl_->connection.get(), "SELECT task_id, name FROM file_task_staging", {});
+    std::vector<std::pair<std::string, std::string>> entries;
+    while (query.row()) entries.emplace_back(query.text(0), query.text(1));
+    return entries;
+}
+
+void FileTaskStore::forget_staging(const std::string& id) {
+    impl_->execute("DELETE FROM file_task_staging WHERE task_id = ?1", {&id});
 }
 
 void FileTaskStore::mark_interrupted() {

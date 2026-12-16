@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace asr::tasks {
@@ -43,6 +44,10 @@ public:
     bool publish(const std::string& id, const std::string& transcript_json);
     std::optional<std::string> result(const std::string& id);
     std::optional<std::string> retry(const std::string& id, const std::string& verified_source_sha256);
+
+    void remember_staging(const std::string& id, const std::string& name);
+    std::vector<std::pair<std::string, std::string>> staging();
+    void forget_staging(const std::string& id);
 
     // Call only after acquiring exclusive ownership of the worker on startup.
     void mark_interrupted();
