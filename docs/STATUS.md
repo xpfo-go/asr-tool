@@ -21,6 +21,8 @@
 
 听写和会议轻校正规则拒绝候选新增的 `<think>` 推理标记。历史 Qwen 实测候选的 12 条回放均保留原稿，模型纠错收益仍需改进。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-本地纠错推理标记)
 
+Qwen3 0.6B 会议纠错逐段实验中，12 条响应仅 5 条结构和 ID 正确，实际交付 CER 从 10.59% 升至 10.98%，未采纳该策略。 [实验记录](EVALUATION.md#single-paragraph-qwen-meeting-screen-2026-12-17)
+
 解码文本须为有效 UTF-8。无效首稿返回失败，无效重试保留首稿并标记复核，跨 token 的完整中文可正常输出。真实公开录音与上一轮 JSON 一致。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-解码文本-utf-8-校验)
 
 文件段落可表达缺失置信度，JSON 使用 `null` 并标记待复核。实时复核遇到缺失置信度时保留原稿。FireRed AED 已作为 macOS 评测适配器通过真实文件转写流程，在单组 ASCEND 开发录音上 CER 为 15.27%，存在英文词粘连。SDK 返回的 token 在粘连片段中缺少可直接恢复的词边界。正常入口、细粒度时间定位、术语提示和解码中取消仍待解决。桌面和 MCP 读取段落时不展示置信度诊断，Agent 可通过 CLI JSON 获取。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-firered-真实模型注入验证)

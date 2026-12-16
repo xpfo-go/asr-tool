@@ -1920,6 +1920,40 @@ reports above.
 
 ### Local Correction Model Screen (2026-12-16)
 
+#### Single-paragraph Qwen meeting screen (2026-12-17)
+
+The same 12-paragraph ASCEND development control and Qwen3 0.6B Q8 model were
+tested with one paragraph per structured meeting request. The experiment used
+the previous meeting instructions, a one-item JSON schema, `think=false`, a
+768-token limit and temperature zero. Ollama 0.11.8 ran on a loopback-only
+sandbox with the existing isolated model store. The request is a research
+probe and includes `think=false` and an explicit one-item schema that the app
+does not currently send. The Swift `LightCorrection` rule from the current
+source was applied only after checking response completion, JSON structure,
+single-item count and matching paragraph ID.
+
+All 12 requests completed, but only 5 returned the original ID and expected
+structure. Other responses included changed IDs, translation and invented
+content. The guard accepted four candidates, three unchanged and one deleting
+the final `的` from paragraph 9. Against the fixed reference, delivered CER
+increased from 27/255 (10.59%) to 28/255 (10.98%). Single-paragraph processing
+is therefore not adopted. No speaker or timing changes were made in this
+text-only replay. A 12-paragraph development control cannot establish general
+correction performance.
+
+Cold first request took 1.357 seconds, the median of all requests was 0.353
+seconds and the sum was 5.426 seconds. The monitored process tree peaked at
+1,445,789,696 bytes sampled RSS and memory pressure remained at level 1. These
+figures include neither the full app file workflow nor long-meeting throughput.
+Scripts, raw responses, applied results, resources and logs are in
+`.cache/evaluation/macos-qwen-meeting-single-screen/`. The input request SHA-256
+is `0e459de0cd58f7fca38d445c084717feb66d7abd978af24065a67fcba203b0b7` and
+reference SHA-256 is `420797b269212b9fba5ce7ab18419cbb30f1c3bb0cfbdce3572846563ab74fb2`.
+
+The previous 12-paragraph dictation replay included an accepted `<think>`
+prefix in a punctuation candidate. The 2026-12-17 rule rejects newly introduced
+reasoning tags; that earlier output is not a clean correction example.
+
 Qwen3 0.6B Instruct Q8_0 was downloaded through the authorized local proxy from
 ModelScope repository `Qwen/Qwen3-0.6B-GGUF`, revision
 `6abe20cd0aed577f4d0b267935868ecae190aee9`. The 639,446,688-byte GGUF SHA-256
@@ -1932,10 +1966,11 @@ used without changing the ASR transcript or reference.
 
 The real Swift `CorrectionClient` attempted all 12 dictation paragraphs. With
 the product's 2-second request budget, Qwen's median request took 0.158 seconds
-and maximum 0.203 seconds in the final measured run. One punctuation-only
-proposal was accepted, which leaves normalized character error unchanged. The
-other proposals were rejected or left unchanged. Both Gemma and Qwen therefore
-score **27/255 character errors, 10.59% CER**, after application safeguards.
+and maximum 0.203 seconds in the final measured run. The accepted punctuation
+candidate also contained a `<think>` prefix. The previously recorded score of
+27/255 excluded that markup and is not a score of the actual delivered text.
+The later guard rejects this prefix, as documented above. The Gemma delivered
+result scored 27/255 character errors (10.59% CER) on this control.
 The Qwen meeting adapter took 2.32 seconds, returned a response that failed its
 paragraph identity/structure checks, and retained the original transcript. The
 scored fallback remains **27/255, 10.59% CER** and paragraph DER remains
