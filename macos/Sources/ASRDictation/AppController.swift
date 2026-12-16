@@ -25,6 +25,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var networkFailed = false
     private var finishTimer: Timer?
     private var stopTimer: Timer?
+    private let clock = ContinuousClock()
+    private var correctionBudget = DictationCorrectionBudget()
+    private var correctionExpiry: Task<Void, Never>?
+    private var stopRequestedAt: ContinuousClock.Instant?
+    private var captureStoppedAt: ContinuousClock.Instant?
     private var lastResult = ""
     private var finishingInsertion = false
     private var inputInterrupted = false
@@ -248,6 +253,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         transcript = Transcript()
         requests.removeAll(); generations.removeAll()
         localFinished = false; engineStarted = false; networkFailed = false
+        correctionBudget = DictationCorrectionBudget()
+        stopRequestedAt = nil
+        captureStoppedAt = nil
         configuration = try? CorrectionMode.selected().resolve()
         replayStats = ["cloud_configured": configuration?.isLocal == false ? 1 : 0,
             "local_correction_configured": configuration?.isLocal == true ? 1 : 0, "requests": 0, "corrections": 0, "failures": 0,
@@ -290,6 +298,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             return
         }
         state = .finishing
+        stopRequestedAt = clock.now
+        beginCorrectionBudget()
         engine.stop()
         render()
         let token = sessionID
@@ -310,12 +320,18 @@ final class AppController: NSObject, NSApplicationDelegate {
             if state == .starting { state = .listening }
             else { engine.stop() }
         } else if event.type == "capture_stopped" {
+            captureStoppedAt = clock.now
             state = .finishing
+            beginCorrectionBudget()
         } else if event.type == "run_end" {
             localFinished = true
             state = .finishing
             stopTimer?.invalidate()
             if requests.isEmpty { finishSession(); return }
+            if configuration?.isLocal == true {
+                if !correctionBudget.allowsCorrection(at: clock.now) { expireLocalCorrection() }
+                return
+            }
             let token = sessionID
             finishTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
                 Task { @MainActor in
@@ -328,8 +344,35 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         render()
     }
+    private func beginCorrectionBudget() {
+        guard configuration?.isLocal == true,
+              let deadline = correctionBudget.begin(at: stopRequestedAt ?? captureStoppedAt ?? clock.now) else { return }
+        let token = sessionID
+        let clock = clock
+        correctionExpiry = Task { [weak self] in
+            do {
+                try await clock.sleep(until: deadline)
+                guard !Task.isCancelled, let self, self.sessionID == token else { return }
+                self.expireLocalCorrection()
+            } catch {}
+        }
+    }
+    private func expireLocalCorrection() {
+        guard state == .finishing, !requests.isEmpty else { return }
+        networkFailed = true
+        replayStats["correction_budget_expired", default: 0] += 1
+        requests.values.forEach { $0.cancel() }
+        requests.removeAll()
+        generations.removeAll()
+        if localFinished { finishSession() }
+        else { render() }
+    }
     private func submit(_ task: CorrectionTask) {
         guard let config = configuration else { return }
+        guard correctionBudget.allowsCorrection(at: clock.now) else {
+            networkFailed = true
+            return
+        }
         requests[task.id]?.cancel()
         requests.removeValue(forKey: task.id)
         guard requests.count < 4 else { networkFailed = true; return }
@@ -342,6 +385,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                     terms: terminology, configuration: config)
                 guard !Task.isCancelled, let self, self.sessionID == token,
                       self.generations[task.id] == task.generation else { return }
+                guard self.correctionBudget.allowsCorrection(at: self.clock.now) else {
+                    self.expireLocalCorrection()
+                    return
+                }
                 if self.transcript.correct(task, with: corrected) { self.replayStats["corrections", default: 0] += 1 }
             } catch {
                 guard !Task.isCancelled, let self, self.sessionID == token,
@@ -413,6 +460,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func finishSession() {
         guard state != .idle else { return }
         finishTimer?.invalidate(); stopTimer?.invalidate()
+        correctionExpiry?.cancel()
+        correctionExpiry = nil
         requests.values.forEach { $0.cancel() }; requests.removeAll(); generations.removeAll()
         render()
         if insertion.isUpdating { finishingInsertion = true; return }
@@ -439,6 +488,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         diagnostics["shortcut_starts"] = shortcutStarts
         diagnostics["shortcut_stops"] = shortcutStops
         diagnostics["process_id"] = getpid()
+        if let stopped = stopRequestedAt ?? captureStoppedAt {
+            let elapsed = stopped.duration(to: clock.now).components
+            diagnostics["stop_to_stable_ms"] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+        }
         UserDefaults.standard.set(diagnostics, forKey: "lastInteractionDiagnostics")
         if let replayOutput {
             try? lastResult.write(toFile: replayOutput, atomically: true, encoding: .utf8)
