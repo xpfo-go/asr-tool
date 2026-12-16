@@ -105,6 +105,12 @@ Qwen3 0.6B 历史实测的听写候选曾把 `<think>` 标记写入交付文本�
 
 禁网使用默认 Whisper 重跑三条 3.52–6.52 秒远场重叠会议片段，完整 JSON 与各自既有结果逐字段一致，日志和资源记录位于 `.cache/evaluation/decoder-tail-meeting-clips/`。CLI SHA-256 为 `3ba5fd400c5f3650f7da7a8c82450eabd08ad560f7d717da8b08cabb59e620bd`。完整 R8001 回归在说话人分析 50% 时因本机内存压力升至 2 被评测器中止，日志和模型清单位于 `.cache/evaluation/decoder-timing-tail-r8001-full-dev/`。完整会议结果待重新验证。
 
+### 空文本 token
+
+模拟解码器输出的首尾空文本 token 曾产生空段落，首个 token 为空时还可能读取空字符串末尾。组装前过滤空文本 token 后，首尾、词中和全空输入均保留预期文字及段落。回归测试先失败，修复后通过。完整构建及 16 项 CTest 通过，增加全空用例后相关测试再次通过。该构建目录运行测试需要将本机 sherpa 动态库目录加入 `DYLD_LIBRARY_PATH`，直接运行有三项因找不到动态库而无法启动。
+
+禁网使用默认 Whisper 重跑上述三条远场片段，完整 JSON 与上一版逐字段一致。日志和输出位于 `.cache/evaluation/empty-token-regression/`，CLI SHA-256 为 `2babc9c43fc8e4d3ddfe795183ac70661fb937297eb0a65f3cdce07540e58237`。空 token 行为由模拟数据验证，真实模型覆盖正常路径。
+
 ## 2026-12-17 FireRed 真实模型注入验证
 
 macOS 评测程序通过 `SpeechDecoder` 将 FireRed AED int8 接入现有文件转写流程。模型文件在推理前后核验指纹，解码达到已知 token 预算时拒绝输出，术语参数不被接受。75.48 秒 ASCEND 开发录音在禁网下生成 4 个窗口段落，均标记近似时间和缺失置信度。此程序不进入正常 CLI、桌面或 MCP。 [研究与对照](../EVALUATION.md#firered-aed-through-the-shared-transcription-flow-2026-12-17)

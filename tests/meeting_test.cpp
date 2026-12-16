@@ -158,6 +158,24 @@ void test_languages() {
 }
 
 void test_text() {
+    TranscriptionResult empty_tokens;
+    append_decoded_window(empty_tokens, {{"", 0, 100, 0}, {"hello", 100, 900, 0},
+                                         {"", 900, 1000, 1}},
+                          {{0, 1000}, {0, 1000}}, {}, .8, {});
+    check(empty_tokens.full_text == "hello", "empty tokens must preserve text");
+    for (const auto& segment : empty_tokens.segments)
+        check(!segment.text.empty(), "empty tokens must not create empty segments");
+    TranscriptionResult split_word;
+    append_decoded_window(split_word, {{"hel", 0, 300, 0}, {"", 300, 400, 0},
+                                      {"lo", 400, 1000, 0}},
+                          {{0, 1000}, {0, 1000}}, {}, .8, {});
+    check(split_word.full_text == "hello" && split_word.segments.size() == 1,
+          "empty tokens must not split a word");
+    TranscriptionResult only_empty;
+    append_decoded_window(only_empty, {{"", 0, 1000, 0}},
+                          {{0, 1000}, {0, 1000}}, {}, .8, {});
+    check(only_empty.full_text.empty() && only_empty.segments.empty(),
+          "empty token output must not create a segment");
     TranscriptionResult result;
     const SpeechWindow window{{0, 4000}, {0, 3000}};
     const std::vector<SpeakerTurn> turns{{0, 1000, 0, .4}, {1000, 3000, 1, .4}};

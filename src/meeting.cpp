@@ -501,9 +501,14 @@ SpeakerAssignment assign_speaker(double start_ms, double end_ms,
     return assignment;
 }
 
-void append_decoded_window(TranscriptionResult& result, const std::vector<TimedText>& tokens,
+void append_decoded_window(TranscriptionResult& result, const std::vector<TimedText>& input_tokens,
                            const SpeechWindow& window, const std::vector<SpeakerTurn>& turns,
                            std::optional<double> confidence, const std::vector<std::string>& review_reasons) {
+    std::vector<TimedText> tokens;
+    tokens.reserve(input_tokens.size());
+    for (const auto& token : input_tokens) {
+        if (!token.text.empty()) tokens.push_back(token);
+    }
     std::vector<bool> group_utterance(tokens.size(), false);
     std::vector<SpeakerAssignment> utterance_speakers(tokens.size());
     for (size_t begin = 0; begin < tokens.size();) {
