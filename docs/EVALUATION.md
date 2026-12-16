@@ -1972,6 +1972,54 @@ The scripts, exact requests, raw outputs and resource log are retained in
 `9b2d64b7edc29b3f3490070936888b659700e8622925904ccb7556d91348f931` and raw
 results SHA-256 is `2f10e80f4a7fe41d552773862ca01645b45dc0aaa13d6b00de3bf87f5937303d`.
 
+### OPUS-MT bilingual translation screen (2026-12-17)
+
+The same ten synthetic sentences above were translated with Marian models
+`Helsinki-NLP/opus-mt-zh-en` and `Helsinki-NLP/opus-mt-en-zh`, downloaded from
+ModelScope and checked against its file hashes. The `pytorch_model.bin` SHA-256
+values are `9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0`
+and `69a1d6ec829cee349360b3b677ac0aa99a7d88822d1a6578370029efffdca3f5`,
+respectively. The downloaded model cards state CC-BY-4.0 and Apache-2.0,
+respectively. The upstream Hugging Face model cards could not be reached through
+the local proxy due to a TLS connection error. Upstream provenance and license
+must be verified before distribution or adoption.
+
+Python 3.12, PyTorch 2.6.0, Transformers 4.49.0 and SentencePiece 0.2.0 ran
+on CPU with four threads, network denied, `max_new_tokens=128` and each model's
+saved generation settings. Models were loaded sequentially. Every output ended
+with EOS. Full outputs follow in the same order as the Qwen table above.
+
+| Source | Model response |
+| --- | --- |
+| 明天下午三点开会，请不要迟到。 | Meeting tomorrow at 3:00 p.m., please be not late. |
+| 预算从五百万元增加到六百万元，方案尚未批准。 | The budget had been increased from $5 million to $6 million, and the programme had not yet been approved. |
+| 空车载重数据有问题，我们下周一重新核对。 | There's a problem with empty load data, and we'll recheck it on Monday. |
+| 客户要求四月十七日前交付，不需要更改订单数量。 | Clients require delivery by 17 April and do not need to change the number of orders. |
+| 这个版本比上个月快百分之二十，但仍然有延迟。 | This version is 20 percent faster than last month, but there are still delays. |
+| Please do not deploy the new version until the tests pass. | 请在测试通过之前不要部署新版本 。 |
+| The meeting starts at 2:30 p.m. on Friday, not Thursday. | 会议于星期五下午2时30分开始,不是星期四。 |
+| We reduced the cost from 120 dollars to 90 dollars per unit. | 我们把费用从每单位120美元减少到90美元。 |
+| Alice will review the report, and Bob will send it to the customer. | 爱丽丝会审查报告 鲍勃会寄给客户 |
+| The server is available, but the database connection failed. | 服务器可用, 但数据库连接失败 。 |
+
+The Chinese-to-English output changed yuan to dollars, omitted “next” before
+Monday and translated order quantity as number of orders. English-to-Chinese
+preserved the explicit time, negation and amounts in these examples. This small
+synthetic screen cannot establish real-meeting accuracy or acceptance. The
+candidate needs evaluation on representative speech transcripts and license
+verification before product adoption.
+
+Individual inference took 0.232–0.423 seconds, excluding model load, audio,
+segmentation and display. Loading took 1.240 seconds for zh-en and 0.622 seconds
+for en-zh. The complete process took 9.739 seconds, with sampled process-tree
+RSS peaking at 879,017,984 bytes and host memory pressure at level 1. These
+measurements do not establish end-to-end live latency or sustained performance.
+Scripts, model files, raw results and resource logs are retained under
+`.cache/evaluation/macos-opus-translation-screen/` and
+`.cache/evaluation/opus-models/`. Probe SHA-256 is
+`76db0777c8592f979ea6c619e3513c799562ab9616979c0cfb79cbd542e62948` and results
+SHA-256 is `be94d3a844b7fab3e382da353d2b5d75456a0d5311935e775dff87d1557ba016`.
+
 ### Local Correction Model Screen (2026-12-16)
 
 #### Single-paragraph Qwen meeting screen (2026-12-17)
