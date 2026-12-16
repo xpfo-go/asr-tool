@@ -3493,6 +3493,37 @@ and the peak-filter script and result hashes are
 `22bb21e8d1fad276f6b8a98938ad1af857993962b2816131fa5b7b43eb4e0858` and
 `28c9679eb50c1e4ca9824747e8c351d8d3383f64251e25aebbe968744d91ac1c`.
 
+### Weak-speaker mixture probe (2026-12-17)
+
+Two single-speaker development excerpts from the preceding screen were
+RMS-normalized over each complete clip, aligned at their starts, and summed.
+The second source was set to 0, -10, and -20 dB relative to the first. This is
+a synthetic mixture of different meetings, with no simulation of room acoustics.
+The same 8 kHz separation and CLI transcription ran offline. The table uses
+reference-permuted speaker-text CER and the earlier post-hoc 10% peak filter.
+
+| Relative source level | Raw output peaks | Mixture errors | Both outputs | Peak-filtered outputs |
+|---|---|---:|---:|---:|
+| 0 dB | 20.71 / 14.06 | 21 / 39 | 16 / 39 | 16 / 39 |
+| -10 dB | 4.93 / 20.88 | 19 / 39 | 20 / 39 | 20 / 39 |
+| -20 dB | 1.37 / 20.73 | 18 / 39 | 19 / 39 | 20 / 39 |
+
+At -20 dB the peak filter discarded the weaker output. That output's recognized
+text also contained an unrelated phrase, so this experiment does not establish
+that separation recovered the quiet speaker. At -10 dB both tracks survived,
+but their combined score was worse than the mixture. The short source material,
+reference-based assignment, synthetic mix and unmeasured memory limit the
+conclusion. This counterexample rules out relying on the observed six-clip peak
+threshold as a sufficient criterion for retaining speech.
+
+The scripts, source fingerprints, constructed mixtures, model outputs, logs and
+scores are retained in `.cache/evaluation/mossformer2-weak-mix/`. Runner,
+manifest, scorer and score SHA-256 values respectively are
+`319da00c4571e1984e9f77fa82308f0afe419c46151b0492328f11a0faba5354`,
+`25c6d278bc843547cdee4a1bb5c83a588676d2c33a2cec3a1e00229875835aca`,
+`59db39a845fb8121e0f52f0937c41b14be581ca775b5cde370ec8917b3feb9f1`, and
+`fff981a1024ae5db3c3188271cd50cb39a55e9046547a43a9fd3fc54857df1a2`.
+
 ### Language context across long pauses (2026-12-17)
 
 An experimental file transcriber cleared its previous confident language when a gap
