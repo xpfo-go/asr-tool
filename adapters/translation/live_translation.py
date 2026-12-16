@@ -5,6 +5,7 @@ import argparse
 from collections import OrderedDict
 import json
 import multiprocessing as mp
+import re
 import signal
 import sys
 import threading
@@ -19,6 +20,13 @@ def validate_model_direction(direction, source, target):
 
 def translation_complete(ids, eos_token_id, max_new_tokens):
     return len(ids) - 1 < max_new_tokens and ids[-1] == eos_token_id
+
+
+def translation_repeats(source, translation):
+    source = ''.join(char for char in source if char.isalnum())
+    translation = ''.join(char for char in translation if char.isalnum())
+    return any(match.group(0) not in source
+               for match in re.finditer(r'([\u4e00-\u9fff])\1{5,}', translation))
 
 
 def model_worker(connection, direction, model_dir):
@@ -50,6 +58,8 @@ def model_worker(connection, direction, model_dir):
                 translation = tokenizer.decode(ids, skip_special_tokens=True).strip()
                 if not translation:
                     connection.send(('error', job, 'translation_empty'))
+                elif translation_repeats(text, translation):
+                    connection.send(('error', job, 'translation_repetition'))
                 else:
                     connection.send(('result', job, translation))
             except Exception:

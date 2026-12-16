@@ -183,6 +183,6 @@ asr-tool --live | python adapters/translation/live_translation.py \
 
 管道转发原文事件，并输出带 `utterance_id`、`source_revision` 和音频区间的
 `translation` 候选。原文版本更新时，消费方需要撤销旧版本的候选。模型不可用、超时、
-输入过长或队列满时输出 `translation_error`，包含受影响的原文版本和区间。`latency_seconds` 是管道收到该原文版本后到输出结果的时间。
+输入过长、译文重复或队列满时输出 `translation_error`，包含受影响的原文版本和区间。`latency_seconds` 是管道收到该原文版本后到输出结果的时间。
 最终原文为空、复核文本非空且复核结果被拒绝时，管道输出 `translation_source_unavailable`，便于定位可能遗漏的语音区间。
 模型仅从本地加载。脚本位于仓库内，尚未包含在普通二进制安装中。当前一次会话指定一个翻译方向，译文质量及延迟尚未达到实时翻译验收标准。

@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'adapters' / 'translation'))
-from live_translation import LiveTranslation, translation_complete, validate_model_direction
+from live_translation import LiveTranslation, translation_complete, translation_repeats, validate_model_direction
 
 
 def controlled_worker(connection, direction, model_dir, started, release):
@@ -59,6 +59,12 @@ class ModelDirectionTests(unittest.TestCase):
         self.assertTrue(translation_complete([0, 4, 2], eos_token_id=2, max_new_tokens=3))
         self.assertFalse(translation_complete([0, 4, 4, 2], eos_token_id=2, max_new_tokens=3))
         self.assertFalse(translation_complete([0, 4, 4], eos_token_id=2, max_new_tokens=3))
+
+    def test_repeated_chinese_output_is_flagged_unless_present_in_source(self):
+        self.assertTrue(translation_repeats('FOOD TAKES DILE AND DIAMONDS', '食物 食 食 食 食 食 食 食 食'))
+        self.assertFalse(translation_repeats('食食食食食食', '食 食 食 食 食 食'))
+        self.assertFalse(translation_repeats('Thank you', '谢谢谢谢'))
+        self.assertFalse(translation_repeats('A large number', '111111'))
 
     def test_model_direction_must_match_the_requested_direction(self):
         validate_model_direction('en-zh', 'eng', 'zho')

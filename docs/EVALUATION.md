@@ -2700,6 +2700,18 @@ the paired translations SHA-256 is
 These runs neither establish the 60-minute acceptance metrics nor measure
 concurrent translation latency.
 
+The row 7562 ASR text also produced “食物 食 食 食 食 食 食 食 食” without
+reaching the generation limit. The adapter now reports `translation_repetition`
+for six or more consecutive occurrences of one Chinese character after
+removing punctuation and spacing, unless the source contains that same run.
+This deliberately narrow heuristic can still reject legitimate translated
+repetition, and it does not detect all repetition or other hallucinations.
+It flagged two of the 214 previously saved casing outputs: the row 7562 result
+and the row 2640 lowercase result already rejected at the generation limit.
+With the real local model and network denied, replaying row 7562 through the
+adapter preserved its source event and returned the versioned error. The output
+is `.cache/evaluation/opus-casing-real-asr-dev/repetition-adapter.json`.
+
 ### Streaming capture padding probe (2026-12-17)
 
 Three recordings with missing English content in the preceding screen were
