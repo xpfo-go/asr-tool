@@ -243,9 +243,12 @@ int run_live(const std::string& output_path, const std::string& language,
     capture.stop();
     const auto review_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     bool failed = !capture_started || capture.failed();
-    auto outcome = failed ? LiveRunOutcome::CaptureFailed : LiveRunOutcome::Completed;
+    auto outcome = LiveRunOutcome::Completed;
     if (failed) {
-        (void)fprintf(stderr, "[ERROR] 实时采集失败: %s\n",
+        outcome = capture.sink_failed() ? LiveRunOutcome::TranscriptionFailed
+                                        : LiveRunOutcome::CaptureFailed;
+        (void)fprintf(stderr, "[ERROR] %s: %s\n",
+                      capture.sink_failed() ? "实时转写失败" : "实时采集失败",
                       capture.error_message().c_str());
     }
     try {

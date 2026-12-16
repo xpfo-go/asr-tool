@@ -26,6 +26,7 @@ public:
     bool start();
     void stop();
     bool failed() const;
+    bool sink_failed() const;
     std::string error_message() const;
 
 private:

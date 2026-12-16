@@ -37,11 +37,15 @@ struct LiveCapture::Impl {
     std::condition_variable changed;
     std::thread worker;
     std::string error;
+    bool sink_error = false;
     bool started = false;
     bool stopping = false;
 
-    void fail_locked(const std::string& message) {
-        if (error.empty()) error = message;
+    void fail_locked(const std::string& message, bool from_sink = false) {
+        if (error.empty()) {
+            error = message;
+            sink_error = from_sink;
+        }
         stopping = true;
         pending.clear();
         pending_samples = 0;
@@ -126,12 +130,13 @@ struct LiveCapture::Impl {
                 sink(samples);
             } catch (const std::exception& exception) {
                 std::lock_guard<std::mutex> lock(mutex);
-                fail_locked(exception.what());
+                const std::string message = exception.what();
+                fail_locked(message.empty() ? "实时识别线程失败" : message, true);
                 changed.notify_one();
                 return;
             } catch (...) {
                 std::lock_guard<std::mutex> lock(mutex);
-                fail_locked("实时识别线程失败");
+                fail_locked("实时识别线程失败", true);
                 changed.notify_one();
                 return;
             }
@@ -212,6 +217,11 @@ void LiveCapture::stop() {
 bool LiveCapture::failed() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return !impl_->error.empty();
+}
+
+bool LiveCapture::sink_failed() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->sink_error;
 }
 
 std::string LiveCapture::error_message() const {

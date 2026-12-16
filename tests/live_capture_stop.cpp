@@ -19,4 +19,5 @@ bool LiveCapture::start() {
 }
 void LiveCapture::stop() {}
 bool LiveCapture::failed() const { return false; }
+bool LiveCapture::sink_failed() const { return false; }
 std::string LiveCapture::error_message() const { return {}; }

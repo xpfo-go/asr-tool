@@ -30,6 +30,8 @@ bool LiveCapture::failed() const {
     return !impl_->error.empty();
 }
 
+bool LiveCapture::sink_failed() const { return false; }
+
 std::string LiveCapture::error_message() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->error;
