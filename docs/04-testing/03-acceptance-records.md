@@ -35,6 +35,7 @@ M2 Pro、16 GB、macOS 15.4.1。候选构建自 `1bffba6` 上的桌面工作区�
 - **AGT-02 公开文件子项通过。** M2 Pro、16 GB、macOS 15.4.1，禁网，S1，Whisper large-v3-turbo Q8 使用 Metal，归属使用 ERes2Net，纠错关闭。签名候选 App 的文件回放与包内 CLI JSON 逐段核对。7 个段落的正文、显示起始时间和归属标签一致，JSON 段落 ID 连续，毫秒区间均在原音范围内。完整关键句和原音哈希均保留。App SHA-256 为 `8657c587626fa8b49d9190e0952afa369c988b10a2bd2cbbcbbf44cc505f3500`，包内 CLI 为 `96934213eb328d79c28169ba9aabae513fc65c781e32173181b4f9ed1fc4617f`。S1 是一人演说，回听和多人归属准确度仍待验收。
 - **自动回归通过。** 先复现 CLI 缺少统一段落、Swift 忽略统一段落并接受越界输入。共用分段后，10 项 CTest、33 项 Swift 测试通过。新用例覆盖中英拼接、段落时间、归属未知、近似定位、越界及旧 JSON。
 - **ASCEND 混说评测受阻。** 已用仓库锁定的两个 Parquet 校验并生成 18 组回放、586 条真实片段，时长 3,098 秒含回放间隔。独立评测选择 `ascend-*-mixed-acceptance` 的 7 组片段，用 Metal、关闭归属、禁网。首场运行时系统内存压力为 2，评测器终止任务，无新分数。`prepare --corpus ascend-mixed --download` 完成，恢复后可以用同一个模型目录和 `--acceptance --cases 'ascend-*-mixed-acceptance' --no-speakers --deny-network` 重跑。 [计分方法](04-benchmark.md) · [数据来源与命令](../EVALUATION.md)
+- **ASCEND 复跑完成 2/7 组。** `ascend-spk17-ses1-mixed-acceptance` 和 `ascend-spk17-ses2-mixed-acceptance` 分别为 30.88% 和 53.82% CER，加权 41.90%（274 / 654），与混说目标 ≤10% 差 31.90 个百分点。第三组在 VAD 阶段因内存压力升至 2 被评测器终止。完成组的进程树峰值 RSS 约 1.08 GiB，采样口径不含驱动分配。两个计时来源不一致，本轮不报告速度。忽略目录 `.cache/evaluation/macos-shared-paragraphs-ascend-retry/` 保留报告、候选输出与日志。独立验收组保留用于复评，调整模型或流程用开发组比较。AMI 语料下载在 155 MiB 时超时，留下可续传的部分文件。
 
 ## 2026-12-15 项目梳理与公开样本冒烟
 
