@@ -240,6 +240,12 @@ M2 Pro、macOS 15.4.1，链接系统 `libsqlite3`。禁网运行 11 项 CTest。
 
 在禁网环境用候选 CLI 和 Metal 实测 S1，以原音 SHA-256 提交任务，发布 1,522 字节 JSON 后关闭并重开数据库。读取结果与写入字节完全一致，发布后取消无效。稿件 SHA-256 为 `978832c134c3c00776ef8c20ddc35f671e5101c36a3bc4d6927e51b68ad37ea7`，日志、复现驱动及临时数据库位于 `.cache/evaluation/macos-task-store/`。该轮验证仅覆盖原生存储边界，跨入口任务执行与授权尚待联调。 [存储契约](../03-design/02-target-runtime-contracts.md#并发取消与发布)
 
+### macOS CLI 文件任务
+
+M2 Pro、macOS 15.4.1、Metal、禁网。候选 CLI 通过 `task run` 提交 S1，FFmpeg 夹具进入转码后，独立进程查询到 `running`，同一任务目录的第二个执行收到忙碌结果。独立进程取消后，原执行退出 130，FFmpeg 子进程和稿件暂存均已回收，取稿返回无已发布结果。
+
+切回真实 FFmpeg 后重试，得到关联原任务的新 ID，读取有效段落和匹配 S1 的原音指纹。再次取消已发布任务仍返回 `succeeded`。修改原音副本后拒绝重试，已发布稿件可继续读取。11 项 CTest 通过。CLI SHA-256 为 `7b598e8ffe3061463f44e8ca958865b50e3db955654e37a02fc061c9da05e464`。协议日志位于 `.cache/evaluation/macos-file-task-cli/`。此项覆盖 AGT-01 的 CLI 查询、取消、重试与取稿，常驻引擎、真实长会议和跨入口任务控制待验收。 [复现用例](02-test-cases.md#cli-与引擎) · [任务命令](../03-design/01-runtime-contracts.md#macos-文件任务)
+
 ## 2026-12-16 本机纠错模型替换实验
 
 让本机 Ollama 复用已有端口与模型选择契约，避免为更换本地校对模型改写听写和会议流程。单测确认默认 `gemma3:4b` 不变，也可把模型指定为 `qwen3:0.6b`。本轮在隔离端口 11435 的 Ollama 0.11.8 用现有 Gemma 模型重跑同一份 12 段、255 字符的 ASCEND 双人开发稿。最终听写 CER 仍为 10.59%（27 / 255），原稿 CER 也为 10.59%。Gemma 仅采纳了 1 处有效改动，等待中位数 0.323 秒、最大 0.724 秒。会议批量纠错由 5.27 秒增至 8.02 秒，交付字词不变。记录和完整探针输出在 `.cache/evaluation/macos-local-correction-model-reuse/`，结果 SHA-256 为 `8abd6a9ba38e668b4fdec34f8c35f3c5d15fee542fa15ebe60962550c49d3b4d`。

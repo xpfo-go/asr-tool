@@ -45,6 +45,7 @@
 | CLI-03 | 将原文件及其链接设为输出目标。分别输入无效路径、损坏文件、缺 FFmpeg、缺模型和不可写输出路径 | 失败有正确退出码与提示。原音频哈希和已写的结果不受失败破坏。模型缺失路径未发起隐式下载 |
 | CLI-04 | 转写 S4 并检查 JSON、正文及 `--no-speakers` | 文本、切分范围和会议字段可复核，未知和重叠保留，标签没有真实姓名，近似时间不凭空分配说话人。停用归属时仍输出正文 |
 | CLI-05 | macOS 上用已准备模型的候选运行 `python3 tests/cli_cancel.py /path/asr-tool /path/speech.wav`，输入短语音样本。另在实际长音频的解码进度出现后按 `Ctrl-C` | 退出 130，FFmpeg 子进程已回收，无新成稿，无中间文件遗留。原音及已有稿件保持一致，同一原音可以重试 |
+| CLI-06 | macOS 上用已准备模型的候选运行 `python3 tests/file_task_cli.py /path/asr-tool /path/jfk.wav` | 独立进程可查运行状态并取消，忙碌时拒绝第二个执行，取消后回收 FFmpeg。重试产生新 ID，稿件原音指纹一致，素材改动后拒绝重试 |
 | LIVE-01 | 实机运行 `asr-tool --live -o <临时JSONL>`，用麦克风朗读 S2，再按 `Ctrl-C` | 采集结束，复核队列排空，事件 ID 和 revision 合规，每句 final 一次。分别记录采集受阻和单句复核失败的结果 |
 
 ### MCP 稿件回归

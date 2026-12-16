@@ -9,6 +9,7 @@
 
 #include <whisper.h>
 #ifdef __APPLE__
+#include "tasks/file_task_command.hpp"
 #include <CommonCrypto/CommonDigest.h>
 #include <array>
 #include <fcntl.h>
@@ -280,6 +281,18 @@ int run_live(const std::string& output_path, const std::string& language,
 }  // namespace
 
 int main(int argc, char* argv[]) try {
+#ifdef __APPLE__
+    const std::string_view subcommand = argc >= 3 ? argv[2] : "";
+    if (argc >= 2 && std::string_view(argv[1]) == "task" &&
+        (subcommand == "run" || subcommand == "status" || subcommand == "cancel" ||
+         subcommand == "result" || subcommand == "retry" ||
+         !std::filesystem::is_regular_file(argv[1]))) {
+        std::signal(SIGINT, request_file_cancel);
+        std::signal(SIGTERM, request_file_cancel);
+        return asr::tasks::run_file_task_command(argc, argv, source_sha256,
+            [] { return file_cancel_requested.load(std::memory_order_relaxed); });
+    }
+#endif
     std::string output_path;
     std::string language = "auto";
     std::string prompt;

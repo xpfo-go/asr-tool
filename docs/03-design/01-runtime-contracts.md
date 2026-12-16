@@ -17,6 +17,20 @@
 
 [CLI 实现](../../src/main.cpp) · [输出编码](../../src/output.cpp) · [CLI 需求](../REQUIREMENTS.md) · [转写 Skill](../../SKILL.md)
 
+### macOS 文件任务
+
+```bash
+asr-tool task run meeting.wav
+asr-tool task status TASK_ID
+asr-tool task cancel TASK_ID
+asr-tool task result TASK_ID > meeting.json
+asr-tool task retry TASK_ID
+```
+
+`run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。任务入口默认分析说话人，可在 `run` 的文件路径后加已有的 `--no-speakers`。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹并产生新的任务 ID。
+
+每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、MCP 任务调用及常驻引擎接线待完成。 [实现](../../src/tasks/file_task_command.cpp)
+
 ### MCP 读取稿件
 
 在支持 stdio 的 MCP 客户端中，将 `command` 设为 `uv` 的绝对路径。将 `args` 设为以下数组，并替换仓库和稿件路径。

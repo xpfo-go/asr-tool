@@ -1,0 +1,80 @@
+"""Exercise the macOS task commands with one real recording and controlled cancellation."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def verify(binary, original):
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        source = work / "speech sample.wav"
+        source.write_bytes(original.read_bytes())
+        source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+        tasks = work / "tasks"
+        env = dict(os.environ, ASR_TASK_DIRECTORY=str(tasks))
+        command = [binary, "task"]
+
+        def call(*args, success=True):
+            process = subprocess.run(command + list(args), env=env, capture_output=True, text=True, timeout=30)
+            assert (process.returncode == 0) == success, (args, process.stderr)
+            return process.stdout
+
+        shim = work / "ffmpeg"
+        shim.write_text("""#!/bin/sh
+if [ "$1" = "-version" ]; then echo 'ffmpeg version test'; exit 0; fi
+printf '%s\n' "$$" > "$ASR_TEST_FFMPEG_PID"
+exec /bin/sleep 30
+""")
+        shim.chmod(0o700)
+        marker = work / "ffmpeg.pid"
+        slow = dict(env, PATH=f"{work}:{env['PATH']}", ASR_TEST_FFMPEG_PID=str(marker))
+        with subprocess.Popen(command + ["run", source, "--no-speakers"], env=slow,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as run:
+            try:
+                assert select.select([run.stdout], [], [], 10)[0], "missing task ID"
+                task = json.loads(run.stdout.readline())
+                task_id = task["id"]
+                deadline = time.monotonic() + 20
+                while not marker.exists() and run.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.05)
+                assert marker.exists(), "worker did not reach FFmpeg"
+                assert json.loads(call("status", task_id))["state"] == "running"
+                assert not call("run", source, "--no-speakers", success=False)
+                assert json.loads(call("cancel", task_id))["state"] == "cancelled"
+                assert run.wait(timeout=12) == 130
+                try:
+                    os.kill(int(marker.read_text()), 0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise AssertionError("Cancellation left FFmpeg running")
+            finally:
+                if run.poll() is None:
+                    run.terminate()
+        assert not call("result", task_id, success=False)
+        assert not list(tasks.glob(".asr-tool-*"))
+
+        events = [json.loads(line) for line in call("retry", task_id).splitlines()]
+        retry_id = events[0]["id"]
+        assert retry_id != task_id
+        assert events[-1]["state"] == "succeeded"
+        assert json.loads(call("status", retry_id))["previous_id"] == task_id
+        transcript = json.loads(call("result", retry_id))
+        assert transcript["source"]["sha256"] == source_hash and transcript["paragraphs"]
+        assert transcript["speakers_available"] is False
+        assert json.loads(call("cancel", retry_id))["state"] == "succeeded"
+        source.write_bytes(b"changed bytes")
+        assert not call("retry", task_id, success=False)
+        assert json.loads(call("result", retry_id)) == transcript
+        print("Separate processes queried, cancelled, retried and read one persisted transcript")
+
+
+if __name__ == "__main__":
+    verify(*(Path(argument).resolve(strict=True) for argument in sys.argv[1:]))
