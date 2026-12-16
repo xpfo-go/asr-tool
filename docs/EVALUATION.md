@@ -3394,6 +3394,52 @@ The summary files have SHA-256 values
 `808a186f4b2d0f0da77c19032028d86a988f0d298b213d8b80ebefc8415646c3`.
 The reference and hypothesis fingerprints match the full meeting baseline above.
 
+### MossFormer2 two-speaker separation smoke test (2026-12-17)
+
+ModelScope's MossFormer2 checkpoint describes an 8 kHz mono input and two
+separated outputs. Its model card states Apache-2.0 and describes training on
+mixed clean, noisy and reverberant speech. The card's published benchmark table
+describes models trained on the respective datasets, not this checkpoint's own
+test result. The two-output constraint and 8 kHz bandwidth require evaluation
+against real meetings before integration. [Model card](https://modelscope.cn/models/damo/speech_mossformer2_separation_temporal_8k)
+
+The pinned model revision `294484d0afe48027764a1f59740cf6e68d8f89de` was
+downloaded through the local proxy. The 223,483,621-byte checkpoint SHA-256 is
+`4f238ff0ae1409eff9f6caf76502576976bd45188cd73eba19124688bc442b19`, matching
+the repository file listing. In an isolated Python 3.12 environment with
+ModelScope 1.30.0 and PyTorch 2.9.1, the upstream model class loaded all weights
+strictly. A local driver uses the upstream pipeline's per-output peak scaling,
+with a zero-peak guard. Network-denied CPU inference returned two finite,
+length-preserving signals for the official 2.55-second example and for a real
+6.5-second R8001 excerpt. The latter took 10.34 seconds including model creation
+and loading, with four CPU threads. This single observation is not a throughput
+benchmark or a real-time measurement.
+
+The exploratory 44.5–51.0 second excerpt contains two complete reference
+utterances with overlapping speech. The same CLI and Whisper model transcribed
+the 8 kHz mixture and each separated stream with Chinese selected and speakers
+disabled. Using the existing permutation-invariant speaker-text CER, the one
+mixture stream produced 22 errors in 37 reference characters and the two
+separated streams produced 17 in 37. The permutation mapped each separated
+stream to a different reference speaker. Both separated outputs contain errors,
+including substitutions and deletions. The mixture was treated as one labeled
+stream for this diagnostic, and the separated streams were assigned by the
+scorer using the reference. That assignment is unavailable to a product.
+This selected six-second excerpt does not measure general meeting quality,
+speaker continuity between windows, more-than-two-speaker overlap, silent or
+single-speaker behavior, or the additional cost of two ASR passes. No default
+or product adapter was changed.
+
+The model, isolated environment, input, outputs, logs, driver and scoring script
+are retained under `.cache/evaluation/mossformer2-modelscope/` and
+`.cache/evaluation/mossformer2-venv/`. Driver SHA-256 is
+`eb206cc2e613e2f0a9c6c35b89199544968045bfb60249911770d7138568fcc4`, score
+script SHA-256 is `895adb4778531c850c01fdce8402ff5d3cecfc0221fa2285975d1c792fc7e737`,
+and score SHA-256 is `23bcd8ad359eaeb71a9e93b5c44e8b6c4908c3408c7b9793b08f4cfc4bec81bf`.
+The excerpt SHA-256 is `f2e76ebd4323b289bb0dab880d0fdbd378a86001f52a4f65985e18f64e0a020e`.
+Further development screening needs fixed, diverse overlapping and
+single-speaker samples and a reference-independent stream assignment.
+
 ### Language context across long pauses (2026-12-17)
 
 An experimental file transcriber cleared its previous confident language when a gap
