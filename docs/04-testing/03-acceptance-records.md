@@ -1,5 +1,11 @@
 # 验收记录
 
+## 2026-12-17 实时 CLI 采集启动失败
+
+在 M2 Pro macOS 上，用替身采集器让实际 CLI 入口的 `start()` 返回失败。修改前回归测试只收到 `run_start`，修改后标准输出和 `-o` 文件均依次给出 `run_start`、`run_end`，结束状态为 `failed`、错误为 `capture_failed`，退出码为 4。测试使用真实本地识别模型，禁网运行，采集失败由替身注入。入口测试需要 arm64 macOS 的 Unix Makefiles 构建、更新后的 `asr_tool` 目标及已准备的模型目录，运行 `python3 tests/live_cli_start_failure.py <构建目录> <模型目录>`。
+
+同一候选以替身采集器回放哈希为 `59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e` 的公开 S1 音频，标准输出和文件输出各产生两个 final，文件结束状态为 `completed`，关键句保留。并发创建目标文件的对照保留原文件。15 项 CTest 通过。真实麦克风权限失败和设备断开仍待实机验证。
+
 ## 2026-12-17 实时 CLI 结束状态
 
 实时 CLI 的 `run_end` 增加 `status`，采集、转写或复核失败时增加 `error` 类型。测试先因结束状态接口缺失而失败，随后覆盖完成及三类失败的 JSONL 编码。CLI 重新构建，15 项 CTest 通过。多项失败以首先发生的类型作为结束事件的错误，日志仍记录后续失败。输出关闭失败通过进程退出码报告。

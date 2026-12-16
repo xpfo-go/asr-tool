@@ -231,17 +231,15 @@ int run_live(const std::string& output_path, const std::string& language,
 
     live_stop_requested = 0;
     std::signal(SIGINT, request_live_stop);
-    if (!capture.start()) {
-        (void)fprintf(stderr, "[ERROR] 麦克风启动失败: %s\n",
-                      capture.error_message().c_str());
-        return 4;
-    }
-    (void)fprintf(stderr, "[INFO] 正在实时转写，按 Ctrl-C 结束\n");
-    while (!live_stop_requested && !capture.failed()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const bool capture_started = capture.start();
+    if (capture_started) {
+        (void)fprintf(stderr, "[INFO] 正在实时转写，按 Ctrl-C 结束\n");
+        while (!live_stop_requested && !capture.failed()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
     }
     capture.stop();
-    bool failed = capture.failed();
+    bool failed = !capture_started || capture.failed();
     auto outcome = failed ? LiveRunOutcome::CaptureFailed : LiveRunOutcome::Completed;
     if (failed) {
         (void)fprintf(stderr, "[ERROR] 实时采集失败: %s\n",
