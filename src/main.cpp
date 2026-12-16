@@ -8,6 +8,10 @@
 #include "types.hpp"
 
 #include <whisper.h>
+#ifdef __APPLE__
+#include <CommonCrypto/CommonDigest.h>
+#include <array>
+#endif
 
 #include <cstdio>
 #include <algorithm>
@@ -30,6 +34,30 @@
 #endif
 
 namespace {
+
+#ifdef __APPLE__
+std::string source_sha256(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return {};
+    CC_SHA256_CTX context;
+    CC_SHA256_Init(&context);
+    std::array<char, 64 * 1024> buffer;
+    while (input.read(buffer.data(), buffer.size()) || input.gcount() > 0) {
+        CC_SHA256_Update(&context, buffer.data(), static_cast<CC_LONG>(input.gcount()));
+    }
+    if (!input.eof() || input.bad()) return {};
+    std::array<unsigned char, CC_SHA256_DIGEST_LENGTH> bytes;
+    CC_SHA256_Final(bytes.data(), &context);
+    constexpr char hex[] = "0123456789abcdef";
+    std::string hash;
+    hash.reserve(bytes.size() * 2);
+    for (const auto byte : bytes) {
+        hash += hex[byte >> 4];
+        hash += hex[byte & 15];
+    }
+    return hash;
+}
+#endif
 
 volatile std::sig_atomic_t live_stop_requested = 0;
 
@@ -441,12 +469,31 @@ int main(int argc, char* argv[]) try {
         return 3;
     }
 
+#ifdef __APPLE__
+    std::string source_hash;
+    if (format == OutputFormat::Json) {
+        source_hash = source_sha256(input_path);
+        if (source_hash.empty()) {
+            (void)fprintf(stderr, "[ERROR] 无法读取原录音以生成引用\n");
+            return 4;
+        }
+    }
+#endif
     TranscriptionResult result = transcriber.transcribe(input_path);
     if (!result.success) {
         (void)fprintf(stderr, "[ERROR] 转写失败: %s\n", transcriber.error_message().c_str());
         return 4;
     }
 
+#ifdef __APPLE__
+    if (!source_hash.empty()) {
+        if (source_sha256(input_path) != source_hash) {
+            (void)fprintf(stderr, "[ERROR] 原录音在转写期间发生变更，请重新转写\n");
+            return 4;
+        }
+        result.source_sha256 = std::move(source_hash);
+    }
+#endif
     const auto destination = automatic_output ? OutputDestination::NextAvailable : OutputDestination::Exact;
     if (!write_output(result, format, output_path, destination)) {
         return 4;

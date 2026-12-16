@@ -21,7 +21,12 @@ enum MeetingPlaybackError: LocalizedError {
 
 struct MeetingRecording: Sendable {
     let url: URL
-    private let fingerprint: Data
+    private let sha256: String
+
+    init(url: URL, sha256: String) {
+        self.url = url
+        self.sha256 = sha256
+    }
 
     static func capture(_ url: URL) async throws -> Self {
         let worker = Task.detached(priority: .utility) {
@@ -32,7 +37,8 @@ struct MeetingRecording: Sendable {
                 try Task.checkCancellation()
                 hash.update(data: block)
             }
-            return Self(url: url, fingerprint: Data(hash.finalize()))
+            let sha256 = hash.finalize().map { String(format: "%02x", $0) }.joined()
+            return Self(url: url, sha256: sha256)
         }
         return try await withTaskCancellationHandler {
             try await worker.value
@@ -43,7 +49,7 @@ struct MeetingRecording: Sendable {
 
     func verify() async throws {
         let current = try await Self.capture(url)
-        guard current.fingerprint == fingerprint else { throw MeetingPlaybackError.recordingChanged }
+        guard current.sha256 == sha256 else { throw MeetingPlaybackError.recordingChanged }
     }
 }
 

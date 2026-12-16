@@ -8,11 +8,46 @@
 | --- | --- | --- |
 | `asr-tool <文件>` | 文件路径是必填输入。支持 `-o`、`-f`、`-p`、`-l`、`-m` 和 `--no-speakers`。默认在原文件旁输出文本，重名时追加序号 | 显式 `-f` 优先于输出扩展名。原文件路径与指向原文件的路径返回 1，其他已占用的 `-o` 路径返回 4。退出码 `0/1/2/3/4` 对应成功、参数或输入、FFmpeg、模型、转写或输出错误 |
 | 文件 JSON | `segments` 提供 `start`、`end`、`text` 和说话人等字段，时间单位为秒。根字段 `duration` 给出输入总时长，`speakers_available` 表示有无可用的说话人分析 | `speaker: null` 与 `overlap` 保留未知和重叠证据。可能有近似时间、复核原因、纠错前后文本与诊断，保留已经被桌面端及评测工具读取的字段语义 |
-| 文件 JSON 的 `paragraphs` | 每段包含稿件内的 `id`、`start_ms`、`end_ms`、`speaker`、`overlap`、`timing` 和 `text`。同一份结果的 CLI 文本与桌面使用这些段落 | ID 从 0 开始，作用域为本次稿件。区间对应输入音轨的毫秒轴，结束点排除在外。`estimated` 表示解码定位，`approximate` 表示段内至少一处依赖补齐或插值。跨任务引用、素材身份和回听见目标契约 |
+| 文件 JSON 的 `paragraphs` | 每段包含稿件内的 `id`、`start_ms`、`end_ms`、`speaker`、`overlap`、`timing` 和 `text`。同一份结果的 CLI 文本与桌面使用这些段落 | ID 从 0 开始，作用域为本次稿件。区间对应输入音轨的毫秒轴，结束点排除在外。`estimated` 表示解码定位，`approximate` 表示段内至少一处依赖补齐或插值 |
+| 文件 JSON 的 `source.sha256` | macOS CLI 对输入文件字节计算 SHA-256，转写结束时复核后写入。桌面读取同一字段并在回听前再次核对 | 素材由调用方提供。JSON 仅包含小写十六进制指纹。转写中发现素材变化时返回 4，无稿件发布。旧 JSON 和其他平台的该字段可能缺失 |
 | `asr-tool --live` | macOS 默认麦克风，`Ctrl-C` 停止，JSONL 可通过 `-o` 写文件。运行状态有 `run_start` 和 `run_end` | 同一 utterance 的 provisional、revision、final 使用同一 `utterance_id`，`revision` 递增。消费者以 final 为最终版本 |
 | 转写 Skill | 将用户提供的本地路径、语言和格式映射到 CLI，长文以文件交付 | 沿用 CLI 行为。麦克风实时采集通过 `--live` 进入 |
 
 [CLI 实现](../../src/main.cpp) · [输出编码](../../src/output.cpp) · [CLI 需求](../REQUIREMENTS.md) · [转写 Skill](../../SKILL.md)
+
+### 按段落截取原音
+
+以下命令用 Python 3 和 FFmpeg 核对并截取时间轴从零开始的单音轨录音。参数依次为 JSON 稿件、调用方有权读取的原录音、段落 ID 和新 WAV 路径。
+
+```bash
+python3 - meeting.json meeting.wav 0 excerpt.wav <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+document, audio, paragraph_id, destination = sys.argv[1:]
+result = json.loads(Path(document).read_text(encoding="utf-8"))
+expected = result.get("source", {}).get("sha256")
+with Path(audio).open("rb") as stream:
+    digest = hashlib.sha256()
+    for block in iter(lambda: stream.read(1048576), b""):
+        digest.update(block)
+if digest.hexdigest() != expected:
+    raise SystemExit("原录音校验失败")
+paragraph = next((p for p in result["paragraphs"] if p["id"] == int(paragraph_id)), None)
+if paragraph is None:
+    raise SystemExit("段落不存在")
+start = paragraph["start_ms"]
+end = paragraph["end_ms"]
+if not 0 <= start < end <= round(result["duration"] * 1000):
+    raise SystemExit("原音区间无效")
+subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-protocol_whitelist", "file,pipe",
+                "-ss", f"{start / 1000:.3f}", "-i", audio,
+                "-t", f"{(end - start) / 1000:.3f}", "-vn", "-f", "wav", destination], check=True)
+PY
+```
 
 ## Swift 与桌面引擎
 

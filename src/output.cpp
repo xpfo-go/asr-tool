@@ -200,6 +200,12 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
             }
             os << "  ],\n";
 
+            if (!result.source_sha256.empty()) {
+                os << "  \"source\": {\"sha256\": ";
+                write_json_string(os, result.source_sha256);
+                os << "},\n";
+            }
+
             const auto paragraphs = transcript_paragraphs(result.segments);
             os << "  \"paragraphs\": [";
             for (size_t i = 0; i < paragraphs.size(); ++i) {

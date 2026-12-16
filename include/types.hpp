@@ -73,6 +73,7 @@ struct TranscriptionResult {
     int decoded_windows = 0;
     int retried_windows = 0;
     int local_retry_windows = 0;
+    std::string source_sha256;
 };
 
 enum class OutputFormat {

@@ -14,6 +14,10 @@ public struct MeetingParagraph {
 
 public struct MeetingDocument {
     private struct Source: Decodable {
+        struct Recording: Decodable {
+            let sha256: String
+        }
+
         struct Segment: Decodable {
             let text: String
             let start: Double
@@ -34,11 +38,20 @@ public struct MeetingDocument {
         let paragraphs: [Paragraph]?
         let duration: Double?
         let speakers_available: Bool?
+        let source: Recording?
     }
     public var paragraphs: [MeetingParagraph]
+    public let sourceSHA256: String?
     private let speakers: Bool
     public init(data: Data) throws {
         let source = try JSONDecoder().decode(Source.self, from: data)
+        sourceSHA256 = source.source?.sha256
+        if let sourceSHA256 {
+            guard sourceSHA256.utf8.count == 64,
+                  sourceSHA256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid source SHA-256"))
+            }
+        }
         speakers = source.speakers_available ?? false
         if let canonical = source.paragraphs {
             paragraphs = try canonical.enumerated().map { index, paragraph in

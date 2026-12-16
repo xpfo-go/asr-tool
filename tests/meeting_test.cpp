@@ -317,11 +317,14 @@ void test_readable_text(const std::filesystem::path& directory) {
           "readable rendering must not rewrite diagnostic segments");
 
     result.duration_seconds = 7;
+    result.source_sha256 = "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e";
     result.segments[1].review_reasons = {"timing_approximate"};
     const auto json_path = directory / "readable.json";
     check(write_output(result, OutputFormat::Json, json_path), "write structured transcript");
     std::ifstream json_file(json_path);
     const std::string json((std::istreambuf_iterator<char>(json_file)), {});
+    check(json.find("\"source\": {\"sha256\": \"59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e\"}") != std::string::npos,
+          "source fingerprint must be included with paragraph references");
     check(json.find("\"paragraphs\": [") != std::string::npos &&
           json.find("{\"id\": 0, \"start_ms\": 0, \"end_ms\": 1000, \"speaker\": \"speaker_1\", \"overlap\": false, \"timing\": \"approximate\", \"text\": \"Hello world.\"}") != std::string::npos &&
           json.find("{\"id\": 2, \"start_ms\": 1500, \"end_ms\": 2000, \"speaker\": null, \"overlap\": false, \"timing\": \"estimated\", \"text\": \"Unknown.\"}") != std::string::npos &&

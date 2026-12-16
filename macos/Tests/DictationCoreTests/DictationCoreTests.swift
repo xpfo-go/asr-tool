@@ -182,4 +182,15 @@ final class DictationCoreTests: XCTestCase {
         """#.utf8)
         XCTAssertThrowsError(try MeetingDocument(data: data))
     }
+
+    func testMeetingDecodesAndValidatesSourceFingerprint() throws {
+        let hash = "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"
+        let bytes = Data("""
+        {"segments":[],"source":{"sha256":"\(hash)"}}
+        """.utf8)
+        XCTAssertEqual(try MeetingDocument(data: bytes).sourceSHA256, hash)
+        let bad = Data(#"{"segments":[],"source":{"sha256":"wrong"}}"#.utf8)
+        XCTAssertThrowsError(try MeetingDocument(data: bad))
+        XCTAssertNil(try MeetingDocument(data: Data(#"{"segments":[]}"#.utf8)).sourceSHA256)
+    }
 }

@@ -32,7 +32,6 @@ final class FileTranscription {
                 process.environment = environment
                 self.process = process
                 progress?("正在本地转写录音")
-                let recording = try await MeetingRecording.capture(file)
                 try Task.checkCancellation()
                 let status: Int32 = try await withCheckedThrowingContinuation { continuation in
                     process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
@@ -41,8 +40,9 @@ final class FileTranscription {
                 self.process = nil
                 try Task.checkCancellation()
                 guard status == 0 else { throw CocoaError(.fileReadUnknown) }
-                try await recording.verify()
                 var document = try MeetingDocument(data: Data(contentsOf: source))
+                guard let sha256 = document.sourceSHA256 else { throw MeetingPlaybackError.audioUnavailable }
+                let recording = MeetingRecording(url: file, sha256: sha256)
                 var networkFailed = false
                 if let configuration {
                     var offset = 0
