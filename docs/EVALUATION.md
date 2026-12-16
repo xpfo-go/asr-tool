@@ -3228,3 +3228,39 @@ and changes SHA-256 is
 An attempt to restore the previously evaluated Nemotron runtime and model
 metadata through the local port 7890 proxy failed at TLS handshake for both
 GitHub and Hugging Face. No new Nemotron inference was run in this diagnostic.
+
+### Translation queue deadline (2026-12-17)
+
+The experimental translation adapter now measures its existing 2.5-second
+request deadline from receipt of a source revision, including model startup and
+queue time. Expired queued revisions report `translation_deadline`, and an
+active request exceeding the same deadline reports `translation_timeout`.
+The source event remains in the stream. A result received after its deadline is
+not published. A slow model startup can therefore yield an error for an early
+source even if the model later becomes ready. The limit measures adapter
+receipt to output and does not include ASR endpoint delay.
+
+A controlled slow worker reproduced the previous behavior in which queued
+translations could emerge after the deadline. Tests cover queue expiry, startup
+expiry followed by recovery, stale revisions, shutdown and worker failure. The
+21 Python tests and all 16 CTest entries passed. Timeout handling is checked at
+polling and response boundaries, so error reporting can follow the nominal
+limit by the polling and scheduling delay.
+
+A network-denied paced replay of the 3.936-second CoVoST 2 development audio
+used the existing capture substitute, real ASR models and local OPUS en-zh
+model. The endpoint and final candidates took 0.236 and 0.172 seconds from
+adapter receipt, respectively, and the source final and `run_end` remained
+present. Both translations still added “时间” to the source. This single short
+replay does not test sustained queue load, microphone capture, translation
+quality or the 60-minute latency acceptance target. Sampled process-tree RSS was
+1,947,779,072 bytes, excluding driver and ANE allocation, with macOS pressure
+at level 1.
+
+The replay script, output, logs and resources are retained under
+`.cache/evaluation/translation-queue-deadline-real/`. The adapter SHA-256 is
+`8b345bb1df7524158e5fd75d0b5fb20f368bcd0b3e479d0b81ec22160640d0ad`,
+the output SHA-256 is
+`094e48a07507fc4b78f082637bc06fc4b76f9d44a587e76cbc81463244446235`,
+and the replay script SHA-256 is
+`d0df1f83647d8201e90d889fcf8ebe364c3092935c9593604b95cccaa3f2a37f`.

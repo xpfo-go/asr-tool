@@ -125,13 +125,22 @@ class LiveTranslation:
     def _current(self, event):
         return self.latest.get(event['utterance_id'], (0, False))[0] == event['revision']
 
+    def _expire_pending(self, now):
+        for utterance, event in list(self.pending.items()):
+            if now - event['_received_at'] >= self.request_timeout:
+                del self.pending[utterance]
+                if self._current(event):
+                    self._error(event, 'translation_deadline')
+        self.changed.notify_all()
+
     def _send_next(self):
+        self._expire_pending(time.monotonic())
         if not self.ready or self.failed or self.active or not self.pending:
             return
         _, event = self.pending.popitem(last=False)
         job = self.next_job
         self.next_job += 1
-        self.active = (job, event, time.monotonic())
+        self.active = (job, event)
         try:
             self.connection.send((job, event['text']))
         except (BrokenPipeError, EOFError, OSError):
@@ -142,7 +151,7 @@ class LiveTranslation:
             return
         self.failed = True
         if self.active:
-            _, event, _ = self.active
+            _, event = self.active
             if self._current(event):
                 self._error(event, reason)
             self.active = None
@@ -161,7 +170,8 @@ class LiveTranslation:
                         if self.closed or connection is not self.connection:
                             return
                         now = time.monotonic()
-                        timed_out = self.active and now - self.active[2] >= self.request_timeout
+                        self._expire_pending(now)
+                        timed_out = self.active and now - self.active[1]['_received_at'] >= self.request_timeout
                         startup_timed_out = not self.ready and now - self.started_at >= 30
                         if timed_out or startup_timed_out:
                             self._worker_failed('translation_timeout')
@@ -195,10 +205,12 @@ class LiveTranslation:
                     elif (kind in ('result', 'error') and len(response) == 3 and
                           isinstance(response[2], str) and response[2] and self.active and
                           response[1] == self.active[0]):
-                        _, event, _ = self.active
+                        _, event = self.active
                         self.active = None
                         if self._current(event):
-                            if kind == 'result':
+                            if time.monotonic() - event['_received_at'] >= self.request_timeout:
+                                self._error(event, 'translation_timeout')
+                            elif kind == 'result':
                                 self.sink({'type': 'translation', 'utterance_id': event['utterance_id'],
                                            'source_revision': event['revision'], 'start': event['start'],
                                            'end': event['end'], 'direction': self.direction,
@@ -278,7 +290,7 @@ class LiveTranslation:
                     break
                 self.changed.wait(remaining)
             if self.active:
-                _, event, _ = self.active
+                _, event = self.active
                 if self._current(event):
                     self._error(event, 'translation_deadline')
             for event in self.pending.values():

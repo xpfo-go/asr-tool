@@ -41,6 +41,22 @@ def crashed_worker(connection, direction, model_dir):
     connection.recv()
     os._exit(1)
 
+
+def slow_worker(connection, direction, model_dir):
+    connection.send(('ready',))
+    while True:
+        job, text = connection.recv()
+        time.sleep(0.25)
+        connection.send(('result', job, 'translated ' + text))
+
+
+def slow_start_worker(connection, direction, model_dir):
+    time.sleep(0.6)
+    connection.send(('ready',))
+    while True:
+        job, text = connection.recv()
+        connection.send(('result', job, 'translated ' + text))
+
 def recoverable_worker(connection, direction, model_dir, failed_once, fail_on_start):
     if fail_on_start and not failed_once.is_set():
         failed_once.set()
@@ -222,8 +238,10 @@ class LiveTranslationTests(unittest.TestCase):
         self.service.accept(dict(event(1, 'recovered', 'final'), utterance_id=3))
         self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated recovered' for x in xs)))
         errors = [x for x in self.events if x['type'] == 'translation_error']
-        self.assertEqual([(x['utterance_id'], x['reason']) for x in errors],
-                         [(1, 'translation_timeout'), (2, 'translation_unavailable')])
+        self.assertEqual(len(errors), 2)
+        reasons = {x['utterance_id']: x['reason'] for x in errors}
+        self.assertEqual(reasons[1], 'translation_timeout')
+        self.assertIn(reasons[2], ('translation_deadline', 'translation_unavailable'))
         self.assertFalse(old_process.is_alive())
 
     def test_malformed_worker_response_reports_failure(self):
@@ -298,6 +316,45 @@ class LiveTranslationTests(unittest.TestCase):
         self.assertEqual([(x['utterance_id'], x['reason']) for x in errors], [(3, 'translation_queue_full')])
         self.release.set()
         self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated second' for x in xs)))
+
+    def test_queue_time_counts_toward_translation_deadline(self):
+        self.service.close(timeout=0)
+        self.events.clear()
+        self.service = LiveTranslation('en-zh', '/unused', self.events.append,
+                                       worker=slow_worker, context=self.context)
+        self.service.request_timeout = 0.4
+        for utterance in (1, 2, 3):
+            self.service.accept(dict(event(1, str(utterance), 'final'), utterance_id=utterance))
+        deadline = time.monotonic() + 3
+        while not any(x.get('utterance_id') == 3 and x['type'] == 'translation_error' for x in self.events):
+            if time.monotonic() >= deadline:
+                self.fail('Queued translation exceeded its deadline without an error')
+            time.sleep(0.01)
+        self.service.close(timeout=1)
+        self.assertFalse(any(x['type'] == 'translation' and x['utterance_id'] == 3 for x in self.events))
+        self.assertEqual(len([x for x in self.events if x['type'] == 'final']), 3)
+
+    def test_startup_delay_expires_queued_text_and_allows_later_text(self):
+        self.service.close(timeout=0)
+        self.events.clear()
+        self.service = LiveTranslation('en-zh', '/unused', self.events.append,
+                                       worker=slow_start_worker, context=self.context)
+        self.service.request_timeout = 0.3
+        self.service.accept(event(1, 'first', 'final'))
+        deadline = time.monotonic() + 3
+        while not any(x.get('reason') == 'translation_deadline' for x in self.events):
+            if time.monotonic() >= deadline:
+                self.fail('Startup delay did not expire queued text')
+            time.sleep(0.01)
+        with self.service.changed:
+            self.assertTrue(self.service.changed.wait_for(lambda: self.service.ready, timeout=3))
+        self.service.accept(dict(event(1, 'second', 'final'), utterance_id=2))
+        deadline = time.monotonic() + 3
+        while not any(x.get('text') == 'translated second' for x in self.events):
+            if time.monotonic() >= deadline:
+                self.fail('Ready worker did not translate subsequent text')
+            time.sleep(0.01)
+        self.assertFalse(any(x.get('text') == 'translated first' for x in self.events))
 
     def test_shutdown_discards_stalled_work_and_finishes(self):
         self.service.accept(event(1, 'old', 'final'))
