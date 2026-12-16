@@ -33,7 +33,7 @@
 
 Qwen3 0.6B 会议纠错逐段实验中，12 条响应仅 5 条结构和 ID 正确，实际交付 CER 从 10.59% 升至 10.98%，未采纳该策略。 [实验记录](EVALUATION.md#single-paragraph-qwen-meeting-screen-2026-12-17)
 
-实时翻译有仓库内实验性 JSONL 管道，可选英译中或中译英，译文按原文版本输出候选并报告失败。正式入口、自动双向识别与稳定字幕尚未接入。真实模型回放暴露新增“时间”的译文错误，普通端点的 1.6 秒静音等待也需要优化。 [管道验证](EVALUATION.md#experimental-live-translation-pipe-2026-12-17) 本机 Qwen3 0.6B 在十条合成中英短句上出现数额、时间、否定和内容遗漏错误。 [实验记录](EVALUATION.md#qwen3-06b-text-translation-screen-2026-12-17)
+实时翻译有仓库内实验性 JSONL 管道，可选英译中或中译英，译文关联原文版本并报告失败。正式入口、自动双向识别与字幕界面尚未接入。真实模型回放暴露新增“时间”的译文错误，普通端点的 1.6 秒静音等待也需要优化。 [管道验证](EVALUATION.md#experimental-live-translation-pipe-2026-12-17) 本机 Qwen3 0.6B 在十条合成中英短句上出现数额、时间、否定和内容遗漏错误。 [实验记录](EVALUATION.md#qwen3-06b-text-translation-screen-2026-12-17)
 
 文本无更新即生成提前候选的离线模拟，在英文和混说开发样本中选中过早截断的句子，未启用。下一步需结合实际声学停顿与意群标注评估延迟和完整性。 [筛查记录](EVALUATION.md#text-stability-preview-screen-2026-12-17)
 
@@ -114,6 +114,8 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 实验翻译管道的 2.5 秒截止时间现在包含模型启动和排队，超时保留原文并报告区间。真实模型与公开音频的短回放仍产生译文候选，翻译质量及真实长会延迟仍待改进。 [验证记录](EVALUATION.md#translation-queue-deadline-2026-12-17)
 
 实验翻译管道在新版本原文相同时复用正在生成或已生成的译文，并关联新版本。受控队列及真实 OPUS 单句验证通过，实际会话的端到端延迟和翻译质量仍待验证。 [实验记录](EVALUATION.md#reusing-an-unchanged-translation-source-2026-12-17)
+
+实验翻译管道对最终原文产生的译文标记 `final`，此前的译文标记 `candidate`。版本状态经受控测试及真实模型单句回放验证，译文准确性与长会体验仍待验证。 [验证记录](EVALUATION.md#final-translation-status-2026-12-17)
 
 译文复用缓存限制为待处理队列容量，淘汰后收到 final 会重新翻译。版本索引仍随段落数增长，完整管道的长会内存表现待验证。 [实验记录](EVALUATION.md#bounded-translation-reuse-cache-2026-12-17)
 

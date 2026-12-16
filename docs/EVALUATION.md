@@ -2843,8 +2843,8 @@ also tested with the real tokenizer. The original was forwarded, a
 `translation_unavailable` event identified the interval and stderr identified
 the direction mismatch.
 
-The adapter currently handles a fixed direction per session, sends endpoint and
-final text to the model, and labels all translations as candidates. Source
+At the time of this experiment, the adapter handled a fixed direction per session,
+sent endpoint and final text to the model, and labeled all translations as candidates. Source
 updates invalidate older candidates by revision. The receiver must apply that
 rule. Startup and worker inference have deadlines, the pending queue is bounded,
 and a stuck model process is terminated. Fake-worker tests cover late results,
@@ -2862,6 +2862,30 @@ English replay output SHA-256 was
 `b8beaca06534ccd41fa0cae79f5791cce2c52d4fd20a6b71a23987e03cc0201a`;
 Chinese event replay output SHA-256 was
 `3ac8a89b65ba07398b23edb5f102757f63b1f4b61c7806dbd1ca8060d319f250`.
+
+### Final translation status (2026-12-17)
+
+The experimental pipe now labels a successful translation of a final source
+revision `final`. Earlier endpoint translations retain `candidate`. A changed
+source invalidates the older candidate, while an unchanged final may reuse an
+in-flight or completed translation. A failed or expired translation remains an
+interval-specific error. Final status describes revision stability within the
+session and does not certify semantic accuracy. The pipe still relies on the
+source's final event and does not itself establish that the speech was complete.
+
+The TDD tests first failed on direct final translation, replacement of an older
+in-flight source, in-flight reuse and completed-result reuse. All 27 translation
+tests then passed, including rejection of a late source after final. All 17 CTest
+entries passed. With network denied, a real local OPUS model translated “The
+meeting starts at three tomorrow.” and emitted “明天三点开会” first as candidate
+and then as final for the unchanged next source revision. The model was ready
+before the source was submitted. A separate network-denied subprocess run of
+the script's CLI waited three seconds before submitting a final source and
+`run_end`. It forwarded the source, emitted a final translation and then
+`run_end`, exiting successfully. This text replay does not measure real
+microphone performance, 60-minute resource usage, or translation quality.
+Its script, output and resource record are retained in
+`.cache/evaluation/translation-final-status-real/`.
 
 ### Translation process termination (2026-12-17)
 

@@ -226,7 +226,8 @@ class LiveTranslation:
                                 self.sink({'type': 'translation', 'utterance_id': event['utterance_id'],
                                            'source_revision': event['revision'], 'start': event['start'],
                                            'end': event['end'], 'direction': self.direction,
-                                           'status': 'candidate', 'text': response[2],
+                                           'status': 'final' if event['type'] == 'final' else 'candidate',
+                                           'text': response[2],
                                            'latency_seconds': time.monotonic() - event['_received_at']})
                             else:
                                 self._error(event, response[2])
@@ -278,7 +279,9 @@ class LiveTranslation:
             if cached and cached[0] == event['text']:
                 self.sink({'type': 'translation', 'utterance_id': utterance,
                            'source_revision': revision, 'start': event['start'], 'end': event['end'],
-                           'direction': self.direction, 'status': 'candidate', 'text': cached[1],
+                           'direction': self.direction,
+                           'status': 'final' if event['type'] == 'final' else 'candidate',
+                           'text': cached[1],
                            'latency_seconds': time.monotonic() - event['_received_at']})
                 if event['type'] != 'final':
                     self.translations[utterance] = cached

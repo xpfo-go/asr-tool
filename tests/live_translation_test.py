@@ -169,7 +169,7 @@ class LiveTranslationTests(unittest.TestCase):
         self.service.close(timeout=1)
         translations = [x for x in self.events if x['type'] == 'translation']
         self.assertEqual([(x['source_revision'], x['text'], x['status']) for x in translations],
-                         [(2, 'translated new', 'candidate')])
+                         [(2, 'translated new', 'final')])
         self.assertGreaterEqual(translations[0]['latency_seconds'], 0)
         originals = [x['text'] for x in self.events if x['type'] in ('provisional', 'final')]
         self.assertEqual(originals, ['old', 'new'])
@@ -182,8 +182,8 @@ class LiveTranslationTests(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation' for x in xs)))
         self.service.close(timeout=1)
         translations = [x for x in self.events if x['type'] == 'translation']
-        self.assertEqual([(x['source_revision'], x['text']) for x in translations],
-                         [(2, 'translated old')])
+        self.assertEqual([(x['source_revision'], x['text'], x['status']) for x in translations],
+                         [(2, 'translated old', 'final')])
         self.assertEqual(self.requests.value, 1)
 
     def test_unchanged_queued_final_reuses_pending_slot(self):
@@ -205,6 +205,18 @@ class LiveTranslationTests(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda xs: any(x.get('type') == 'translation' and
                                                     x.get('source_revision') == 2 for x in xs)))
         self.service.close(timeout=1)
+        self.assertEqual(self.requests.value, 1)
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([(x['source_revision'], x['status']) for x in translations],
+                         [(1, 'candidate'), (2, 'final')])
+
+    def test_final_translation_is_not_replaced_by_a_late_source(self):
+        self.service.accept(event(1, 'hello', 'final'))
+        self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation' for x in xs)))
+        self.service.accept(event(2, 'late'))
+        self.service.close(timeout=1)
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([(x['source_revision'], x['status']) for x in translations], [(1, 'final')])
         self.assertEqual(self.requests.value, 1)
 
     def test_unfinalized_translation_cache_is_bounded_and_eviction_recovers(self):
