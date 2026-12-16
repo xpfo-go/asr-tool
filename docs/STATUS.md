@@ -51,6 +51,8 @@ Qwen3 1.7B Q8 翻译实验在首条响应后触发本机内存压力保护，未
 
 第三方 Qwen3 1.7B Q4 在同一十条合成短句上完成推理，内存压力保持正常，但将 500 万元误译为 500 million yuan，所有响应带未闭合的思考标记。该候选尚不能用于稳定字幕。 [实验记录](EVALUATION.md#qwen3-17b-q4-translation-screen-2026-12-17)
 
+Qwen3 1.7B Q4 增加中文数字量级提示后，构造样例仍出现金额倍数错误、不同金额被译成相同数值和订单数量误译，未采纳该提示。 [实验记录](EVALUATION.md#qwen-translation-number-guidance-screen-2026-12-17)
+
 同一 Q4 模型对 12 段 ASCEND 开发稿的单段结构化纠错请求均返回有效结构，但全部原样返回，CER 保持 10.59%。该实验请求与当前 App 请求不同，尚不能证明纠错收益。 [实验记录](EVALUATION.md#qwen3-17b-q4-single-paragraph-correction-2026-12-17)
 
 实时 CLI 的结束事件包含完成或失败状态及故障类型。麦克风启动失败的替身注入覆盖标准输出和文件输出，真实麦克风权限失败与设备断开待验证。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-实时-cli-采集启动失败)

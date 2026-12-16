@@ -2290,6 +2290,39 @@ are retained under `.cache/evaluation/macos-qwen17-q4-translation-screen/`.
 The probe SHA-256 is `e091be027ce1edd8d2261f4d150260975fd40f26335378daff577ba231a79b1e`
 and the result SHA-256 is `0fa4659effa349d3edcaac213bdff0f6dd4d6e3a07f5fbf732e1a717f22850d4`.
 
+### Qwen translation number guidance screen (2026-12-17)
+
+The same local Qwen3 1.7B Q4 and Ollama setup were tested on ten constructed
+Chinese sentences with amounts, currency, quantities, percentages, time,
+negation and zero. The earlier budget sentence is included. Each sentence was
+translated first with the earlier prompt and then with a prompt explaining that
+`万` means ten thousand and `亿` means one hundred million and asking the model
+to check magnitude and preserve currency. Both requests used temperature zero
+and `think=false`. All 20 responses completed, and all contained a `<think>`
+marker. Outputs were inspected against the source sentences and independently
+written key-fact references, not scored as a representative acceptance set.
+
+The earlier prompt translated five and six million yuan as 500 and 600 million.
+With number guidance, it produced 500,000 and 600,000 yuan. It also translated
+“一百二十万元，不是十二万元” as “120,000 yuan, not 120,000 yuan”, and five
+and four hundred million yuan as five and four billion. The guidance translated
+“订单数量” as “number of orders” in the negated-order example. Both prompts
+translated “货款” as a loan amount in the dollar example. The prompt is not
+adopted. These constructed examples test failure modes and cannot estimate
+real-meeting quality or critical-fact accuracy.
+
+The isolated local process took 8.15 seconds, with sampled peak process-tree
+RSS of 1,776,975,872 bytes and macOS pressure level 1. The probe excludes ASR
+concurrency, segmentation and publication. The script, exact requests,
+responses, server and resource logs are in
+`.cache/evaluation/qwen-translation-numbers-screen/`. Probe, runner, measurement
+script, results and resource record SHA-256 values are
+`cc89c6990f4bd71913475ef9c1a5f113f9da75358f5d26b193f81fa2b4c451f1`,
+`882af0545fbf6c639e144627d38310723a932001d6d9c7114c56b9cc2d8e953f`,
+`0775a1967506df5c4644391f4438c1679460f9c1ffe59e9ca8d8010040c1a33f`,
+`b6f24b1e59851fc0f4136277b69a2f7240a4ce599e7a5b3b5afd8b175bf33f47`, and
+`c837db76a6cf01fbae80eea9af2264f585e5b027f29dba51ded46b63346b6c36`.
+
 ### OPUS-MT bilingual translation screen (2026-12-17)
 
 **Correction:** The English-to-Chinese inputs in this screen omitted the target
