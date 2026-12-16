@@ -16,6 +16,22 @@
 
 [CLI 实现](../../src/main.cpp) · [输出编码](../../src/output.cpp) · [CLI 需求](../REQUIREMENTS.md) · [转写 Skill](../../SKILL.md)
 
+### MCP 读取稿件
+
+在支持 stdio 的 MCP 客户端中，将 `command` 设为 `uv` 的绝对路径。将 `args` 设为以下数组，并替换仓库和稿件路径。
+
+```json
+["run", "--script", "/path/asr-tool/adapters/mcp/server.py", "/path/meeting.asr.json"]
+```
+
+启动参数可传一个或多个授权稿件，支持含 `paragraphs` 的 CLI JSON 与桌面 `.asr.json`。服务在启动时载入这些稿件的只读快照，更新文件后重启服务。首次运行由 `uv` 准备 Python 3.11 或更高版本和 MCP SDK，依赖缓存后可在参数开头加入 `--offline`。
+
+1. 调用 `list_transcripts`，从返回的文件名、时长和段落数选取 `document_id`。该 ID 是稿件文件字节的 SHA-256。
+2. 调用 `read_transcript`，传入 `document_id`。每次最多读取 20 段，继续时把 `next_paragraph` 作为 `start`。也可用已知段落 ID 直接开始读取。
+3. 引用带上稿件 ID、段落 ID、毫秒范围和原音 SHA-256。调用方有权读取原音时，按下节校验并截取。原音指纹缺失或区间长度为零时，引用只定位文字。
+
+stdio 服务权限限于启动时列出的稿件快照，工具只接受稿件 ID。提交转写、任务控制及音频截取仍使用相应的本机入口。 [实现](../../adapters/mcp/server.py)
+
 ### 按段落截取原音
 
 以下命令用 Python 3 和 FFmpeg 核对并截取时间轴从零开始的单音轨录音。参数依次为 JSON 稿件、调用方有权读取的原录音、段落 ID 和新 WAV 路径。

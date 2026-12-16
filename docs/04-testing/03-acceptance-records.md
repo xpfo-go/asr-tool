@@ -220,6 +220,12 @@ Core ML 总耗时低 14.8%，多 760 个字符错误，CER 升高 11.95 个百�
 
 独立集 7 组全部复跑成功。原音和参考稿指纹、86 个交付段落及分项字符错误数均与 `5ab23ce` 基线一致。加权 CER 14.84%（1,428 / 9,620），最高 53.82%，距加权目标 10% 差 4.84 个百分点。总音频 1,934.92 秒，用时 201.15 秒，RTF 0.104，进程树采样峰值 RSS 1.21 GiB。此项覆盖公开回放及后端回归，真实麦克风与快捷键时延待实机验证。CLI SHA-256 为 `a05a4081b4c6359c5520c2a834b0b71dbd11a1aff0cca8aa0030eecbacca0646`。日志和输出位于 `.cache/evaluation/macos-metal-default/` 和 `.cache/evaluation/macos-ascend-metal-default/`，独立集清单 SHA-256 为 `5380dfdcc8e7e3e5726622b1672cf0355ff06ef166bcae15b801488afcf983da`。
 
+### MCP 读取桌面与 CLI 稿件
+
+AGT-02 已通过只读子项。M2 Pro、macOS 15.4.1，官方 Python MCP SDK 1.26.0 客户端和 stdio 服务均在禁网环境运行。读取 37.390 秒的 ASCEND 公开双人拼接录音对应的两份现有产物，CLI 和桌面稿件的 12 个段落在文字、时间、归属、重叠和时间精度上逐项相同。稿件 ID 与各自的字节指纹一致，原音指纹相同。以第 1 号段落的 3380–4300 毫秒区间定位原录音，核验指纹后用 FFmpeg 实截 0.920 秒。结果保存在 `.cache/evaluation/macos-mcp-transcript/`，报告 SHA-256 为 `41b3af37461ac0f1d0e7612c735edeafa8c15e2f54b8f31c362bf9cf2e304a72`。
+
+3 项 MCP 测试覆盖分页、取用范围、稿件校验和无原音指纹时读取文字。10 项 CLI 相关 CTest 通过。此项验证稿件和引用的接口语义。AGT-01 完整任务、跨入口提交和取消，以及真实会议回听仍待验证。 [MCP 使用](../03-design/01-runtime-contracts.md#mcp-读取稿件)
+
 ## 2026-12-16 本机纠错模型替换实验
 
 让本机 Ollama 复用已有端口与模型选择契约，避免为更换本地校对模型改写听写和会议流程。单测确认默认 `gemma3:4b` 不变，也可把模型指定为 `qwen3:0.6b`。本轮在隔离端口 11435 的 Ollama 0.11.8 用现有 Gemma 模型重跑同一份 12 段、255 字符的 ASCEND 双人开发稿。最终听写 CER 仍为 10.59%（27 / 255），原稿 CER 也为 10.59%。Gemma 仅采纳了 1 处有效改动，等待中位数 0.323 秒、最大 0.724 秒。会议批量纠错由 5.27 秒增至 8.02 秒，交付字词不变。记录和完整探针输出在 `.cache/evaluation/macos-local-correction-model-reuse/`，结果 SHA-256 为 `8abd6a9ba38e668b4fdec34f8c35f3c5d15fee542fa15ebe60962550c49d3b4d`。
