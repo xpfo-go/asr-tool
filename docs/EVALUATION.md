@@ -429,6 +429,41 @@ screen with imperfect reference coverage, rather than an independent acceptance
 result. The report is `.cache/evaluation/macos-english-word-metric/report.json`.
 No model inference was rerun for this scoring change.
 
+### Qwen3 0.6B word-spacing screen (2026-12-17)
+
+A local Qwen3 0.6B Q8_0 model was asked to insert spaces into five long
+uppercase runs from the retained `ascend-spk7-ses1-mixed-dev` FireRed SDK
+output. Five intact single English words served as controls. Inputs and
+candidates, exact scripts, model tags, server logs and resource observations
+are retained under `.cache/evaluation/macos-word-spacing-qwen-screen/` and
+`.cache/evaluation/macos-word-spacing-qwen-examples/`. The pinned GGUF hash is
+`9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`.
+Ollama 0.11.8 served the model on isolated loopback port 11435, with outbound
+network access denied except loopback. Sampling used a fixed seed, temperature
+zero and a 160-token output budget. System memory pressure peaked at level 1.
+The sampled server-process-tree RSS peaked at 1,080,754,176 bytes in the first
+run and 1,091,796,992 bytes in the second. These are sampled process figures,
+not total GPU or system memory.
+
+The first prompt requested uppercase output and exact letter preservation.
+All ten responses began with an empty `<think>` block and were rejected by the
+strict output check. Four of the five target runs were otherwise unchanged and
+one split many individual letters. A second prompt added three demonstrations
+and the experiment removed only the exact empty thinking block before checking
+that the result consisted of uppercase letters and spaces and reconstructed the
+input after removing spaces. Two target outputs remained unchanged and three
+changed letters, so all three changes were rejected. All five control words
+remained unchanged after removing the empty block. Applying the accepted outputs
+to the original transcript made zero changes in each run, leaving English word
+errors at 46 / 68. The character-preservation guard alone cannot detect a wrong
+word split, and this small test does not establish correction precision.
+
+This candidate is not enabled in the product. These runs evaluate text-only
+spacing on one development recording, not the audio or a representative
+acceptance set. Inference times include cold and warm requests and are retained
+per input. Future candidates need a broader independently annotated set with
+correct single-word controls and word-boundary and content error measurements.
+
 ### FireRed English word boundaries (2026-12-17)
 
 Inspected the retained SDK results for all 11 ASCEND development recordings
