@@ -4123,3 +4123,39 @@ the successful log SHA-256 is
 `e8d444db219ba8b0b63a7c6ed5f3db0a53bb4c85582bf8dced2aef9cd22635ea`,
 and the translation script SHA-256 is
 `4e143b970142c561fea714cfd98a82125f718641a4dae7f256b4d617f167f80b`.
+
+### Real-audio translation pipeline interrupt replay (2026-12-17)
+
+The Ctrl-C drain change was followed by a network-denied pipeline replay using
+an actual 3.936-second CoVoST 2 development clip, the current CLI build with a
+file-fed capture substitute, the local bilingual streaming ASR and Whisper
+review models, and the local OPUS English-to-Chinese translator. The test
+started both CLI and translator in the same process group. After observing a
+provisional source event, it sent SIGINT to the whole group. Both processes
+exited 0, the final source and a final translation with the same source revision
+were emitted, and the last event reported `run_end.status=completed`.
+
+The capture substitute continued feeding the rest of the fixed clip after the
+signal and then requested stop itself. This checks signal delivery and pipeline
+publication with real models and audio, but it does not demonstrate that real
+microphone capture stops immediately on Ctrl-C. The final source was “SHE GAVE
+THEM EACH A HALF TO MAKE THEM WORK TOGETHER”. The translation added “时间”,
+which is unsupported by the source. The final translation reused the earlier
+candidate, so its recorded near-zero latency is cache reuse and is not
+speech-to-translation latency. The reviewer hit its deadline and retained the
+streaming source. The run took 7.66 seconds including loading and paced audio,
+with sampled process-tree peak RSS of 1,880,801,280 bytes and peak host memory
+pressure level 1. This single development replay does not establish the
+60-minute quality or latency targets.
+
+The first candidate build lacked a runtime library search path and exited
+before inference. The corrected binary and both logs are retained under
+`.cache/evaluation/live-translation-group-sigint-20261217/`, along with the
+probe, outputs and resource record. Probe SHA-256 is
+`1a962c766a917da332cbeb096f5f632f2c17e263f93b0cadc1154f4f0919e4c7`,
+capture substitute SHA-256 is
+`ad4bb66e0bd8479483aafee4c26f24ee96cbc4447bf782a2fd13433d780e4837`,
+binary SHA-256 is
+`de743b8a0f11d470061574717b071fb25c35b847066c6d278a7e7960abbc9248`,
+and JSONL SHA-256 is
+`451e4c671ae9f0cefcb6ff50c51d8ec4fb4cf4509a7716ce1238d7c0b3316a10`.

@@ -129,6 +129,8 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 
 实时翻译管道收到终端 `Ctrl-C` 后继续读取上游最后的原文和结束事件。进程组信号测试与本地 OPUS 模型文本回放通过，真实麦克风管道收尾仍待验证。 [验证记录](EVALUATION.md#translation-pipe-interrupt-drain-2026-12-17)
 
+真实英文音频经文件采集替身、实时 ASR 和本地翻译管道回放时，进程组收到 `Ctrl-C` 后仍输出最终原文、对应译文和完成事件。采集替身在信号后继续喂完音频，真实麦克风停止行为仍待验证；译文多出原文没有的“时间”。 [回放记录](EVALUATION.md#real-audio-translation-pipeline-interrupt-replay-2026-12-17)
+
 译文复用缓存限制为待处理队列容量，淘汰后收到 final 会重新翻译。版本索引仍随段落数增长，完整管道的长会内存表现待验证。 [实验记录](EVALUATION.md#bounded-translation-reuse-cache-2026-12-17)
 
 翻译请求超时重启时保留仍在期限内的队列。30 条真实 ASR 结果定速输入本地翻译模型，0.5 秒间隔全部返回候选，0.1 秒间隔返回 14 条候选及 16 条期限错误。该筛查未评估语义质量和真实会议体验。 [研究记录](EVALUATION.md#translation-queue-under-paced-and-burst-input-2026-12-17)
