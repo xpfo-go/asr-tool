@@ -3440,6 +3440,59 @@ The excerpt SHA-256 is `f2e76ebd4323b289bb0dab880d0fdbd378a86001f52a4f65985e18f6
 Further development screening needs fixed, diverse overlapping and
 single-speaker samples and a reference-independent stream assignment.
 
+### Fixed short meeting separation screen (2026-12-17)
+
+A follow-up froze six development excerpts before inference, using three
+two-speaker overlapping groups and three single-speaker groups from five
+AliMeeting recordings. Groups were selected in recording order from complete
+manual utterances separated from adjacent groups by at least 0.3 seconds, with
+0.2 seconds of context at each end. The overlap cases contain two reference
+speakers and at least 0.4 seconds of overlapping utterance time. Clips range
+from 3.52 to 6.52 seconds. Reference boundaries are utterance-level and the
+selection is conditioned on those boundaries, so these are controlled
+development excerpts rather than a continuous meeting pipeline.
+
+Each 8 kHz mixture was transcribed once and separated into two independently
+peak-normalized signals, each transcribed by the same CLI and model as the
+preceding smoke test. All inference ran with network denied. The existing
+speaker-permutation CER assigns the mixture to one stream and optimally matches
+the separated streams against the reference. It counts the extra stream's
+words as insertions. The matching uses the reference and does not solve
+speaker identity across windows.
+
+| Group | Mixture errors / characters | Two separated streams |
+|---|---:|---:|
+| Three overlap clips | 50 / 95 (52.63%) | 29 / 95 (30.53%) |
+| Three single-speaker clips | 19 / 56 (33.93%) | 45 / 56 (80.36%) |
+
+The three overlap cases changed from 27 to 13, 2 to 4, and 21 to 12 errors.
+The single-speaker cases changed from 12 to 17, 3 to 12, and 4 to 16 errors.
+The weak second output generated additional text, including a repeated phrase.
+Separation process times, including model startup, ranged from 7.55 to
+17.82 seconds per clip. Each run was sequential and no process-tree memory
+sampling was collected, so these timings do not establish a latency or resource
+gate.
+
+An exploratory post-hoc filter kept outputs whose raw peak was at least 10% of
+the larger peak, before the pipeline's per-stream normalization. It retained
+both outputs on all three overlap clips and dropped one on each single-speaker
+clip. The single-speaker total then became 18 / 56 errors. The threshold was
+chosen after inspecting these six cases. A quiet or distant second speaker could
+also have a small peak, so this screen does not establish a safe filter or
+justify enabling separation. The observations support testing a larger fixed
+set with weak overlapping speakers, sound controls, independent speaker linking,
+and resource measurements.
+
+The manifest, audio, model outputs, per-process logs, timings and scripts are
+retained under `.cache/evaluation/mossformer2-fixed-screen/`. Manifest SHA-256
+is `3ba150af2d221b2d84d83f80dc6afc7c3a78fa624398788da37395b3c8ee8850`,
+runner SHA-256 is `f05e3f637bca93f9067998ccd729c825df8c8d9b2c961f66e1825a44a8f85159`,
+scorer SHA-256 is `295ee9a7f250ee16ac1a8a9cd71e90e2ea2f40626c2ee0db1f782e0bbfbc2bda`,
+score SHA-256 is `5ee754d3038e1e21b0c55762227c9955792f804522425ab71ff313da216963ce`,
+and the peak-filter script and result hashes are
+`22bb21e8d1fad276f6b8a98938ad1af857993962b2816131fa5b7b43eb4e0858` and
+`28c9679eb50c1e4ca9824747e8c351d8d3383f64251e25aebbe968744d91ac1c`.
+
 ### Language context across long pauses (2026-12-17)
 
 An experimental file transcriber cleared its previous confident language when a gap
