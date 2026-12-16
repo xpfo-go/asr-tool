@@ -1920,6 +1920,14 @@ reports above.
 
 ### Qwen3 0.6B text translation screen (2026-12-17)
 
+A same-input comparison with the locally cached Gemma 3 4B was attempted under
+the same loopback sandbox and host-pressure guard. Loading the model raised host
+memory pressure to level 2, so the guard stopped the process after 2.09 seconds
+with sampled process-tree RSS peaking at 310,788,096 bytes. No translation or
+quality score was produced. Its server log reported a 5.4 GiB full GPU
+allocation estimate, which is not a measured peak. The attempt and logs are in
+`.cache/evaluation/macos-gemma-translation-screen/`.
+
 The current product has live ASR events but no bilingual translation path. A
 small development screen tested the cached Qwen3 0.6B Q8 model as a possible
 text-translation provider on M2 Pro, 16 GB, macOS 15.4.1. Ten manually written
