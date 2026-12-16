@@ -2967,3 +2967,50 @@ so it does not establish independent accuracy, microphone performance or
 long-meeting stability. Scripts, individual logs and score details are retained
 in `.cache/evaluation/english-adapter-full-dev/`. The records SHA-256 is
 `52b25423ffda593b4f1ada15c24439c344f2d44ade39d158d5864fda16547d48`.
+
+#### Acoustic-pause translation source screen (2026-12-17)
+
+The previous text-stability screen was followed by an offline acoustic-pause
+screen on the same 30 English development recordings and one 58.46-second
+ASCEND mixed-language recording. Whisper's Silero VAD ran with network denied,
+threshold 0.5, 200 ms minimum speech, 300 ms minimum silence and 200 ms speech
+padding. Its batch output may use future audio. Adjacent padded speech intervals
+were retained as returned, including touching intervals.
+
+For each existing streaming utterance, the simulation takes the first padded VAD
+speech end followed by 0.3, 0.5 or 0.8 seconds of observed silence before the
+next padded speech interval or file end. It selects the latest nonempty
+provisional text whose `received_samples` is at or before that trigger. The
+trigger must precede the endpoint on the same 16 kHz audio clock. If no trigger
+qualifies, the endpoint source text is used. One selected text per utterance is
+concatenated and scored against the recording reference using the existing
+normalization. The comparison endpoint is the streaming provisional endpoint,
+not the later reviewed final. The reported advance is an audio-position
+difference and excludes online VAD computation, scheduling and translation.
+
+| Extra silence after padded VAD end | English early utterances | English source WER errors | English endpoint errors | Mixed early utterances | Mixed source CER errors | Mixed endpoint errors |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.3 s | 21 / 30 | 110 / 333 | 102 / 333 | 7 / 7 | 245 / 387 | 135 / 387 |
+| 0.5 s | 18 / 30 | 102 / 333 | 102 / 333 | 7 / 7 | 245 / 387 | 135 / 387 |
+| 0.8 s | 10 / 30 | 102 / 333 | 102 / 333 | 4 / 7 | 148 / 387 | 135 / 387 |
+
+At 0.5 seconds the English candidates advanced the audio position by a median
+of 0.319 seconds, with no recording having a higher error count than its
+endpoint. This does not establish semantic completeness, and the mixed-language
+results show that a pause can occur well before the utterance ends. The screen
+compares only the first candidate per utterance and does not evaluate later
+incremental updates. These recordings are development samples, and there are no
+human-annotated semantic boundaries or translation-quality measurements here.
+Batch VAD, padding and complete-file segmentation make this a potentially
+optimistic offline screen, not a measurement of a causal streaming detector or
+end-to-end translation latency. No product trigger was changed on this evidence.
+
+Reproduction scripts, VAD intervals, logs and individual candidate texts are in
+`.cache/evaluation/translation-vad-screen/`. Run `run_vad.py` and then
+`screen.py` from the repository root with the existing evaluation Python
+environment and local `vad_candidate` build. The screen script SHA-256 is
+`eaa1fae394fbc0f493abbf942fb0209c3552c5f1b9abdc908313c9d55b48d016`,
+the summary SHA-256 is
+`2c7cf938a7b98e13a2f985883cc47a60b77a0d8cefda6bdf67bf5017de91a5b3`,
+and the VAD model SHA-256 is
+`2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987`.
