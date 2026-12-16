@@ -203,6 +203,12 @@ CLI SHA-256 为 `b765b0f82c7c647bb3fd39cb9dd4cd03a2df088ca30ae432e161058baec596e
 
 候选在 `ascend-spk7-ses2` 少 8 个错误，在 `ascend-spk12-ses4` 多 15 个错误，其余差异为 0 或 1 个字符。总体错误多 8 个，耗时多 2.36 秒。保持现有语言连续性。脚本、两个二进制、全部输出与日志在 `.cache/evaluation/macos-ascend-language-continuity/`，配对评测清单 SHA-256 为 `19b7454fd0c3769b2b48c5e8b57a9d0b600c222f0c6d59c3f72610904835c772`。逐组指标及单项耗时见 `all-dev-report.json`。此实验仅覆盖开发集识别文字，不评价发言归属与用户真实会议。
 
+### 2026-12-16 复核判定审计与中英替代解码
+
+对归档的 32 条开发集二次解码建议，使用录音对应的人工参考稿独立评分。3 条已采纳候选中有 2 条改善，在可评分范围内将错误从 183 降至 154（341 字符）；1 条持平。24 条未采纳且可评分的候选中，9 条单看字符错误会改善，7 条会恶化，8 条持平，净改进仅 2 处错误；另 5 条跨越参考语句边界，按既定口径不评分。该结果只审计已经触发的候选，不能据此声称总体纠错收益。审计脚本和分项结果位于 `.cache/evaluation/macos-ascend-review-audit/`，结果 SHA-256 为 `c698e677bac51586d21cc57f92e626a3f86f3a0c5f4520c0e325ad6fced4bad6`。
+
+另对 `ascend-spk7-ses2-mixed-dev` 做一条开发集单样本实验。只在英文与中文分数均有支持、且原语言较不确定时，将现有 beam 复核改为另一语言，并继续通过既有交付保护。窗口 43.67–55.98 秒实际触发一次 `en → zh`。CER 从同组 Metal 基线 44.35%（157/354）升至 48.59%（172/354），运行时间为 9.02 秒，基线为 7.92 秒。被替换的英文候选原可将该窗口错误数从 77 降至 62；替代中文候选未通过选择判定。此开发样本不支持加入替代语言重试规则。实验源码 SHA-256 为 `b6c2d0f9b55e8bcf62ad0261d43c4eeed82d8f788f5ed02dd8838ad63845906a`，候选 SHA-256 为 `23fd7cd94382c74ead295dbf1a59d9e0de1957354980af2369234e6b66a29122`，输入与人工参考稿指纹分别为 `f467402890c3bbaac93680a26f27278dc86f60f392d355eef3b07fe1aaded94d` 和 `ef5621ae7b2e3e4a5fc79fad36d34dfb1dbbc52bce11f22177bf81df1fac3c84`。配对清单保存在 `.cache/evaluation/macos-ascend-alternate-language-wide-spk7-ses2-v2/`。
+
 ## 2026-12-16 ASCEND 开发集 Core ML 与 Metal
 
 同一禁网 macOS CLI 在 M2 Pro、16 GB、macOS 15.4.1 上，对 11 组 ASCEND 混说开发集作配对回放。两组使用相同 Whisper large-v3-turbo Q8 权重、VAD、窗口规划、纠错与输入。Core ML 组明确核对日志中的 Core ML model loaded，Metal 组未加载 Core ML。每组时钟一致，系统内存压力为 1。

@@ -991,6 +991,36 @@ curly-apostrophe contractions, and Chinese financial numerals. Focused native
 tests first reproduced missing protection before the fix. This is conservative
 lexical protection, not a guarantee of semantic equivalence or correct numbers.
 
+### Alternate-Language Review Screen
+
+One held-in-development-group experiment replaced a low-confidence Whisper beam
+retry with the other of English or Chinese when both language probabilities
+were plausible. The screen uses `ascend-spk7-ses2-mixed-dev`, the pinned
+large-v3-turbo Q8 model, Metal, network denied, and the existing final delivery
+guard. A log entry confirms one actual English-to-Chinese retry on the
+43.67–55.98 second review window. The baseline selected an English retry for
+that window, while the alternate-language candidate did not select its
+replacement. Final CER increased from 157/354 (44.35%) to 172/354 (48.59%).
+The English retry it displaced reduced that window from 77 to 62 errors. No
+product behavior changed.
+
+The development output also confirms two accepted changes in this case
+reduced their local errors from 124 to 95, but the complete recording worsened
+because the alternate retry replaced one useful candidate. This single
+non-independent screen rejects adopting the rule as implemented. No wider
+language-probability sweep was run. Source, binary, report, input and model
+fingerprints are retained under
+`.cache/evaluation/macos-ascend-alternate-language-wide/` and
+`.cache/evaluation/macos-ascend-alternate-language-wide-spk7-ses2-v2/`.
+
+A separate reference-backed audit of the 32 already-produced development
+review candidates scored three selected and 29 rejected candidates. Of the
+24 scored rejected candidates, nine would improve character errors in
+isolation, seven would worsen them, and eight tie. The accepted scored changes
+reduced errors from 183 to 154 over 341 reference characters. Five rejected
+candidates cross utterance boundaries and remain unscored. This is an audit of
+triggered retries, not an estimate of product-wide correction benefit.
+
 The pause-aware Nano candidate failed on spk12-ses4 after three completed
 groups (`ascend-nano-pause-dev`). A window with 201 context tokens repeatedly
 generated the same phrase until the configured 256-token output limit. The
