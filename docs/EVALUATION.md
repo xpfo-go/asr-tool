@@ -3103,3 +3103,45 @@ The 30-recording control summary SHA-256 is
 `6cc14ec7f049ece26766d09ca5e1188b752493c098443509419865a2276a728c`.
 An attempt to obtain `wordninja` through the local proxy failed during the TLS
 connection to PyPI. The experiment used the already available local corpus.
+
+### FireRed token boundaries as a spacing constraint (2026-12-17)
+
+The preceding plural-guard spacing candidate was replayed on the same 11
+ASCEND mixed-speech development recordings, using the retained FireRed SDK
+output for each of 60 windows. For each proposed space, the experiment checked
+whether its character offset coincided with the end of an SDK token. The
+partial variant kept aligned proposed spaces and discarded the others. The
+all-or-nothing variant retained a proposed split only when every proposed
+space in that letter run aligned. Both variants operated within individual
+windows. The original text was reconstructed from the tokens in every window,
+and all variants preserved the original non-space characters and the existing
+spaces. No acoustic inference was rerun.
+
+| Output | English word errors | Recordings improved / regressed against original |
+|---|---:|---:|
+| Original | 415 / 839 | — |
+| Unrestricted plural-guard candidate | 309 / 839 | 8 / 0 |
+| Keep aligned spaces | 306 / 839 | 8 / 0 |
+| Require every space in a run to align | 315 / 839 | 8 / 0 |
+
+Of 143 proposed spaces, 133 coincided with token boundaries. Seven letter runs
+contained at least one unaligned proposal. The constraint retained the
+incorrect `SMART PHONE` split in all eight occurrences of `SMARTPHONE` in one
+recording. It also retained `PROGRAM ME` in `PROGRAMMELEADERWHENIWASINUNIVERSITY`.
+Token alignment therefore did not distinguish those incorrect word boundaries.
+The small score difference is a development-set observation, with the base
+rules already adjusted on this set. It does not establish improvement on
+independent speech or justify enabling the rule in the product. The English
+word metric also includes recognition errors, and the 30-recording English
+control from the preceding experiment has no corresponding FireRed token output.
+
+The offline script, per-window proposals, candidate transcripts and per-case
+scores are retained in `.cache/evaluation/firered-token-spacing/`. From the
+repository root, run `sandbox-exec -p '(version 1)(allow default)(deny network*)'
+.cache/evaluation/eval-venv312/bin/python
+.cache/evaluation/firered-token-spacing/screen.py`. The script SHA-256 is
+`164f2d523c738b9a523127592c7b4db5b1c37c88dc80a991e1908cbe2b267b46`,
+the summary SHA-256 is
+`55a6929aa62bb61fee6b6580e1d60adc2406da343bfc2005a3f4047aaf1776bf`,
+and the per-case result SHA-256 is
+`902f0d03f3626fd00af87f6330ab6dd6c801b31581483e633e01047f1dbc85a3`.

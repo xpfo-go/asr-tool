@@ -67,6 +67,8 @@ MCP 文件任务可传术语提示，真实 CLI 集成已验证提示词和说�
 
 基于本地 Brown 词频及系统词典的英文空格筛查，经词典及复数保护后，将 11 组 FireRed 开发稿英文词错误从 415/839 降至 309/839，64 个参考单词对照中有 1 个被拆分。另一组 30 条英文开发录音的最终稿由 35/333 升至 41/333，未接入产品。 [实验记录](EVALUATION.md#english-spacing-with-a-local-frequency-lexicon-2026-12-17)
 
+FireRed token 边界筛选在同一 11 组开发稿上将英文词错误由词频候选的 309/839 变为 306/839，但仍错误拆分 `SMARTPHONE`，尚无独立验证，未接入产品。 [实验记录](EVALUATION.md#firered-token-boundaries-as-a-spacing-constraint-2026-12-17)
+
 11 组 ASCEND 开发录音的已有结果补算英文词错误后，FireRed AED 为 415/839，Whisper Turbo Metal 为 357/839。两者的混合 CER 分别为 868/6361 和 1524/6361，完整路径配置不同。历史 beam3 逐窗口输出未保留，当前代理连接源码下载时 TLS 失败。 [研究记录](EVALUATION.md#english-word-scoring-across-ascend-development-recordings-2026-12-17)
 
 ## 下一轮顺序
