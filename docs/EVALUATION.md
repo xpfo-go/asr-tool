@@ -2924,6 +2924,49 @@ With the real local model and network denied, replaying row 7562 through the
 adapter preserved its source event and returned the versioned error. The output
 is `.cache/evaluation/opus-casing-real-asr-dev/repetition-adapter.json`.
 
+### OPUS beam width and translation quality (2026-12-17)
+
+The local Marian models were tested offline on the same ten synthetic bilingual
+sentences and 30 CoVoST English development sources described above. The
+English-to-Chinese inputs included `>>cmn_Hans<<`. Each input was decoded with
+1, 4 and 8 beams, in that order, using four CPU threads and a 128-token limit.
+The saved defaults are 4 beams for English-to-Chinese and 6 for
+Chinese-to-English. The latter default was observed in the earlier bilingual
+screen and was not rerun in this experiment. All 120 outputs ended in EOS,
+which does not establish completeness or accuracy.
+
+For the 30 CoVoST inputs, 1 beam changed 21 outputs and 8 beams changed 7
+outputs compared with 4 beams. One beam translated “She gave them each a half
+to make them work together” as “她每人一半给她们做工作”, losing the instruction
+to work together. Four and eight beams retained it. One beam also translated
+the Lisp Machine Manual sentence with “利普机” and “利普语”, while four and
+eight retained “Lisp”. All three translated the instruction to tighten a
+round cap incorrectly. The supplied CoVoST references have known errors, and
+the full set has not been independently assessed for meaning.
+
+In the five Chinese-to-English synthetic inputs, all three beam widths converted
+the five and six million yuan budget to dollars. One beam additionally omitted
+the existence of a problem in the empty-load-data sentence. All three omitted
+“next” in “next Monday”. These examples do not establish a general quality
+ranking, but give no basis for changing the default to one beam.
+
+For the 35 English-to-Chinese inputs, median inference times for 1, 4 and 8
+beams were 0.094, 0.252 and 0.306 seconds respectively. Nearest-rank P95 was
+0.129, 0.340 and 0.452 seconds. For five Chinese-to-English inputs, the medians
+were 0.116, 0.327 and 0.387 seconds. These sequential, fixed-order timings omit
+ASR, queueing, model startup and publication and are not end-to-end latency.
+The measured process took 31.47 seconds, sampled peak process-tree RSS was
+873,365,504 bytes, and macOS memory pressure remained at level 1. No product
+configuration was changed.
+
+Scripts, inputs referenced by the scripts, all outputs and resource logs are
+retained under `.cache/evaluation/opus-beam-screen/` and the earlier input
+directories. The probe, measurement script, results and resource record
+SHA-256 values are `5c5d034550d0c7416460d89f47fa93ecb2b840b75d24d736cad16b700066d64f`,
+`b1acc34940ed1c209acf7a26472a8a456ffde37668e2be8d6d6275c0683092cc`,
+`7d9f3fb4184dc436c9d360ce4ad680f2cfd15e731b526dddfc7836770dacd53d` and
+`290e94dc0a4f615f5c28ac6b8362968bd020d2d600c1a2a17bbd09e9d141645a`.
+
 ### Streaming capture padding probe (2026-12-17)
 
 Three recordings with missing English content in the preceding screen were

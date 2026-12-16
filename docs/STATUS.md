@@ -41,6 +41,8 @@ Qwen3 0.6B 会议纠错逐段实验中，12 条响应仅 5 条结构和 ID 正�
 
 OPUS-MT 双向模型完成同一组短句筛查，单句 CPU 推理为 0.232–0.423 秒。中文转英文出现币种和订单数量错误，真实会议质量及上游许可仍待核实。 [实验记录](EVALUATION.md#opus-mt-bilingual-translation-screen-2026-12-17)
 
+OPUS 不同搜索宽度的开发筛查中，单束搜索更快，但在部分句子中遗漏信息或改变术语，所有宽度均存在币种等错误。当前筛查不足以支持替换默认解码配置。 [实验记录](EVALUATION.md#opus-beam-width-and-translation-quality-2026-12-17)
+
 OPUS-MT 币种上下文实验中，10 条金额句的人工显式人民币版本均保留人民币及金额。另一组反例显示，擅自补充人民币可能改变美元金额或非币种内容，尚未形成可用于产品的自动处理规则。 [实验记录](EVALUATION.md#opus-mt-currency-context-screen-2026-12-17)
 
 CoVoST 2 英译中验证集抽取 30 条进行离线筛查。初次实验遗漏模型要求的目标语言标记，导致一条真实录音的译文凭空加入货币单位。补充标记后该错误消失，另有术语改写和操作指令误译，参考译文也有错误。实时翻译链和会议场景验收仍待完成。 [实验记录](EVALUATION.md#target-language-token-follow-up)
