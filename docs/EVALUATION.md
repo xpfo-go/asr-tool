@@ -1314,9 +1314,17 @@ evaluation directory. The corrected diagnostic loaded the FireRed AED int8
 model and requested `provider=coreml` for one 26-second ASCEND development
 window. The host-pressure guard stopped it after 11.42 seconds at pressure
 level 2; peak sampled process-tree RSS was 5,113,151,488 bytes. No hypothesis
-or accuracy score was produced. The log does not establish that CoreML
-execution began, so this is not a CoreML speed or provider-compatibility result.
-The probe and runtime wheel hash are retained under
+or accuracy score was produced.
+
+A separate six-second prefix screen completed under the same provider request
+and a CPU control, both with memory pressure at level 1. The texts were
+identical. The CoreML-requested run took 12.81 seconds and peaked at
+3,852,451,840 bytes process-tree RSS; CPU took 3.80 seconds and peaked at
+1,856,438,272 bytes. Both measurements include model startup and cover one
+window. The debug logs do not confirm which provider executed the graph, so
+this does not establish CoreML node coverage, accuracy, or a steady-state
+speed comparison. The probe gives no evidence to continue this CoreML route on
+the current host. Scripts, logs, and runtime wheel hash are retained under
 `.cache/evaluation/macos-firered-coreml-screen/` and
 `.cache/evaluation/onnxruntime-1.28.2/`.
 

@@ -339,4 +339,6 @@ Qwen 推理过程中 macOS 内存压力曾达到 2，停止隔离 Ollama 后回�
 
 使用 M2 Pro、macOS 15.4.1 和 ASCEND 开发组 `ascend-spk12-ses4-mixed-dev` 的前 26 秒固定音频窗口。运行环境中的 sherpa-onnx Python 1.13.8 动态库绑定 ONNX Runtime 1.16.3，初始化时报告请求 API 28、当前仅支持 API 1–16 并崩溃。为诊断这一环境错配，经 `127.0.0.1:7890` 代理从清华 PyPI 镜像取得 macOS arm64 `onnxruntime==1.28.0` wheel，SHA-256 为 `26ff0fdd06efb6c155bae95387a09db1a2be89c7a03e4d0bffd5a171cc2826da`，在 `.cache/evaluation/` 隔离目录加载，没有安装到全局或应用环境。
 
-换用 API 28 的运行库后，FireRed AED int8 模型开始加载；探针请求 CoreML provider、单线程和单个 26 秒窗口。评测保护于 11.42 秒观察到系统内存压力达到 2 并终止进程，进程树 RSS 峰值为 5,113,151,488 字节。没有生成识别稿或 CER。诊断日志没有确认 CoreML 执行节点已启用，因此不对 CoreML 兼容性、速度或识别质量作结论。原始失败、修正后的日志和脚本保存在 `.cache/evaluation/macos-firered-coreml-screen/`。此路径当前因宿主内存压力不适合继续扩展到完整语料。
+换用 API 28 的运行库后，FireRed AED int8 模型开始加载；探针请求 CoreML provider、单线程和单个 26 秒窗口。评测保护于 11.42 秒观察到系统内存压力达到 2 并终止进程，进程树 RSS 峰值为 5,113,151,488 字节。没有生成识别稿或 CER。
+
+另用同文件前 6 秒比较请求 CoreML 与 CPU provider 的单窗口加载加推理。两者输出文本逐字一致，系统内存压力均为 1。CoreML 请求路径耗时 12.81 秒、进程树 RSS 峰值 3,852,451,840 字节；CPU 耗时 3.80 秒、RSS 峰值 1,856,438,272 字节。计时含模型加载，不是稳态性能比较。调试日志没有确认实际执行节点所用 provider，因此不据此评价 CoreML 兼容性或识别率。两个候选探针日志、脚本保存在 `.cache/evaluation/macos-firered-coreml-screen/`，隔离运行库保存在 `.cache/evaluation/onnxruntime-1.28.2/`。
