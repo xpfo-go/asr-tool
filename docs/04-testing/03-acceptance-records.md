@@ -43,7 +43,7 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 
 ### FireRed 中英混说对照准备
 
-已在 macOS 构建开发候选 `firered_aed_gap_candidate`。选用 int8、1.5 秒停顿切窗、贪心解码。历史 ASCEND 开发集 CER 为 13.65%，同组 Turbo 为 24.34%，因此先复现这条路径。固定 FireRed 导出版本 `374cff185e952c40fcf2f6da972a3b6cf340608d`。镜像接口给出以下文件身份，文件齐备并校验后再运行。编码器下载达到 15,509,111 字节后超时，解码器传输也只取得部分数据。本轮无新模型分数。 [历史同组对照](../EVALUATION.md#native-aed-beam-experiment) · [权重来源与许可](../THIRD_PARTY.md)
+已在 macOS 构建开发候选 `firered_aed_gap_candidate`。选用 int8、1.5 秒停顿切窗、贪心解码。历史 ASCEND 开发集 CER 为 13.65%，同组 Whisper Turbo 历史分数为 24.34%。固定 FireRed 导出版本 `374cff185e952c40fcf2f6da972a3b6cf340608d`。官方镜像直连的整文件传输反复超时，使用本机 7890 代理连接镜像时 TLS 握手失败。已改用 HTTP Range 分片从镜像直连取齐两份权重。 [历史对照](../EVALUATION.md#native-aed-beam-experiment) · [权重来源与许可](../THIRD_PARTY.md)
 
 | 文件 | 校验值 |
 | --- | --- |
@@ -51,7 +51,20 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 | `decoder.int8.onnx` | SHA-256 `b840ce7196ae4a14d05ae84bbf56082b6b61ccec5610fda907dddbcea37354ff` |
 | `tokens.txt` | Git blob `50ac9cbd43d638b58f875e90b118ad8c9be51718` |
 
-下载断点在 `.cache/evaluation/firered-aed-int8-models/`。后续续传将编码器推进至 108,859,483 字节，60 秒传输超时，下一次镜像请求返回 HTTP 429。编码器和解码器均未完整，尚未做哈希验证或推理。恢复后使用 `tests/evaluation/evaluate.py run --candidate firered-aed --no-speakers --deny-network --cases 'ascend-*-mixed-dev'` 和新的 `--label`，指定该模型目录及候选二进制。完成开发组复现后再用独立组与 Turbo 同条件对照。
+编码器 SHA-256 `54048d66b6e8f3c80ea7ce95efe794587b0fd81d7271651d0decd3803852ae82`，解码器 SHA-256 `b840ce7196ae4a14d05ae84bbf56082b6b61ccec5610fda907dddbcea37354ff`，tokens SHA-256 `1bc613de2112d257e61a349c3e72d1b1a9cf19c33d3ca954197ad2171e5ea07b`。Range 下载脚本和逐块校验大小的下载分片保存在 `.cache/evaluation/firered-aed-download/`，已验证模型放在 `.cache/evaluation/firered-aed-int8-models/`。
+
+当前源码重新构建的候选 SHA-256 为 `99724c587521c23e77ebf9b6d11459d057f59854223c501e20a6a66e9128a14e`。干净模型目录下的禁网复跑完成 `ascend-spk12-ses1`，CER 为 16.28%（63 / 387），与当轮 Whisper Metal 同组分数相同，用时 24.05 秒，采样峰值 RSS 为 1.96 GiB。报告、日志和清单保存在 `.cache/evaluation/macos-firered-spk12-ses1-current/`，清单 SHA-256 为 `32ea47c65db9641a5fb9067e18e761f72ad94703f3ed7bc61fb28598eebbd9f9`。
+
+完整当前候选复跑在 `ascend-spk12-ses2` 原生窗口 8/11 时，评测器观察到 macOS 内存压力升至 2 并终止。随后单组复跑 `ascend-spk20-ses2` 在 2/3 窗口被相同条件终止，均未发布不完整稿件。系统随后恢复至压力级别 1。当前源码候选的 11 组复跑尚未完成，不能据第一组结果声称整组性能已复现。
+
+已存档的完整 11 组 FireRed gap 开发报告与当前 Metal 基线使用相同的 11 个参考哈希。历史 FireRed 得分为 13.65%（868 / 6361），峰值 RSS 1.95 GiB；当前 Whisper Metal 为 23.96%（1524 / 6361），峰值 RSS 1.18 GiB。
+
+| 完整开发组记录 | CER | 总耗时 | 音频总时长 | 实时因子 | 进程树峰值 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 当前 Whisper Metal | 23.96% | 139.95 秒 | 1163.08 秒 | 0.120 | 1.18 GiB |
+| 已存档 FireRed AED gap | 13.65% | 447.52 秒 | 1163.08 秒 | 0.385 | 1.95 GiB |
+
+历史候选二进制 SHA-256 为 `68902df7b7b30b63f67738aa8977157b5c2b11139180ec40d1dc85bb99da956b`，评测清单 SHA-256 为 `3c83ee50b1dc8bc3414f2de7a92970eb5859fd7956a0626391ee89472982a2cc`。当前 Whisper CLI SHA-256 为 `b765b0f82c7c647bb3fd39cb9dd4cd03a2df088ca30ae432e161058baec596ef`，语言连续性配对清单 SHA-256 为 `19b7454fd0c3769b2b48c5e8b57a9d0b600c222f0c6d59c3f72610904835c772`。当前构建首组 CER 与 FireRed 历史值逐字得分一致。完整历史分项见 [模型评测](../EVALUATION.md#native-aed-beam-experiment)。在当前源码候选完成 11 组重新评分，并在独立验收样本验证前，不更新模型选择。
 
 ## 2026-12-16 macOS 会议稿回听
 
