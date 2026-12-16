@@ -81,6 +81,8 @@ FireRed token 边界筛选在同一 11 组开发稿上将英文词错误由词�
 
 R8001 按分钟回看时，参考稿重叠发言较多的时段文字错误率也较高。该单场相关性尚不能证明原因或分离模型收益。 [诊断记录](EVALUATION.md#far-field-overlap-and-text-errors-by-minute-2026-12-17)
 
+R8001 的参考说话人时间中，849.32 秒落在标记重叠且无归属的转写片段内。对短暂竞争声纹的离线放宽最多改变 15 个片段，片段 DER 从 65.82% 降至 64.83%，混淆增加，未接入产品。 [筛查记录](EVALUATION.md#attribution-coverage-and-brief-competing-turns-2026-12-17)
+
 JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出与首段回听截取通过。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-json-段落原音边界)
 
 实验翻译管道的 2.5 秒截止时间现在包含模型启动和排队，超时保留原文并报告区间。真实模型与公开音频的短回放仍产生译文候选，翻译质量及真实长会延迟仍待改进。 [验证记录](EVALUATION.md#translation-queue-deadline-2026-12-17)

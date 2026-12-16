@@ -3347,6 +3347,53 @@ root. No speech-separation model was found in the inspected project cache or
 Whisper model directory. A fresh proxy connection to Hugging Face failed during
 TLS handshake, so no separation model was downloaded or evaluated here.
 
+### Attribution coverage and brief competing turns (2026-12-17)
+
+An offline diagnostic partitions the existing full R8001 reference speaker time
+at every reference turn, output segment and raw diarization boundary. Reference
+overlap contributes one second for each active speaker. Of 2,049.24 reference
+speaker-seconds, 849.32 fall inside an output segment marked as overlap without
+a speaker label. This includes 683.48 seconds with multiple reference speakers
+and 165.83 with one reference speaker. Another 305.70 speaker-seconds have no
+output segment, and 79.66 have an unlabeled segment without the overlap flag.
+These categories describe timing coverage, not individual DER error causes.
+Reference utterance boundaries and output token times are estimates. The raw
+diarizer has a labeled turn during 99.0% of reference speaker time without an
+output segment, but this does not establish that its label is correct or that
+the missing words can be recovered.
+
+A separate segment-level screen assigned a speaker to previously unlabeled
+overlap segments when supported turns covered at least 80% of the segment and
+all competing or uncertain turns covered at most 5%, 10%, or 20%. It retained
+the overlap flag and all text and timestamps. The limits are exploratory.
+
+| Maximum competing coverage | Changed segments | Segment timeline DER | Speaker-text CER including unattributed |
+|---|---:|---:|---:|
+| Baseline | 0 | 65.82% | 92.50% |
+| 5% | 3 | 65.69% | 92.33% |
+| 10% | 5 | 65.22% | 91.70% |
+| 20% | 15 | 64.83% | 90.96% |
+
+At 20%, missed speaker time decreased from 1309.90 to 1287.42 seconds, while
+confusion increased from 20.27 to 22.12 seconds and false alarms from 18.57 to
+19.05 seconds. The output is an offline relabeling of already merged segments,
+not a replay of token-level assignment or paragraph generation. It uses one
+previously examined development meeting and does not establish precision for
+individual labels or improvement on other recordings. The small coverage and
+increased confusion do not support enabling this rule. Overlapping-speech
+recognition and attribution remain open.
+
+Scripts and results are retained in `.cache/evaluation/r8001-attribution-coverage/`.
+Run `python3 .cache/evaluation/r8001-attribution-coverage/screen.py` and
+`.cache/evaluation/venv/bin/python .cache/evaluation/r8001-attribution-coverage/dominant.py`
+from the repository root. The scripts have SHA-256 values
+`2940273d72a740e37fb1e0f0575099d035d29c4573efd23fa831702139aca826` and
+`8ab5cb098e885058b7e31a4ebfa0a72d98addb252dfd1367efa1b9c80aa47c44`.
+The summary files have SHA-256 values
+`9429736a833e40c60af86512c622d1c1e6c620eef87d0127996852a6508eb843` and
+`808a186f4b2d0f0da77c19032028d86a988f0d298b213d8b80ebefc8415646c3`.
+The reference and hypothesis fingerprints match the full meeting baseline above.
+
 ### Language context across long pauses (2026-12-17)
 
 An experimental file transcriber cleared its previous confident language when a gap
