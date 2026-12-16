@@ -133,6 +133,7 @@ int main(int argc, char** argv) {
                         if (capture.failed()) throw std::runtime_error(capture.error_message());
                     }
                     capture.stop();
+                    if (capture.failed()) throw std::runtime_error(capture.error_message());
                 }
                 const auto review_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
                 emit_status("capture_stopped");
