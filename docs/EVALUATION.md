@@ -3145,3 +3145,47 @@ the summary SHA-256 is
 `55a6929aa62bb61fee6b6580e1d60adc2406da343bfc2005a3f4047aaf1776bf`,
 and the per-case result SHA-256 is
 `902f0d03f3626fd00af87f6330ab6dd6c801b31581483e633e01047f1dbc85a3`.
+
+### Current full far-field meeting baseline (2026-12-17)
+
+The current CLI was rebuilt from the worktree at `9dfe96e` and evaluated on
+AliMeeting R8001_M8004_MS801, a 26:13.85 far-field development recording, with
+the existing public reference. The normal file path used local Turbo q8 with
+Metal, automatic language, no prompt, VAD and speaker analysis enabled. The
+process ran with network denied on the M2 Pro, 16 GB host. The evaluator
+verified the binary, models, audio, reference and FFmpeg fingerprints around
+the run. This recording has been used in earlier development and is not an
+independent acceptance sample.
+
+| Measurement | Current result |
+|---|---:|
+| Final paragraph text CER | 54.24% (5812 / 10715 characters) |
+| Raw diarization DER | 35.16% |
+| Attributed segment DER | 65.82% |
+| Final paragraph timeline DER | 63.87% |
+| Speaker-text CER including unattributed text | 92.50% |
+| Process elapsed | 346.76 s |
+| Peak sampled process-tree RSS | 1.50 GiB |
+
+DER uses zero collar with overlap retained. The speaker-text score uses the
+existing global speaker assignment and adds unattributed text, while paragraph
+DER scores paragraph intervals. These metrics describe different properties and
+are not interchangeable. Memory excludes driver and ANE allocations. Sampled
+macOS memory pressure stayed at level 1, and the two elapsed clocks agreed.
+The reported text CER, raw DER and segment DER match the rounded figures in
+the earlier volume-normalization development run. Its original artifacts
+are absent from the current cache, so matching rounded scores alone does not
+establish a byte-for-byte paired comparison. This single difficult development
+recording falls short of the 15% CER and 20% final-attribution DER targets for
+the difficult-meeting group. The reference was not newly audited for key
+facts, and this run does not assess replay usability or a group-level pass.
+
+The manifest, full output, report, logs and scoring identities are retained in
+`.cache/evaluation/current-r8001-full-dev-20261217/`. The CLI SHA-256 is
+`a869b62e47a2e59c5681ea6e05f551d009869b1099ee33a79a82517d55ed4a7e`,
+the manifest SHA-256 is
+`4c410e21b74e747629042f394eac55660b9103b8421c7443c96026b54caba91a`,
+and the report SHA-256 is
+`1319139fd3c339e724dab03cb6a345053966a32a2638f8ed940ab8e6a0276794`.
+Reproduce with `tests/evaluation/evaluate.py run`, the preserved CLI and model
+manifest, `--cases 'ali-R8001_M8004_MS801-full-dev'` and `--deny-network`.

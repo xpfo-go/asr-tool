@@ -71,6 +71,8 @@ FireRed token 边界筛选在同一 11 组开发稿上将英文词错误由词�
 
 11 组 ASCEND 开发录音的已有结果补算英文词错误后，FireRed AED 为 415/839，Whisper Turbo Metal 为 357/839。两者的混合 CER 分别为 868/6361 和 1524/6361，完整路径配置不同。历史 beam3 逐窗口输出未保留，当前代理连接源码下载时 TLS 失败。 [研究记录](EVALUATION.md#english-word-scoring-across-ascend-development-recordings-2026-12-17)
 
+当前 CLI 对 AliMeeting R8001 完整远场开发录音的禁网回放，最终稿 CER 为 54.24%，段落归属 DER 为 63.87%，处理耗时 346.76 秒。该单场结果未达困难会议目标。 [评测记录](EVALUATION.md#current-full-far-field-meeting-baseline-2026-12-17)
+
 ## 下一轮顺序
 
 1. 冻结代表性会议音频与人工参考稿。用当前候选测正文、时间和发言归属，作为新引擎的对照。
