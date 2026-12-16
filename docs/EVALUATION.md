@@ -1918,6 +1918,52 @@ reports above.
 
 ## Interpretation and limits
 
+### Qwen3 0.6B text translation screen (2026-12-17)
+
+The current product has live ASR events but no bilingual translation path. A
+small development screen tested the cached Qwen3 0.6B Q8 model as a possible
+text-translation provider on M2 Pro, 16 GB, macOS 15.4.1. Ten manually written
+short meeting sentences cover both directions and include numbers, dates,
+negation, names and terminology. They are synthetic development examples, not
+an independently annotated meeting or acceptance set.
+
+Ollama 0.11.8 ran with the isolated Qwen model store on loopback in a sandbox
+that denied outbound access except loopback. Each request used temperature 0,
+`think=false`, a 256-token limit and the system instruction `Translate the user
+text into English/Chinese. Preserve all facts, numbers, names and negation.
+Output only the translation.` The model template and model are those in the
+local correction screen below. All responses finished with `stop` and contained
+an empty `<think>` block. The table shows the remaining response text for
+readability; the unmodified responses are retained with the experiment.
+
+| Source | Model response |
+| --- | --- |
+| 明天下午三点开会，请不要迟到。 | Meeting at 3 p.m. tomorrow. Do not be late. |
+| 预算从五百万元增加到六百万元，方案尚未批准。 | Budget increased from 500 million to 600 million, and the proposal has not yet been approved. |
+| 空车载重数据有问题，我们下周一重新核对。 | The loaded vehicle data is incorrect; we will recheck it on Monday. |
+| 客户要求四月十七日前交付，不需要更改订单数量。 | The customer requires delivery by April 17th, with no changes to the order quantity. |
+| 这个版本比上个月快百分之二十，但仍然有延迟。 | This version is 20% faster than last month, but it still has a delay. |
+| Please do not deploy the new version until the tests pass. | 请在测试通过前保留所有事实、数字和否定词。 |
+| The meeting starts at 2:30 p.m. on Friday, not Thursday. | 会议于周五下午2点开始，不是周四。 |
+| We reduced the cost from 120 dollars to 90 dollars per unit. | 我们单位的每单位成本从120美元降至90美元。 |
+| Alice will review the report, and Bob will send it to the customer. | Alice 会审报告，Bob 会发送给客户。 |
+| The server is available, but the database connection failed. | 服务器可用，但数据库连接失败。 |
+
+The model changed the budget magnitude, omitted the empty-vehicle part,
+replaced the deployment instruction, and changed 2:30 to 2:00. The English
+response for the empty-vehicle example also omits “next” before Monday. These
+are manual observations on the listed examples, not an estimate of real-meeting
+translation accuracy. This candidate is not adopted for stable subtitles.
+
+The cold first request took 1.511 seconds, the median of ten requests was
+0.220 seconds, and peak sampled process-tree RSS was 1,330,544,640 bytes with
+memory pressure level 1. Time measures complete HTTP responses to isolated text
+requests, excluding live audio, segmentation, display and long-session backlog.
+The scripts, exact requests, raw outputs and resource log are retained in
+`.cache/evaluation/macos-qwen-translation-screen/`. Probe SHA-256 is
+`9b2d64b7edc29b3f3490070936888b659700e8622925904ccb7556d91348f931` and raw
+results SHA-256 is `2f10e80f4a7fe41d552773862ca01645b45dc0aaa13d6b00de3bf87f5937303d`.
+
 ### Local Correction Model Screen (2026-12-16)
 
 #### Single-paragraph Qwen meeting screen (2026-12-17)
