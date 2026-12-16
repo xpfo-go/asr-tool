@@ -9,7 +9,7 @@
 | CLI 麦克风实时模式 | 入口和 JSONL 已存在，有公开混合音频回放记录 | 当前候选用真实麦克风和 `Ctrl-C` 执行 `LIVE-01`。 [历史实时回放](EVALUATION.md#rc-live-replay-with-matching-review-policy) |
 | macOS 桌面 App | 桌面 JSON 可在重启后重新打开。公开音频用例已验证搬迁、Agent 截取与原音指纹 | 实测多人会议的发言归属与段落回听，继续执行真实设备听写用例。 [桌面使用](../macos/README.md) · [原音契约](03-design/01-runtime-contracts.md#按段落截取原音) |
 | Agent 与 MCP | 禁网验证 CLI 与 MCP 共用任务 ID，完成授权提交、跨入口取消、重试及取稿。既有只读稿件和原音引用回归通过 | 接入常驻引擎，验证十项 Agent 场景与真实长会议。 [MCP 任务](03-design/01-runtime-contracts.md#mcp-文件任务) |
-| 桌面与 CLI 文件任务 | 桌面已通过共享任务转写并取稿。禁网回放的 8 个段落与 CLI 取稿一致，原音指纹相同。CLI 已验证独立查询、取消及重试 | 验证桌面实机点按取消、纠错开启后导出，以及长文件的阶段取消时延。 [任务命令](03-design/01-runtime-contracts.md#macos-文件任务) |
+| 桌面与 CLI 文件任务 | 桌面已通过共享任务转写并取稿。禁网回放的段落与 CLI 一致，原音指纹相同。转写百分比与复核进度会更新状态栏，取消传播已由进程测试验证 | 验证实机点按停止、纠错开启后的导出及长文件取消时延。 [任务命令](03-design/01-runtime-contracts.md#macos-文件任务) |
 | 桌面纠错与 helper | 音频复核超时保留原稿，混说回放的停录到出稿约 1 秒。复用流式模型后，出稿到下一轮就绪的五轮中位为 446 毫秒。Gemma 3 4B 的误改被保护规则拦截，听写纠错净收益为 0% | 测量真实松键延迟及冷暖启动。用更大样本计算净收益及误改率 |
 | 持续验证与分发 | CI 增加 `macos/**` 触发，macOS 构建步骤执行 Swift 测试、桌面组装和签名校验 | 核对远程 CI 结果。当前包用于本机验收。 [CI](../.github/workflows/ci-build-all.yml) |
 

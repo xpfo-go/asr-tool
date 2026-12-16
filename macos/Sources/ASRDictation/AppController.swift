@@ -598,7 +598,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         fileJob = job
         panel.show()
         job.progress = { [weak self] status in
-            self?.panel.update(text: file.lastPathComponent, status: status, detail: "", active: true)
+            guard let self else { return }
+            self.panel.update(text: file.lastPathComponent, status: status, detail: "", active: true)
+            if argument("--file-replay") != nil { print("File task progress: \(status)") }
         }
         job.completion = { [weak self] result in
             guard let self else { return }

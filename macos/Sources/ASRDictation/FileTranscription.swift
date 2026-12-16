@@ -1,6 +1,31 @@
 import Foundation
 import DictationCore
 
+enum FileTaskProgress {
+    private static let transcription = try! NSRegularExpression(
+        pattern: #"^\[INFO\] 转写: ([0-9]+)/([0-9]+) \(([0-9]+)%\)$"#)
+    private static let review = try! NSRegularExpression(
+        pattern: #"^\[INFO\] 自动选优: ([0-9]+)/([0-9]+)$"#)
+
+    static func message(from line: String) -> String? {
+        let range = NSRange(line.startIndex..<line.endIndex, in: line)
+        if let match = transcription.firstMatch(in: line, range: range),
+           let completed = Int(Range(match.range(at: 1), in: line).map { String(line[$0]) } ?? ""),
+           let total = Int(Range(match.range(at: 2), in: line).map { String(line[$0]) } ?? ""),
+           let percent = Int(Range(match.range(at: 3), in: line).map { String(line[$0]) } ?? ""),
+           total > 0, completed <= total, percent <= 100 {
+            return "正在转写录音 \(percent)%"
+        }
+        if let match = review.firstMatch(in: line, range: range),
+           let completed = Int(Range(match.range(at: 1), in: line).map { String(line[$0]) } ?? ""),
+           let total = Int(Range(match.range(at: 2), in: line).map { String(line[$0]) } ?? ""),
+           total > 0, completed <= total {
+            return "正在复核录音 \(completed)/\(total)"
+        }
+        return nil
+    }
+}
+
 @MainActor
 final class FileTranscription {
     private struct TaskStatus: Decodable {
@@ -34,8 +59,14 @@ final class FileTranscription {
 
     private var process: Process?
     private var task: Task<Void, Never>?
+    private let executable: URL?
     var progress: ((String) -> Void)?
     var completion: ((Result<Output, Error>) -> Void)?
+
+    init(executable: URL? = nil) {
+        self.executable = executable
+    }
+
     func start(file: URL, terms: String, configuration: CorrectionConfiguration?) {
         task = Task { @MainActor in
             defer { self.process = nil }
@@ -45,7 +76,9 @@ final class FileTranscription {
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let source = folder.appendingPathComponent("meeting.json")
                 let statusFile = folder.appendingPathComponent("task.jsonl")
-                guard let binary = Bundle.main.url(forAuxiliaryExecutable: "asr-tool") else { throw ConfigurationError.unavailable }
+                guard let binary = executable ?? Bundle.main.url(forAuxiliaryExecutable: "asr-tool") else {
+                    throw ConfigurationError.unavailable
+                }
                 progress?("正在本地转写录音")
                 var arguments = ["task", "run", file.path]
                 if !terms.isEmpty { arguments += ["-p", terms] }
@@ -98,19 +131,30 @@ final class FileTranscription {
         }
         let handle = try FileHandle(forWritingTo: output)
         defer { try? handle.close(); process = nil }
+        let diagnostics = Pipe()
         let child = Process()
         child.executableURL = binary
         child.arguments = arguments
         child.standardOutput = handle
-        child.standardError = FileHandle.nullDevice
+        child.standardError = diagnostics
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
         child.environment = environment
         process = child
+        let diagnosticReader = Task { @MainActor [weak self, readHandle = diagnostics.fileHandleForReading] in
+            do {
+                for try await line in readHandle.bytes.lines {
+                    if let message = FileTaskProgress.message(from: line) {
+                        self?.progress?(message)
+                    }
+                }
+            } catch {}
+        }
         let status: Int32 = try await withCheckedThrowingContinuation { continuation in
             child.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
             do { try child.run() } catch { continuation.resume(throwing: error) }
         }
+        await diagnosticReader.value
         try Task.checkCancellation()
         if status == 130 { throw CancellationError() }
         guard status == 0 else { throw CocoaError(.fileReadUnknown) }

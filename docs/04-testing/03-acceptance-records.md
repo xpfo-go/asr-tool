@@ -264,6 +264,16 @@ M2 Pro、macOS 15.4.1、Metal，签名候选禁网执行 S1 文件回放，关�
 
 39 项 Swift 测试和 11 项 CTest 通过。CLI 重试复跑验证了含引号与中文标点的术语，MCP 跨入口用例通过。证据位于 `.cache/evaluation/macos-desktop-file-task/`。App 可执行文件 SHA-256 为 `d0e21a0730545481a060678b050dc46e4cf56ef0133ed641ce6dfb2fd810c252`，包内 CLI 为 `3091ff288fbf999ea498b5392c4e63175f7ff0c8e2304576c18427340b4fde33`。本轮覆盖桌面共享任务的正常路径。桌面实机取消、开启纠错后的导出以及真实长会议待复测。 [桌面回放](../../macos/README.md#验证)
 
+### 桌面文件任务进度与取消
+
+App 从子进程 stderr 读取已完成的转写窗口和复核窗口，将百分比及复核计数更新到状态栏。4 项进度和任务测试检查进度行解析、无关日志忽略、任务成功取稿和收到窗口进度后取消执行进程。取消测试用进程级可控脚本，收到 SIGTERM 后写入终止标记，任务以 `CancellationError` 返回。
+
+签名候选禁网回放 S1 产生“正在本地转写录音”与“正在转写录音 100%”两条 App 进度回调，任务库最终状态为 succeeded，关键句及归档正常。11 项 CTest 和完整 43 项 Swift 测试通过。App SHA-256 为 `6e02f18f91481e48117ea6fed7baee2d981e1b19259364ba329676a8fefedc9d`。日志 SHA-256 为 `2236e0a4b0790df06fe21b8e7907717524c54db4a99de01ce7a9f16046074762`。证据位于 `.cache/evaluation/macos-desktop-progress-final/`。测试触发了 FileTranscription 的取消路径，实际鼠标点击浮窗停止按钮及真实长任务进度尚未实机确认。
+
+### FireRed AED 单线程资源复跑
+
+固定同一 FireRed AED int8 模型、11 窗口策略和输入，仅将 ONNX Runtime 线程数从 4 降至 1，禁网运行 ASCEND 开发组 `ascend-spk12-ses1`。模型运行尚未产出假设稿件，评测器在 11.28 秒时因 macOS 内存压力达到 2 中止，采样进程树峰值 RSS 为 1,768,606,720 字节。此项未生成 CER；降低线程数在当前主机状态下不足以解除压力。候选 SHA-256 为 `d541b79d08733ce3e0a0edef4f11493a007eb83d8aafa5adedd9f89e57654be5`，修改后候选源码 SHA-256 为 `e7587f8e5db3eef71ff4a0aded6df297a3fa8eb18541ed826c6ff64cb11faec5`。运行日志和构建脚本位于 `.cache/evaluation/firered-aed-gap-threads1/`。没有用不完整输出评分。
+
 ## 2026-12-16 本机纠错模型替换实验
 
 让本机 Ollama 复用已有端口与模型选择契约，避免为更换本地校对模型改写听写和会议流程。单测确认默认 `gemma3:4b` 不变，也可把模型指定为 `qwen3:0.6b`。本轮在隔离端口 11435 的 Ollama 0.11.8 用现有 Gemma 模型重跑同一份 12 段、255 字符的 ASCEND 双人开发稿。最终听写 CER 仍为 10.59%（27 / 255），原稿 CER 也为 10.59%。Gemma 仅采纳了 1 处有效改动，等待中位数 0.323 秒、最大 0.724 秒。会议批量纠错由 5.27 秒增至 8.02 秒，交付字词不变。记录和完整探针输出在 `.cache/evaluation/macos-local-correction-model-reuse/`，结果 SHA-256 为 `8abd6a9ba38e668b4fdec34f8c35f3c5d15fee542fa15ebe60962550c49d3b4d`。

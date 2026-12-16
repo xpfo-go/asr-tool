@@ -1,0 +1,90 @@
+import CryptoKit
+import Foundation
+import XCTest
+@testable import ASRDictation
+
+@MainActor
+final class FileTranscriptionTaskTests: XCTestCase {
+    private func fixtureScript(in directory: URL, body: String) throws -> (URL, URL, String) {
+        let recording = directory.appendingPathComponent("meeting.wav")
+        let recordingData = Data("synthetic audio fixture".utf8)
+        try recordingData.write(to: recording)
+        let digest = SHA256.hash(data: recordingData).map { String(format: "%02x", $0) }.joined()
+        let executable = directory.appendingPathComponent("asr-tool")
+        try body.replacingOccurrences(of: "SOURCE_HASH", with: digest)
+            .write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700],
+                                               ofItemAtPath: executable.path)
+        return (executable, recording, digest)
+    }
+
+    func testStreamsWindowProgressAndPublishesTaskResult() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (executable, recording, _) = try fixtureScript(in: directory, body: #"""
+#!/bin/sh
+if [ "$2" = result ]; then
+cat <<'JSON'
+{"duration":1,"speakers_available":false,"source":{"sha256":"SOURCE_HASH"},"paragraphs":[{"id":0,"start_ms":0,"end_ms":500,"speaker":null,"overlap":false,"timing":"estimated","text":"hello"}]}
+JSON
+    exit 0
+fi
+printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"queued"}'
+echo '[INFO] 转写: 1/2 (50%)' >&2
+printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
+"""#)
+        let finished = expectation(description: "task result is published")
+        let task = FileTranscription(executable: executable)
+        var updates: [String] = []
+        task.progress = { updates.append($0) }
+        task.completion = { result in
+            guard case .success(let output) = result else {
+                XCTFail("Expected the shared task result")
+                finished.fulfill()
+                return
+            }
+            XCTAssertEqual(output.taskID, "0123456789abcdef0123456789abcdef")
+            XCTAssertEqual(output.document.text, "hello\n")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: output.file.path))
+            XCTAssertEqual(output.recording?.url, recording)
+            finished.fulfill()
+        }
+        task.start(file: recording, terms: "term", configuration: nil)
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertTrue(updates.contains("正在本地转写录音"))
+        XCTAssertTrue(updates.contains("正在转写录音 50%"))
+    }
+
+    func testCancellingWindowProgressStopsTheNativeTask() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let marker = directory.appendingPathComponent("terminated")
+        let (executable, recording, _) = try fixtureScript(in: directory, body: #"""
+#!/bin/sh
+trap 'echo stopped > "MARKER"; exit 130' TERM
+printf '%s\n' '{"id":"fedcba9876543210fedcba9876543210","state":"queued"}'
+printf '%s\n' '{"id":"fedcba9876543210fedcba9876543210","state":"running"}'
+echo '[INFO] 转写: 1/4 (25%)' >&2
+while :; do /bin/sleep 0.05; done
+"""#.replacingOccurrences(of: "MARKER", with: marker.path))
+        let finished = expectation(description: "cancellation reaches the task process")
+        let task = FileTranscription(executable: executable)
+        task.progress = { message in
+            if message == "正在转写录音 25%" { task.cancel() }
+        }
+        task.completion = { result in
+            guard case .failure(let error) = result else {
+                XCTFail("Cancellation must not publish a transcript")
+                finished.fulfill()
+                return
+            }
+            XCTAssertTrue(error is CancellationError)
+            finished.fulfill()
+        }
+        task.start(file: recording, terms: "", configuration: nil)
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+    }
+}
