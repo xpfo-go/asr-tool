@@ -5,6 +5,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 
 struct SherpaOnnxOnlineRecognizer {};
@@ -13,6 +14,7 @@ namespace {
 int accepted = 0;
 int closed = 0;
 int model_loads = 0;
+int forced_endpoints = 0;
 std::string loaded_encoder;
 std::string loaded_modeling_unit;
 void check(bool condition, const char* message) {
@@ -62,6 +64,10 @@ const SherpaOnnxOnlineRecognizerResult* SherpaOnnxGetOnlineStreamResult(
 void SherpaOnnxDestroyOnlineRecognizerResult(const SherpaOnnxOnlineRecognizerResult* result) { delete result; }
 int32_t SherpaOnnxOnlineStreamIsEndpoint(const SherpaOnnxOnlineRecognizer*, const SherpaOnnxOnlineStream* stream) {
     check(stream != nullptr, "callback destroyed active stream");
+    if (forced_endpoints > 0) {
+        --forced_endpoints;
+        return 1;
+    }
     return 0;
 }
 }
@@ -88,6 +94,74 @@ int main() {
         const float sample = .1f;
         auto reviewer = [](const auto&) { return LiveReviewResult{"test", true, {}}; };
         {
+            std::vector<LiveEvent> events;
+            LiveReviewQueue queue(reviewer, [&](const auto& event) { events.push_back(event); });
+            StreamingTranscriber stream(directory.path(), "", queue,
+                                        [&](const auto& event) { events.push_back(event); });
+            const std::vector<float> silence(3200, 0.0f);
+            stream.push(silence.data(), silence.size());
+            check(events.empty(), "digital silence must not produce streaming text");
+            stream.push(&sample, 1);
+            stream.finish();
+            queue.finish();
+            check(events.size() == 3 && events.back().kind == LiveEventKind::Final &&
+                  events.back().utterance_id == 1 && events.back().start_sample == 3200 &&
+                  events.back().end_sample == 3201,
+                  "speech after digital silence must keep its audio clock and be finalized");
+        }
+        {
+            std::vector<LiveEvent> events;
+            LiveReviewQueue queue(reviewer, [&](const auto& event) { events.push_back(event); });
+            StreamingTranscriber stream(directory.path(), "", queue,
+                                        [&](const auto& event) { events.push_back(event); });
+            const std::vector<float> silence(3200, 0.0f);
+            stream.push(silence.data(), silence.size());
+            stream.finish();
+            queue.finish();
+            check(events.empty(), "a digital-silence-only session must not produce a final");
+        }
+        {
+            std::vector<float> reviewed_audio;
+            std::vector<LiveEvent> events;
+            LiveReviewQueue queue([&](const auto& audio) {
+                reviewed_audio = audio;
+                return LiveReviewResult{"test", true, {}};
+            }, [&](const auto& event) { events.push_back(event); });
+            StreamingTranscriber stream(directory.path(), "", queue,
+                                        [&](const auto& event) { events.push_back(event); });
+            const std::vector<float> mixed{0.0f, 0.0f, 0.000001f, 0.0f};
+            stream.push(mixed.data(), mixed.size());
+            stream.finish();
+            queue.finish();
+            check(reviewed_audio == mixed && events.back().start_sample == 0 &&
+                  events.back().end_sample == static_cast<int64_t>(mixed.size()),
+                  "a nonzero chunk must be preserved in full, including quiet speech and padding");
+        }
+        {
+            std::mutex mutex;
+            std::vector<LiveEvent> finals;
+            LiveReviewQueue queue(reviewer, [&](const auto& event) {
+                if (event.kind == LiveEventKind::Final) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    finals.push_back(event);
+                }
+            });
+            StreamingTranscriber stream(directory.path(), "", queue, [](const auto&) {});
+            forced_endpoints = 1;
+            stream.push(&sample, 1);
+            const std::vector<float> silence(3200, 0.0f);
+            stream.push(silence.data(), silence.size());
+            stream.push(&sample, 1);
+            stream.finish();
+            queue.finish();
+            check(finals.size() == 2 && finals[0].utterance_id == 1 &&
+                  finals[0].start_sample == 0 && finals[0].end_sample == 1 &&
+                  finals[1].utterance_id == 2 && finals[1].start_sample == 3201 &&
+                  finals[1].end_sample == 3202,
+                  "silence between utterances must preserve IDs and audio positions");
+        }
+        {
+            const int previous_closed_streams = closed;
             LiveReviewQueue queue(reviewer, [](const auto&) {});
             StreamingTranscriber stream(directory.path(), "", queue, [](const auto& event) {
                 if (event.reason == "endpoint") throw std::runtime_error("output failed");
@@ -97,7 +171,8 @@ int main() {
             const int after_failure = accepted;
             fails([&] { stream.finish(); }, "output failed");
             fails([&] { stream.push(&sample, 1); }, "output failed");
-            check(accepted == after_failure && closed == 1, "failure must not reenter native stream");
+            check(accepted == after_failure && closed == previous_closed_streams + 1,
+                  "failure must not reenter native stream");
             queue.finish();
         }
         {

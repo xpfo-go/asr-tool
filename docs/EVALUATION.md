@@ -4200,3 +4200,64 @@ output SHA-256 is `656a97ab7f1816f04defeae6689da7f99c9f916fe4aecd06f06ab7413bad6
 and input SHA-256 is `08140b8be423534059cfe1696feadc8d8875631fbb5469b14d99c2300bdb4546`.
 The reverse model weights SHA-256 is
 `9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0`.
+
+### Digital-silence hallucination in the live pipeline (2026-12-17)
+
+A constructed 273.48-second stream joined 30 CoVoST English development clips
+with three seconds of digital silence before each clip and at the end. The
+current English streaming recognizer, Whisper reviewer and OPUS translator ran
+at audio speed with a file-fed capture substitute and network denied. At 28.95
+seconds the host memory pressure reached level 2 and the resource guard stopped
+the run. The sampled process-tree RSS peaked at 1,923,842,048 bytes. There is no
+complete-stream or long-session result. The partial output includes an “AND”
+final and its Chinese translation for the first 0–2.4 seconds, which contained
+only zeros. The later partial output also shows an utterance spanning a clip
+boundary, so the artificial silence does not guarantee clean segmentation.
+
+The streaming path now advances the audio clock over a chunk consisting entirely
+of zero samples when no utterance is open. A chunk containing any nonzero sample
+is passed in full, and silence during an open utterance still reaches the model.
+This avoids decoding pure digital silence while preserving timing and audio for
+nonzero chunks. A test first reproduced the spurious event using a controlled
+recognizer. Tests cover silence-only input, subsequent speech, nonzero samples
+within a chunk, and silence between completed utterances. The 17 CTest entries
+passed with the local Sherpa library directory on `DYLD_LIBRARY_PATH`. The first
+full test invocation lacked this path and three binaries failed to load; all
+17 passed after the path was supplied.
+
+For a paired real-model replay, CoVoST row 681 was surrounded by three seconds
+of zeros on each side. The baseline generated “AND” and “缩略语” in both the
+leading and trailing silent portions. The candidate produced one final source,
+“She gave them each a half to make them work together.”, and its final
+translation. The baseline's reviewed speech final was identical. The
+candidate's speech interval was 3.52–9.12 seconds and the run reported all
+158,976 samples. The endpoint candidate still incorrectly added “时间”; the
+final translation did not. Both processes exited successfully. Sampled peak
+process-tree RSS was 1,897,037,824 bytes for the baseline and 2,056,617,984
+bytes for the candidate, with pressure level 1 in each run. These sequential
+single-clip results do not establish a resource improvement.
+
+A second paired ASR-only replay used row 320 with one second of leading zeros
+and two seconds of trailing zeros. Both produced the full same final sentence,
+“Trust me, being alone with my thoughts was far more disturbing.” The candidate
+speech interval began at 0.96 seconds, and both runs reported all 127,488
+samples. Peak sampled RSS was 1,322,270,720 and 1,330,331,648 bytes, with
+pressure level 1. An earlier attempt with translation was stopped by memory
+pressure at 5.21 seconds before a paired result. These two cases do not establish
+recognition quality across languages or natural microphone noise, which is
+usually nonzero. Real microphone and long-session verification remain open.
+
+Artifacts are retained in `.cache/evaluation/live-translation-continuous-english-20261217/`,
+`.cache/evaluation/live-digital-silence-20261217/`, and
+`.cache/evaluation/live-digital-silence-row320-20261217/`. The continuous input
+SHA-256 is `cec196813184efb4672bf40f4e471032f78ab87ceec42836b4b6c2479a06cf6c`.
+The paired row 681 input SHA-256 is
+`0075564beaf0fd3ee2db54c0ff2f00f869f68503585a5e1ccf2f26ba16950d10`, and the
+baseline and candidate event SHA-256 values are
+`a4ec636656e3976cd3fb7324e3f51161767b019fa6768fc26d74b32bed3c03a1` and
+`59fc1f85f8e679d0e91795e7a8eb4fcfe4780b627273c2cca660a1b75ec53e2b`.
+The row 320 input SHA-256 is
+`a9ebbe0c770440529578858f95e5018dfeffd8ced17ecd5ad0ed7c2eb7f8a3a8`.
+The baseline and candidate executables have SHA-256
+`de743b8a0f11d470061574717b071fb25c35b847066c6d278a7e7960abbc9248` and
+`085c8c49aa21cec5300033baa823b46d17cf4eed5ab08ab57cea7aa44afb4576`.

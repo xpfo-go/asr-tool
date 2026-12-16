@@ -162,8 +162,16 @@ void StreamingTranscriber::push(const float* samples, size_t count) {
     constexpr size_t chunk = 2560;
     constexpr size_t maximum = 20 * LIVE_SAMPLE_RATE;
     for (size_t offset = 0; offset < count;) {
-        if (!impl_->stream) impl_->open();
         const size_t size = std::min({chunk, count - offset, maximum - impl_->audio.size()});
+        if (!impl_->stream && std::all_of(samples + offset, samples + offset + size,
+                                          [](float sample) { return sample == 0.0f; })) {
+            // Exact digital silence carries no speech. Advance the audio clock
+            // without asking the recognizer to decode it as an utterance.
+            impl_->start += static_cast<int64_t>(size);
+            offset += size;
+            continue;
+        }
+        if (!impl_->stream) impl_->open();
         impl_->audio.insert(impl_->audio.end(), samples + offset, samples + offset + size);
         SherpaOnnxOnlineStreamAcceptWaveform(impl_->stream.get(), LIVE_SAMPLE_RATE, samples + offset,
                                              static_cast<int32_t>(size));
