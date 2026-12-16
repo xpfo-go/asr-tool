@@ -2128,6 +2128,35 @@ SHA-256 is `be94d3a844b7fab3e382da353d2b5d75456a0d5311935e775dff87d1557ba016`.
 
 ### Local Correction Model Screen (2026-12-16)
 
+#### Qwen3 1.7B Q4 single-paragraph correction (2026-12-17)
+
+The Q4 model identified in the translation screen above was tested on the
+same fixed 12-paragraph ASCEND development control as the Qwen3 0.6B screen
+below. The isolated Ollama 0.11.8 process used the same one-item JSON schema,
+meeting prompt, temperature zero, `think=false`, 768-token limit and
+network isolation. This research request differs from the current app's
+request. The existing Swift evaluator checked completion, structure and ID,
+then applied `LightCorrection` to each response.
+
+All 12 responses had the expected structure and original ID. All 12 candidates
+were accepted and reproduced the original text exactly. Delivered CER is
+therefore unchanged at 27/255 (10.59%), with zero changed paragraphs on this
+control. This result shows no correction benefit on the selected control and
+does not measure general correction quality or harmful changes elsewhere.
+
+Cold first response took 1.929 seconds, median response took 0.470 seconds,
+and the sum was 7.107 seconds. Sampled process-tree peak RSS was 1,836,515,328
+bytes with memory pressure level 1. The measurement excludes the app workflow,
+concurrent ASR and long meetings. Requests, responses, applied output, resource
+measurement and logs are retained under
+`.cache/evaluation/macos-qwen17-q4-meeting-screen/`. The probe, raw responses
+and applied output have SHA-256
+`d59c74f87c1761f039f6ec58bf3656d4f88309d853b656b9c619901389711482`,
+`56bbce1b482b8a81dbfd264af7f7ecca5946f9bb9b6afd1131b14f64efcb3ebc` and
+`fec157183c8d533da1760aa383f9c240238e2418bad988788637221bf75f5a7c`.
+The existing Swift evaluator binary SHA-256 is
+`4a0444a9f651e757d35ff0fc8e79f1a0f9bf72b562e66a0398ed6a585ea586e5`.
+
 #### Single-paragraph Qwen meeting screen (2026-12-17)
 
 The same 12-paragraph ASCEND development control and Qwen3 0.6B Q8 model were
