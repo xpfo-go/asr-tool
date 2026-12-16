@@ -334,3 +334,9 @@ Qwen 推理过程中 macOS 内存压力曾达到 2，停止隔离 Ollama 后回�
 按同一 ASCEND 11 组开发集、参考稿指纹和 6,361 字符分母，核对 Whisper、FireRed CTC、FireRed AED gap 贪心和 FireRed AED gap beam3 的现有完整报告。四者分别为 1,524、1,354、868 和 804 个字符错误。使用参考稿事后为每组挑选错误最少的识别器，合计 787 个错误（12.37%），比固定 beam3 少 17 个错误（0.27 个百分点）。beam3 在 5 组独有最优，AED 贪心在 2 组独有最优，Whisper 在 1 组独有最优，另 3 组并列最优。CTC 没有独有最优组。
 
 这是基于同一开发集结果的路由上限估算，选择依据直接使用了人工参考稿，不代表可实现的在线模型选择。没有引入产品配置或逻辑。Beam3 固定方案仍比 whisper 基线慢约 45%，且资源更高，故下一轮应优先降低单候选错误和推理资源，再用独立语料验证。逐组数据和限制见[公开评测](../EVALUATION.md#cross-model-recording-oracle)。
+
+## 2026-12-16 FireRed AED CoreML provider 冒烟
+
+使用 M2 Pro、macOS 15.4.1 和 ASCEND 开发组 `ascend-spk12-ses4-mixed-dev` 的前 26 秒固定音频窗口。运行环境中的 sherpa-onnx Python 1.13.8 动态库绑定 ONNX Runtime 1.16.3，初始化时报告请求 API 28、当前仅支持 API 1–16 并崩溃。为诊断这一环境错配，经 `127.0.0.1:7890` 代理从清华 PyPI 镜像取得 macOS arm64 `onnxruntime==1.28.0` wheel，SHA-256 为 `26ff0fdd06efb6c155bae95387a09db1a2be89c7a03e4d0bffd5a171cc2826da`，在 `.cache/evaluation/` 隔离目录加载，没有安装到全局或应用环境。
+
+换用 API 28 的运行库后，FireRed AED int8 模型开始加载；探针请求 CoreML provider、单线程和单个 26 秒窗口。评测保护于 11.42 秒观察到系统内存压力达到 2 并终止进程，进程树 RSS 峰值为 5,113,151,488 字节。没有生成识别稿或 CER。诊断日志没有确认 CoreML 执行节点已启用，因此不对 CoreML 兼容性、速度或识别质量作结论。原始失败、修正后的日志和脚本保存在 `.cache/evaluation/macos-firered-coreml-screen/`。此路径当前因宿主内存压力不适合继续扩展到完整语料。

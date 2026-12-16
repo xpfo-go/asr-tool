@@ -1303,6 +1303,23 @@ more memory. No automatic model selection was implemented. Any useful routing
 candidate must choose from runtime-available evidence and improve a separate
 development set without increasing errors on other scenarios.
 
+#### FireRed CoreML provider and resource probe (2026-12-16)
+
+The sherpa-onnx Python wheel cached on this host resolves ONNX Runtime 1.16.3,
+while the FireRed wrapper requests ORT API 28. The first CoreML-provider
+diagnostic terminated with a segmentation fault during initialization. A
+separate ONNX Runtime 1.28.0 macOS arm64 wheel was downloaded through the
+authorized local proxy from the Tsinghua PyPI mirror and placed in an ignored
+evaluation directory. The corrected diagnostic loaded the FireRed AED int8
+model and requested `provider=coreml` for one 26-second ASCEND development
+window. The host-pressure guard stopped it after 11.42 seconds at pressure
+level 2; peak sampled process-tree RSS was 5,113,151,488 bytes. No hypothesis
+or accuracy score was produced. The log does not establish that CoreML
+execution began, so this is not a CoreML speed or provider-compatibility result.
+The probe and runtime wheel hash are retained under
+`.cache/evaluation/macos-firered-coreml-screen/` and
+`.cache/evaluation/onnxruntime-1.28.2/`.
+
 The complete width-three FLEURS comparison subsequently finished all 409 clips
 in 18 development replays (`fleurs-firered-aed-beam3-dev`). All 429 windows and
 sample counts exactly match greedy gap, and every generation guard passed:
