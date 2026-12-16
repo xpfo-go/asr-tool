@@ -476,6 +476,33 @@ and the manifest is `ec9948859422a30fa8ddea8527defe7fc113a97cdd576910147eb236cbe
 The script starts at the first recording and overwrites its per-case logs and
 outputs, so preserve those files when continuing the incomplete replay.
 
+#### Continuation on shorter recordings (2026-12-17)
+
+With host memory pressure back at level 1, the same binary and model were used
+for remaining development recordings in ascending duration order. The previous
+outputs and interrupted log were preserved. Three additional recordings
+completed before the next run stopped at pressure level 2. Input audio and
+reference fingerprints match the retained SDK reports for all four completed
+recordings, including the earlier `spk12-ses1` run.
+
+| Recording | Shared-flow CER errors | SDK CER errors | Reference characters | Shared / SDK English word errors |
+| --- | ---: | ---: | ---: | ---: |
+| spk12-ses1 | 59 | 63 | 387 | 30 / 34 of 65 |
+| spk7-ses3 | 37 | 35 | 214 | 9 / 8 of 17 |
+| spk7-ses2 | 33 | 34 | 354 | 9 / 9 of 62 |
+| spk20-ses2 | 9 | 9 | 309 | 9 / 9 of 19 |
+| Total | 138 | 141 | 1264 | 57 / 60 of 163 |
+
+The complete paths differ in preprocessing and assembly. These four selected
+development recordings cannot establish the 11-recording aggregate or an
+independent acceptance result. The English measure includes recognition and
+spacing errors. The `spk20-ses1` run stopped after 7.20 seconds at pressure
+level 2, with sampled peak process-tree RSS 1,806,729,216 bytes. Its incomplete
+output was not scored. The continuation script, manifest, per-case logs, scores
+and resource records are in `.cache/evaluation/firered-shared-ascend-continued/`.
+The script SHA-256 is `2dd152630a76f2cf097a17242a49034704d8b3ed8a90d01542173cc1b98edc04`.
+It overwrites its per-case files if rerun, so preserve them before resuming.
+
 ### English word scoring on mixed speech (2026-12-17)
 
 The evaluation report now includes `english_wer` and its insertion, deletion,
