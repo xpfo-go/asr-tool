@@ -1285,6 +1285,24 @@ this run, so timing is not an isolated throughput measurement. Window decoding
 p95 was 15.39 seconds and maximum 17.40 seconds. Neither speaker attribution,
 terminology bias, correction precision, nor concurrent live latency is verified.
 
+#### Cross-model recording oracle
+
+The four complete development reports were aligned by recording ID and the
+same 6,361 reference characters. Whisper made 1,524 errors, FireRed CTC 1,354,
+FireRed AED gap-greedy 868, and FireRed AED gap beam-three 804. Taking the
+lowest-error model separately for each recording yields 787 errors, or 12.37%
+CER, only 17 fewer than using beam-three for every recording. Beam-three is
+uniquely best on five groups, AED greedy on two, and Whisper on one. Three
+groups tie between Whisper/AED greedy or AED greedy/beam-three. CTC is not the
+unique best on any complete group.
+
+This is a reference-informed upper bound, not a deployable router or an
+independent evaluation. It suggests that recording-level model choice has
+little remaining headroom in this set, while beam-three is slower and consumes
+more memory. No automatic model selection was implemented. Any useful routing
+candidate must choose from runtime-available evidence and improve a separate
+development set without increasing errors on other scenarios.
+
 The complete width-three FLEURS comparison subsequently finished all 409 clips
 in 18 development replays (`fleurs-firered-aed-beam3-dev`). All 429 windows and
 sample counts exactly match greedy gap, and every generation guard passed:
