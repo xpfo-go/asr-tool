@@ -429,6 +429,32 @@ screen with imperfect reference coverage, rather than an independent acceptance
 result. The report is `.cache/evaluation/macos-english-word-metric/report.json`.
 No model inference was rerun for this scoring change.
 
+### English word scoring across ASCEND development recordings (2026-12-17)
+
+The retained FireRed AED four-thread greedy and Whisper Turbo Metal outputs
+were rescored on all 11 ASCEND mixed-language development recordings using the
+English word measure above. All 22 hypothesis hashes matched their original
+reports, and all reference hashes matched the frozen selection and the FireRed
+report. No model inference was rerun. Full per-recording scores and input hashes
+are in `.cache/evaluation/macos-ascend-english-word-comparison/report.json`.
+
+| Complete path | English word errors | Mixed CER | Worst English recording |
+| --- | ---: | ---: | --- |
+| FireRed AED greedy | 415 / 839 = 49.46% | 868 / 6361 = 13.65% | spk12-ses4, 124 / 169 = 73.37% |
+| Whisper Turbo Metal | 357 / 839 = 42.55% | 1524 / 6361 = 23.96% | spk7-ses1, 71 / 68 = 104.41% |
+
+FireRed has fewer English word errors on three recordings, Whisper on eight.
+FireRed's text includes missing English word boundaries and Whisper has other
+recognition errors, including insertions. The paths differ in model, execution
+hardware, windows, history and retry policy, so this is a comparison of complete
+pipelines. Reference `[UNK]` regions and the English-only tokenization limit
+the interpretation. These are synthetic replays of development clips, not
+independent acceptance or real-meeting results. The historical width-three
+beam report contains aggregate scores and output hashes but the per-window
+hypotheses are unavailable locally, so its English score cannot be recovered
+from that report. Attempts to retrieve the pinned source and runtime headers
+through the local proxy failed during TLS connection on 2026-12-17.
+
 ### Qwen3 0.6B word-spacing screen (2026-12-17)
 
 A local Qwen3 0.6B Q8_0 model was asked to insert spaces into five long

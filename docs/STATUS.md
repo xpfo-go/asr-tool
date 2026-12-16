@@ -23,6 +23,8 @@
 
 本地 Qwen3 0.6B 的英文空格恢复实验未产生可采纳的修复。添加提示示例后有三处改动字母，被完整性检查拒绝，五个已正确单词对照保持原样。 [实验记录](EVALUATION.md#qwen3-06b-word-spacing-screen-2026-12-17)
 
+11 组 ASCEND 开发录音的已有结果补算英文词错误后，FireRed AED 为 415/839，Whisper Turbo Metal 为 357/839。两者的混合 CER 分别为 868/6361 和 1524/6361，完整路径配置不同。历史 beam3 逐窗口输出未保留，当前代理连接源码下载时 TLS 失败。 [研究记录](EVALUATION.md#english-word-scoring-across-ascend-development-recordings-2026-12-17)
+
 ## 下一轮顺序
 
 1. 冻结代表性会议音频与人工参考稿。用当前候选测正文、时间和发言归属，作为新引擎的对照。
