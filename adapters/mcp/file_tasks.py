@@ -63,6 +63,7 @@ class FileTasks:
         try:
             line = await asyncio.wait_for(process.stdout.readline(), timeout=30)
             if not line:
+                await self.stop(process)
                 raise ToolError(await stderr or "The native task command did not return a task ID.")
             task = self.status(line)
         except BaseException:
