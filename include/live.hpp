@@ -1,11 +1,14 @@
 #pragma once
 
 #include <condition_variable>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -48,8 +51,8 @@ struct LiveReviewResult {
 
 // Endpoint audio is owned by this bounded queue. The reviewer runs on its own
 // thread; accepted audio includes the in-flight job in the 20-second budget.
-// The owner must stop submitters before calling finish(), and serialize finish()
-// calls. Reviewer/sink callbacks must not call submit() or finish() on this queue.
+// Stop submitters before closing the queue and serialize close calls.
+// Callbacks must not reenter the queue.
 class LiveReviewQueue {
 public:
     using Reviewer = std::function<LiveReviewResult(const std::vector<float>&)>;
@@ -62,6 +65,9 @@ public:
 
     bool submit(LiveReviewTask task);
     void finish();
+    // Finalize outstanding text by the deadline, then let the worker unwind.
+    // finish() or destruction still joins the worker before releasing the model.
+    void finish_until(std::chrono::steady_clock::time_point deadline);
     size_t pending_samples() const;
     size_t peak_pending_samples() const;
 
@@ -76,6 +82,8 @@ private:
     std::mutex sink_mutex_;
     std::condition_variable changed_;
     std::deque<LiveReviewTask> pending_;
+    std::shared_ptr<const LiveReviewTask> active_;
+    std::optional<std::chrono::steady_clock::time_point> deadline_;
     size_t pending_samples_ = 0;
     size_t peak_pending_samples_ = 0;
     uint64_t last_id_ = 0;

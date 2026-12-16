@@ -68,14 +68,16 @@ void LiveReviewQueue::emit(const LiveEvent& event) {
 void LiveReviewQueue::work() {
     try {
         for (;;) {
-            LiveReviewTask task;
+            std::shared_ptr<const LiveReviewTask> active;
             {
                 std::unique_lock<std::mutex> lock(mutex_);
                 changed_.wait(lock, [&] { return finishing_ || !pending_.empty(); });
-                if (pending_.empty()) return;
-                task = std::move(pending_.front());
+                if (pending_.empty() || (deadline_ && std::chrono::steady_clock::now() >= *deadline_)) return;
+                active_ = std::make_shared<LiveReviewTask>(std::move(pending_.front()));
+                active = active_;
                 pending_.pop_front();
             }
+            const auto& task = *active;
             LiveReviewResult result;
             try {
                 result = reviewer_(task.audio);
@@ -92,28 +94,41 @@ void LiveReviewQueue::work() {
                     event.text = result.text;
                     event.reviewed = true;
                     event.reason = "local_audio_review";
-                    if (event.text != task.text) {
-                        event.kind = LiveEventKind::Revision;
-                        emit(event);
-                        ++event.revision;
-                        event.kind = LiveEventKind::Final;
-                    }
                 } else {
                     event.reason = "correction_rejected";
                 }
             }
-            emit(event);
+            std::lock_guard<std::mutex> output_lock(sink_mutex_);
             {
                 std::lock_guard<std::mutex> lock(mutex_);
+                if (!active_) return;
+                if (deadline_ && std::chrono::steady_clock::now() >= *deadline_)
+                    event = final_event(task, "review_deadline");
+            }
+            if (event.text != task.text) {
+                event.kind = LiveEventKind::Revision;
+                sink_(event);
+                ++event.revision;
+                event.kind = LiveEventKind::Final;
+            }
+            sink_(event);
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                active_.reset();
                 pending_samples_ -= task.audio.size();
             }
+            changed_.notify_all();
         }
     } catch (...) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        failure_ = std::current_exception();
-        finishing_ = true;
-        pending_.clear();
-        pending_samples_ = 0;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            failure_ = std::current_exception();
+            finishing_ = true;
+            active_.reset();
+            pending_.clear();
+            pending_samples_ = 0;
+        }
+        changed_.notify_all();
     }
 }
 
@@ -126,6 +141,34 @@ void LiveReviewQueue::finish() {
     if (worker_.joinable()) worker_.join();
     std::lock_guard<std::mutex> lock(mutex_);
     rethrow_failure();
+}
+
+void LiveReviewQueue::finish_until(std::chrono::steady_clock::time_point deadline) {
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        finishing_ = true;
+        deadline_ = deadline;
+        changed_.notify_all();
+        if (changed_.wait_until(lock, deadline, [&] { return pending_samples_ == 0 || failure_; })) {
+            rethrow_failure();
+            return;
+        }
+    }
+
+    // Use the same lock order as worker publication to decide which side owns
+    // the final. The worker can keep reading its private audio until it returns.
+    std::lock_guard<std::mutex> output_lock(sink_mutex_);
+    std::shared_ptr<const LiveReviewTask> active;
+    std::deque<LiveReviewTask> pending;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        rethrow_failure();
+        active = std::move(active_);
+        pending.swap(pending_);
+        pending_samples_ = 0;
+    }
+    if (active) sink_(final_event(*active, "review_deadline"));
+    for (const auto& task : pending) sink_(final_event(task, "review_deadline"));
 }
 
 size_t LiveReviewQueue::pending_samples() const {

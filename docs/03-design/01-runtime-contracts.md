@@ -56,6 +56,7 @@ PY
 | --- | --- |
 | App → 引擎 stdin | 每行一条 `START`、`STOP` 或 `QUIT`。辅助进程在空闲时等待开始指令，完成一轮后准备下一轮。关闭 stdin 也能结束 |
 | 引擎 stdout → App | 每行一个 UTF-8 JSON 对象。`ready`、`run_start`、`capture_stopped`、`run_end`、`error` 表示进程或会话进展。转写事件复用 CLI 的 utterance 字段。候选已跑通严格 JSONL 回放。 [实测](../04-testing/03-acceptance-records.md) |
+| 桌面停录后的音频复核 | 停录后给音频复核 1 秒。到期时未完成的段落以流式原稿发出一次 `final`，原因为 `review_deadline`。引擎交付 `run_end` 后等待仍在执行的推理释放，再发下一轮 `ready` |
 | 引擎 stderr → App | 当前持续排空并丢弃。异常以事件、进程退出或前台超时向 App 报告，排障时应保留可复核且不含转写正文的错误类型 |
 | App → bundled CLI | 文件任务向 CLI 传文件、术语和临时 JSON 路径。Swift 读取统一段落，检查 ID 和源区间，按原段落输出文本。可选纠错只修改段落正文 |
 

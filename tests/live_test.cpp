@@ -98,6 +98,32 @@ void output_failure_is_not_success() {
     check(failed, "Output failure must reach the caller");
 }
 
+void review_deadline_finalizes_originals_before_slow_reviewer_returns() {
+    std::promise<void> started, release;
+    auto ready = started.get_future();
+    auto gate = release.get_future();
+    std::vector<LiveEvent> events;
+    LiveReviewQueue queue([&](const auto&) {
+        started.set_value();
+        gate.wait_for(std::chrono::seconds(3));
+        return LiveReviewResult{"Compare the cycle distance.", true, {}};
+    }, [&](const auto& event) { events.push_back(event); });
+    queue.submit(task(1, 0, 100, "Compare the cicle distance"));
+    check(ready.wait_for(std::chrono::seconds(1)) == std::future_status::ready, "Review must start");
+    queue.submit(task(2, 100, 100, "Keep the next utterance"));
+    queue.finish_until(std::chrono::steady_clock::now());
+    check(events.size() == 2, "Finals must be available before the stalled review returns");
+    for (size_t i = 0; i < events.size(); ++i) {
+        check(events[i].utterance_id == i + 1 && events[i].revision == 4 &&
+              events[i].kind == LiveEventKind::Final && !events[i].reviewed &&
+              events[i].text == events[i].original_text && events[i].reason == "review_deadline",
+              "Each fallback must finalize its original exactly once");
+    }
+    release.set_value();
+    queue.finish();
+    check(events.size() == 2 && queue.pending_samples() == 0, "Late review cannot alter the finals");
+}
+
 void validate_audio_ownership_and_json() {
     LiveReviewQueue queue([](const auto&) { return LiveReviewResult{"same", true, {}}; }, [](const auto&) {});
     auto bad = task(1, 0, 10, "same");
@@ -138,6 +164,7 @@ int main() {
         bounded_queue_keeps_ingestion_moving();
         revisions_preserve_meaning_and_identity();
         output_failure_is_not_success();
+        review_deadline_finalizes_originals_before_slow_reviewer_returns();
         validate_audio_ownership_and_json();
         return 0;
     } catch (const std::exception& error) {

@@ -129,9 +129,10 @@ int main(int argc, char** argv) {
                     }
                     capture.stop();
                 }
+                const auto review_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
                 emit_status("capture_stopped");
                 streaming.finish();
-                queue.finish();
+                queue.finish_until(review_deadline);
                 emit_status("run_end");
             }
         } catch (const std::exception& error) {
