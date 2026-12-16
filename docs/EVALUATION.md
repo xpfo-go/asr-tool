@@ -2555,3 +2555,54 @@ The separate CLI-text translation JSON SHA-256 is
 `99074a353140b104e3a72b7d4a8439178690b311e836115cf6526d6472e8d247`.
 The 30 samples remain a development screen. Translation publication and the
 meeting acceptance criteria remain unverified.
+
+### Experimental live translation pipe (2026-12-17)
+
+The repository JSONL adapter was exercised on M2 Pro, 16 GB, macOS 15.4.1
+with network denied. Its model process loaded the local OPUS-MT weights and
+used the required `>>cmn_Hans<<` token for English-to-Chinese. The CLI capture
+was replaced for this experiment by the existing real-time paced file capture,
+while the streaming and review recognizers were real models. The input was the
+3.936-second CoVoST 2 English recording with SHA-256
+`807c0742696d706276200947d911801a4e046c4640d144f3e9e7708640f03d73`.
+The earlier CoVoST 2 record identifies its source and noncommercial license.
+
+The ASR emitted endpoint revision 10 at 4.167 seconds and finalized revision
+11 at 5.126 seconds with `review_deadline`. The adapter emitted candidates
+for those revisions after 0.285 and 0.179 seconds respectively, measured from
+its receipt of each source event. Both candidates said “她给他们一半的时间
+让他们一起工作”, adding “时间” to the source. The original uppercase streaming
+text remained available. The file capture, producer, adapter and local models
+ran concurrently. Sampled process-tree RSS peaked at 1,959,297,024 bytes and
+macOS pressure remained at level 1. The process-tree metric excludes GPU/ANE
+allocation. These two event delays do not establish the 60-minute P95 target.
+
+For the opposite direction, a previously captured ASCEND mixed-speech final
+JSONL event was passed through the same adapter to the local Chinese-to-English
+model. The adapter emitted a candidate associated with utterance 3, revision 25
+and its 20.8–31.2-second source interval, with 0.616 seconds adapter latency.
+This is an event replay, not a second microphone or concurrent ASR run. Its
+source text already contained recognition errors. Model direction mismatch was
+also tested with the real tokenizer. The original was forwarded, a
+`translation_unavailable` event identified the interval and stderr identified
+the direction mismatch.
+
+The adapter currently handles a fixed direction per session, sends endpoint and
+final text to the model, and labels all translations as candidates. Source
+updates invalidate older candidates by revision. The receiver must apply that
+rule. Startup and worker inference have deadlines, the pending queue is bounded,
+and a stuck model process is terminated. Fake-worker tests cover late results,
+final-source protection, failure, malformed responses, timeouts, overflow and
+shutdown. Full duplex language selection, phrase segmentation before endpoint,
+model quality gates, desktop integration, real microphones and long sessions
+remain unverified. The ASR endpoint policy can wait 1.6 seconds of silence, so
+its ordinary endpoint path alone cannot establish the 1.2-second first-translation
+target.
+
+The inputs, output JSONL, logs, scripts and resource measurements are retained
+under `.cache/evaluation/live-translation-pipeline-dev/`. Adapter SHA-256 was
+`43ab7096127ced9c8cc4d1c96572f3d82185b43f73ecc3a1711afcd3d457a6ea`.
+English replay output SHA-256 was
+`b8beaca06534ccd41fa0cae79f5791cce2c52d4fd20a6b71a23987e03cc0201a`;
+Chinese event replay output SHA-256 was
+`3ac8a89b65ba07398b23edb5f102757f63b1f4b61c7806dbd1ca8060d319f250`.

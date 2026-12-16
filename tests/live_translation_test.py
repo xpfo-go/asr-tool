@@ -1,0 +1,180 @@
+import multiprocessing as mp
+import os
+from pathlib import Path
+import sys
+import threading
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'adapters' / 'translation'))
+from live_translation import LiveTranslation, validate_model_direction
+
+
+def controlled_worker(connection, direction, model_dir, started, release):
+    connection.send(('ready',))
+    while True:
+        request = connection.recv()
+        if request is None:
+            return
+        job, text = request
+        if text == 'old':
+            started.set()
+            release.wait(5)
+        if text == 'error':
+            connection.send(('error', job, 'model_failed'))
+        else:
+            connection.send(('result', job, 'translated ' + text))
+
+
+def malformed_worker(connection, direction, model_dir):
+    connection.send(('ready',))
+    job, _ = connection.recv()
+    connection.send(('result', job))
+
+
+def crashed_worker(connection, direction, model_dir):
+    connection.send(('ready',))
+    connection.recv()
+    os._exit(1)
+
+
+def event(revision, text, kind='provisional', reason='endpoint'):
+    return {'type': kind, 'utterance_id': 1, 'revision': revision,
+            'start': 0.0, 'end': 1.0, 'text': text, 'reason': reason}
+
+
+class ModelDirectionTests(unittest.TestCase):
+    def test_model_direction_must_match_the_requested_direction(self):
+        validate_model_direction('en-zh', 'eng', 'zho')
+        validate_model_direction('zh-en', 'zho', 'eng')
+        with self.assertRaises(ValueError):
+            validate_model_direction('zh-en', 'eng', 'zho')
+        with self.assertRaises(ValueError):
+            validate_model_direction('en-zh', None, None)
+
+
+class LiveTranslationTests(unittest.TestCase):
+    def setUp(self):
+        self.context = mp.get_context('spawn')
+        self.started = self.context.Event()
+        self.release = self.context.Event()
+        self.events = []
+        self.lock = threading.Lock()
+        self.changed = threading.Condition(self.lock)
+        def sink(value):
+            with self.changed:
+                self.events.append(value)
+                self.changed.notify_all()
+        self.service = LiveTranslation('en-zh', '/unused', sink, worker=controlled_worker,
+                                       worker_args=(self.started, self.release), context=self.context)
+
+    def tearDown(self):
+        self.service.close(timeout=0)
+
+    def wait_for(self, predicate):
+        with self.changed:
+            return self.changed.wait_for(lambda: predicate(self.events), timeout=3)
+
+    def test_old_result_cannot_replace_new_source_and_final_is_identified(self):
+        self.service.accept(event(1, 'old'))
+        self.assertTrue(self.started.wait(3))
+        self.service.accept(event(2, 'new', 'final'))
+        self.release.set()
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated new' for x in xs)))
+        self.service.close(timeout=1)
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([(x['source_revision'], x['text'], x['status']) for x in translations],
+                         [(2, 'translated new', 'candidate')])
+        self.assertGreaterEqual(translations[0]['latency_seconds'], 0)
+        originals = [x['text'] for x in self.events if x['type'] in ('provisional', 'final')]
+        self.assertEqual(originals, ['old', 'new'])
+
+    def test_model_failure_keeps_original_and_identifies_interval(self):
+        self.service.accept(event(1, 'error', 'final'))
+        self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation_error' for x in xs)))
+        error = next(x for x in self.events if x['type'] == 'translation_error')
+        self.assertEqual((error['utterance_id'], error['source_revision'], error['start'], error['end'], error['reason']),
+                         (1, 1, 0.0, 1.0, 'model_failed'))
+        self.assertEqual(self.events[0]['text'], 'error')
+
+    def test_late_revision_cannot_replace_a_published_final(self):
+        self.service.accept(event(2, 'new', 'final'))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated new' for x in xs)))
+        self.service.accept(event(1, 'old'))
+        self.release.set()
+        self.service.close(timeout=1)
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([x['source_revision'] for x in translations], [2])
+
+    def test_final_source_cannot_be_replaced_by_a_later_revision(self):
+        self.service.accept(event(2, 'new', 'final'))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated new' for x in xs)))
+        self.service.accept(event(3, 'later'))
+        self.service.close(timeout=1)
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([x['source_revision'] for x in translations], [2])
+
+    def test_stalled_model_is_reported_during_session(self):
+        self.service.request_timeout = 0.1
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('reason') == 'translation_timeout' for x in xs)))
+        self.assertFalse(any(x['type'] == 'translation' for x in self.events))
+
+    def test_malformed_worker_response_reports_failure(self):
+        self.service.close(timeout=0)
+        self.service = LiveTranslation('en-zh', '/unused', self.events.append,
+                                       worker=malformed_worker, context=self.context)
+        self.service.accept(event(1, 'first', 'final'))
+        limit = time.monotonic() + 3
+        while not any(x.get('reason') == 'translation_unavailable' for x in self.events):
+            if time.monotonic() >= limit:
+                self.fail('Malformed worker response was not reported')
+            time.sleep(0.01)
+
+    def test_worker_exit_reports_failure_and_future_text_remains_available(self):
+        self.service.close(timeout=0)
+        self.service = LiveTranslation('en-zh', '/unused', self.events.append,
+                                       worker=crashed_worker, context=self.context)
+        self.service.accept(event(1, 'first', 'final'))
+        limit = time.monotonic() + 3
+        while not any(x.get('reason') == 'translation_unavailable' for x in self.events):
+            if time.monotonic() >= limit:
+                self.fail('Worker failure was not reported')
+            time.sleep(0.01)
+        self.service.accept(dict(event(1, 'second', 'final'), utterance_id=2))
+        errors = [x for x in self.events if x.get('reason') == 'translation_unavailable']
+        self.assertEqual([x['utterance_id'] for x in errors], [1, 2])
+        self.assertIn('second', [x.get('text') for x in self.events])
+
+    def test_oversized_input_is_reported_without_sending_it_to_worker(self):
+        self.service.accept(event(1, 'x' * 20000, 'final'))
+        errors = [x for x in self.events if x['type'] == 'translation_error']
+        self.assertEqual([x['reason'] for x in errors], ['translation_input_too_long'])
+
+    def test_queue_full_is_visible_for_affected_source(self):
+        self.service.pending_limit = 1
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        second = dict(event(1, 'second', 'final'), utterance_id=2)
+        third = dict(event(1, 'third', 'final'), utterance_id=3)
+        self.service.accept(second)
+        self.service.accept(third)
+        errors = [x for x in self.events if x['type'] == 'translation_error']
+        self.assertEqual([(x['utterance_id'], x['reason']) for x in errors], [(3, 'translation_queue_full')])
+        self.release.set()
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated second' for x in xs)))
+
+    def test_shutdown_discards_stalled_work_and_finishes(self):
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        before = time.monotonic()
+        self.service.close(timeout=0.1)
+        self.assertLess(time.monotonic() - before, 2)
+        self.assertTrue(any(x.get('reason') == 'translation_deadline' for x in self.events))
+        self.assertFalse(self.service.worker_alive())
+
+
+if __name__ == '__main__':
+    unittest.main()

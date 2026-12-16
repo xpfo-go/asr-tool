@@ -169,3 +169,19 @@ build/asr-tool --prepare-models
 ```
 
 构建时下载固定版本依赖，模型不进入 Git。第三方许可见 [THIRD_PARTY.md](docs/THIRD_PARTY.md)，本地会议测试结果与限制见 [VALIDATION.md](docs/VALIDATION.md)。
+
+### 实验性实时翻译
+
+仓库提供本地翻译管道，用于评估实时字幕。先准备对应方向的 Marian 模型目录，并准备
+Python 3.12、PyTorch 2.6.0、Transformers 4.49.0 和 SentencePiece 0.2.0。
+下例使用英译中模型目录，`zh-en` 使用中译英模型目录。
+
+```bash
+asr-tool --live | python adapters/translation/live_translation.py \
+  --direction en-zh --model-dir /path/to/opus-mt-en-zh
+```
+
+管道转发原文事件，并输出带 `utterance_id`、`source_revision` 和音频区间的
+`translation` 候选。原文版本更新时，消费方需要撤销旧版本的候选。模型不可用、超时、
+输入过长或队列满时输出 `translation_error`，包含受影响的原文版本和区间。`latency_seconds` 是管道收到该原文版本后到输出结果的时间。
+模型仅从本地加载。脚本位于仓库内，尚未包含在普通二进制安装中。当前一次会话指定一个翻译方向，译文质量及延迟尚未达到实时翻译验收标准。

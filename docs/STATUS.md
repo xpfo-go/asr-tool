@@ -23,7 +23,7 @@
 
 Qwen3 0.6B 会议纠错逐段实验中，12 条响应仅 5 条结构和 ID 正确，实际交付 CER 从 10.59% 升至 10.98%，未采纳该策略。 [实验记录](EVALUATION.md#single-paragraph-qwen-meeting-screen-2026-12-17)
 
-实时翻译尚未接入产品。本机 Qwen3 0.6B 在十条合成中英短句上出现数额、时间、否定和内容遗漏错误，未采纳为稳定字幕模型。 [实验记录](EVALUATION.md#qwen3-06b-text-translation-screen-2026-12-17)
+实时翻译有仓库内实验性 JSONL 管道，可选英译中或中译英，译文按原文版本输出候选并报告失败。正式入口、自动双向识别与稳定字幕尚未接入。真实模型回放暴露新增“时间”的译文错误，普通端点的 1.6 秒静音等待也需要优化。 [管道验证](EVALUATION.md#experimental-live-translation-pipe-2026-12-17) 本机 Qwen3 0.6B 在十条合成中英短句上出现数额、时间、否定和内容遗漏错误。 [实验记录](EVALUATION.md#qwen3-06b-text-translation-screen-2026-12-17)
 
 OPUS-MT 双向模型完成同一组短句筛查，单句 CPU 推理为 0.232–0.423 秒。中文转英文出现币种和订单数量错误，真实会议质量及上游许可仍待核实。 [实验记录](EVALUATION.md#opus-mt-bilingual-translation-screen-2026-12-17)
 

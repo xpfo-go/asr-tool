@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Add experimental local translation candidates to an ASR live JSONL stream."""
+
+import argparse
+from collections import OrderedDict
+import json
+import multiprocessing as mp
+import sys
+import threading
+import time
+
+
+def validate_model_direction(direction, source, target):
+    expected = {'en-zh': ('eng', 'zho'), 'zh-en': ('zho', 'eng')}
+    if expected.get(direction) != (source, target):
+        raise ValueError('Model language direction does not match the request')
+
+
+def model_worker(connection, direction, model_dir):
+    try:
+        import torch
+        from transformers import MarianMTModel, MarianTokenizer
+
+        torch.set_num_threads(4)
+        tokenizer = MarianTokenizer.from_pretrained(model_dir, local_files_only=True)
+        validate_model_direction(direction, tokenizer.source_lang, tokenizer.target_lang)
+        model = MarianMTModel.from_pretrained(model_dir, local_files_only=True).eval()
+        prefix = '>>cmn_Hans<< ' if direction == 'en-zh' else ''
+        if prefix and tokenizer.convert_tokens_to_ids(prefix.strip()) == tokenizer.unk_token_id:
+            raise ValueError('Model does not support the Chinese target token')
+        connection.send(('ready',))
+        while True:
+            request = connection.recv()
+            if request is None:
+                break
+            job, text = request
+            try:
+                tokens = tokenizer(prefix + text, return_tensors='pt')
+                with torch.inference_mode():
+                    ids = model.generate(**tokens, max_new_tokens=128)[0].tolist()
+                if ids[-1] != tokenizer.eos_token_id:
+                    connection.send(('error', job, 'translation_incomplete'))
+                    continue
+                translation = tokenizer.decode(ids, skip_special_tokens=True).strip()
+                if not translation:
+                    connection.send(('error', job, 'translation_empty'))
+                else:
+                    connection.send(('result', job, translation))
+            except Exception:
+                connection.send(('error', job, 'translation_failed'))
+    except Exception as error:
+        print(f"[translation] model initialization failed: {error}", file=sys.stderr, flush=True)
+        try:
+            connection.send(('unavailable',))
+        except (BrokenPipeError, EOFError, OSError):
+            pass
+    finally:
+        connection.close()
+
+
+class LiveTranslation:
+    """Serialize source updates and publish candidates only for current revisions."""
+
+    def __init__(self, direction, model_dir, sink, *, worker=model_worker,
+                 worker_args=(), context=None, pending_limit=32):
+        if direction not in ('en-zh', 'zh-en') or pending_limit < 1:
+            raise ValueError('Invalid translation configuration')
+        self.direction = direction
+        self.sink = sink
+        self.pending_limit = pending_limit
+        self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)
+        self.pending = OrderedDict()
+        self.latest = {}
+        self.active = None
+        self.next_job = 1
+        self.ready = False
+        self.request_timeout = 2.5
+        self.started_at = time.monotonic()
+        self.failed = False
+        self.closed = False
+        context = context or mp.get_context('spawn')
+        self.connection, child = context.Pipe()
+        self.process = context.Process(target=worker,
+                                       args=(child, direction, model_dir, *worker_args),
+                                       daemon=True)
+        self.process.start()
+        child.close()
+        self.reader = threading.Thread(target=self._read_worker, daemon=True)
+        self.reader.start()
+
+    def _error(self, event, reason):
+        self.sink({'type': 'translation_error', 'utterance_id': event['utterance_id'],
+                   'source_revision': event['revision'], 'start': event['start'],
+                   'end': event['end'], 'direction': self.direction, 'reason': reason,
+                   'latency_seconds': time.monotonic() - event['_received_at']})
+
+    def _current(self, event):
+        return self.latest.get(event['utterance_id'], (0, False))[0] == event['revision']
+
+    def _send_next(self):
+        if not self.ready or self.failed or self.active or not self.pending:
+            return
+        _, event = self.pending.popitem(last=False)
+        job = self.next_job
+        self.next_job += 1
+        self.active = (job, event, time.monotonic())
+        try:
+            self.connection.send((job, event['text']))
+        except (BrokenPipeError, EOFError, OSError):
+            self._worker_failed()
+
+    def _worker_failed(self, reason='translation_unavailable'):
+        if self.failed or self.closed:
+            return
+        self.failed = True
+        if self.active:
+            _, event, _ = self.active
+            if self._current(event):
+                self._error(event, reason)
+            self.active = None
+        for event in self.pending.values():
+            if self._current(event):
+                self._error(event, 'translation_unavailable')
+        self.pending.clear()
+        self.changed.notify_all()
+
+    def _read_worker(self):
+        try:
+            while True:
+                if not self.connection.poll(0.1):
+                    with self.changed:
+                        if self.closed:
+                            return
+                        now = time.monotonic()
+                        timed_out = self.active and now - self.active[2] >= self.request_timeout
+                        startup_timed_out = not self.ready and now - self.started_at >= 30
+                        if timed_out or startup_timed_out:
+                            self._worker_failed('translation_timeout')
+                            self.process.terminate()
+                            return
+                    continue
+                response = self.connection.recv()
+                with self.changed:
+                    if self.closed:
+                        return
+                    if not isinstance(response, tuple) or not response:
+                        self._worker_failed()
+                        return
+                    kind = response[0]
+                    if kind == 'ready' and len(response) == 1 and not self.ready:
+                        self.ready = True
+                        self._send_next()
+                    elif (kind in ('result', 'error') and len(response) == 3 and
+                          isinstance(response[2], str) and response[2] and self.active and
+                          response[1] == self.active[0]):
+                        _, event, _ = self.active
+                        self.active = None
+                        if self._current(event):
+                            if kind == 'result':
+                                self.sink({'type': 'translation', 'utterance_id': event['utterance_id'],
+                                           'source_revision': event['revision'], 'start': event['start'],
+                                           'end': event['end'], 'direction': self.direction,
+                                           'status': 'candidate', 'text': response[2],
+                                           'latency_seconds': time.monotonic() - event['_received_at']})
+                            else:
+                                self._error(event, response[2])
+                        self._send_next()
+                        self.changed.notify_all()
+                    else:
+                        self._worker_failed()
+                        return
+        except (EOFError, OSError):
+            with self.changed:
+                self._worker_failed()
+
+    def accept(self, event):
+        with self.changed:
+            if self.closed:
+                raise RuntimeError('Translation stream is closed')
+            self.sink(event)
+            if event.get('type') not in ('provisional', 'revision', 'final'):
+                return
+            utterance = event['utterance_id']
+            revision = event['revision']
+            previous_revision, is_final = self.latest.get(utterance, (0, False))
+            if is_final or revision <= previous_revision:
+                return
+            self.latest[utterance] = (revision, event['type'] == 'final')
+            self.pending.pop(utterance, None)
+            if (event['type'] != 'final' and event.get('reason') != 'endpoint') or not event['text'].strip():
+                return
+            event = dict(event, _received_at=time.monotonic())
+            if len(event['text'].encode('utf-8')) > 4096:
+                self._error(event, 'translation_input_too_long')
+            elif self.failed:
+                self._error(event, 'translation_unavailable')
+            elif len(self.pending) >= self.pending_limit:
+                self._error(event, 'translation_queue_full')
+            else:
+                self.pending[utterance] = event
+                self._send_next()
+
+    def close(self, timeout=2.5):
+        with self.changed:
+            if self.closed:
+                return
+            deadline = time.monotonic() + max(0, timeout)
+            while (self.active or self.pending) and not self.failed:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.changed.wait(remaining)
+            if self.active:
+                _, event, _ = self.active
+                if self._current(event):
+                    self._error(event, 'translation_deadline')
+            for event in self.pending.values():
+                if self._current(event):
+                    self._error(event, 'translation_deadline')
+            self.closed = True
+            self.pending.clear()
+            self.active = None
+            self.changed.notify_all()
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join(timeout=1)
+            if self.process.is_alive():
+                self.process.kill()
+        self.process.join()
+        self.connection.close()
+        self.reader.join(timeout=1)
+
+    def worker_alive(self):
+        return self.process.is_alive()
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Add experimental local translation candidates to live ASR JSONL')
+    parser.add_argument('--direction', choices=('en-zh', 'zh-en'), required=True)
+    parser.add_argument('--model-dir', required=True, help='Prepared local Marian model directory')
+    args = parser.parse_args()
+
+    def output(event):
+        print(json.dumps(event, ensure_ascii=False, allow_nan=False), flush=True)
+
+    translator = LiveTranslation(args.direction, args.model_dir, output)
+    try:
+        for line in sys.stdin:
+            event = json.loads(line)
+            if event.get('type') == 'run_end':
+                translator.close()
+                output(event)
+                break
+            translator.accept(event)
+    finally:
+        translator.close()
+
+
+if __name__ == '__main__':
+    main()
