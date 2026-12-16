@@ -444,7 +444,10 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaises(ProcessLookupError):
                 os.kill(kill.call_args.args[0], 0)
             log.seek(0)
-            self.assertIn("host memory pressure level 2", log.read())
+            diagnostic = log.read()
+            self.assertIn("host memory pressure level 2", diagnostic)
+            self.assertRegex(diagnostic, r"process-tree RSS: \d+ bytes, sampled peak: \d+ bytes")
+            self.assertRegex(diagnostic, r"elapsed: \d+\.\d+ seconds")
 
     def test_memory_pressure_measurement_is_explicit(self):
         with mock.patch("provenance.sys.platform", "darwin"), mock.patch("provenance.subprocess.run") as run:

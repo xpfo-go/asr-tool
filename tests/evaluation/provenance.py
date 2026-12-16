@@ -120,7 +120,9 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
                         pressure_peak = max(pressure_peak or level, level)
                         if level != 1:
                             message = (f"macOS host memory pressure level {level} is elevated; "
-                                       "stopping evaluation to preserve host responsiveness")
+                                       "stopping evaluation to preserve host responsiveness "
+                                       f"(process-tree RSS: {rss} bytes, sampled peak: {peak} bytes, "
+                                       f"elapsed: {time.monotonic() - started:.2f} seconds)")
                             print(message, file=log, flush=True)
                             raise MemoryError(message)
                 if max_rss_bytes is not None and rss > max_rss_bytes:

@@ -59,6 +59,8 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 
 随后分别复跑 `ascend-spk12-ses2` 和 `ascend-spk12-ses3`，两次均因系统内存压力达到 2 停止，未生成分数。运行日志保存在 `.cache/evaluation/macos-firered-gap-fbac61f/`。后续实验需测量并控制候选自身的峰值内存。
 
+评测器增加中止时的进程树 RSS、采样峰值和已运行时长，原有内存保护仍生效。62 项 Python 评测测试通过。用同一二进制和权重禁网复跑 `ascend-spk12-ses2`，在首个窗口完成前、运行 5.21 秒时触发压力级别 2。当时 RSS 为 657,375,232 字节，采样峰值为 1,670,283,264 字节。候选已打印模型元数据，未交付完整稿件，因此无 CER。采样峰值只覆盖本次中止前的进程树，无法由此确定系统压力来源或推算完整推理峰值。证据位于 `.cache/evaluation/macos-firered-memory-diagnostic-spk12-ses2/`，清单 SHA-256 为 `072c772cc3275f9896613846c0eabb8011d8a247b9270ba782f6300d4d9ae0f1`。
+
 已存档的完整 11 组 FireRed gap 开发报告与当前 Metal 基线使用相同的 11 个参考哈希。历史 FireRed 得分为 13.65%（868 / 6361），峰值 RSS 1.95 GiB；当前 Whisper Metal 为 23.96%（1524 / 6361），峰值 RSS 1.18 GiB。
 
 | 完整开发组记录 | CER | 总耗时 | 音频总时长 | 实时因子 | 进程树峰值 RSS |
