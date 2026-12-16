@@ -10,6 +10,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <fcntl.h>
@@ -112,6 +113,16 @@ pid_t start_transcriber(const FileTask& task, const std::filesystem::path& targe
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
 
+    const std::string parent_variable = "ASR_INTERNAL_TASK_PARENT_PID=";
+    std::vector<std::string> environment;
+    for (char** entry = environ; *entry; ++entry) {
+        if (std::string_view(*entry).rfind(parent_variable, 0) != 0) environment.emplace_back(*entry);
+    }
+    environment.push_back(parent_variable + std::to_string(getpid()));
+    std::vector<char*> envp;
+    for (auto& entry : environment) envp.push_back(entry.data());
+    envp.push_back(nullptr);
+
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
     require_spawn(posix_spawn_file_actions_init(&actions));
@@ -127,7 +138,7 @@ pid_t start_transcriber(const FileTask& task, const std::filesystem::path& targe
     require_spawn(posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP));
     require_spawn(posix_spawnattr_setpgroup(&attributes, 0));
     pid_t pid;
-    require_spawn(posix_spawn(&pid, executable.c_str(), &actions, &attributes, argv.data(), environ));
+    require_spawn(posix_spawn(&pid, executable.c_str(), &actions, &attributes, argv.data(), envp.data()));
     return pid;
 }
 

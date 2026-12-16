@@ -22,8 +22,10 @@
 #include <cerrno>
 #include <csignal>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -503,7 +505,21 @@ int main(int argc, char* argv[]) try {
 #ifdef __APPLE__
     std::signal(SIGINT, request_file_cancel);
     std::signal(SIGTERM, request_file_cancel);
-    cancelled = [] { return file_cancel_requested.load(std::memory_order_relaxed); };
+    // A task worker retains the lease after its controller dies until cancellation completes.
+    pid_t task_parent = 0;
+    if (const char* value = std::getenv("ASR_INTERNAL_TASK_PARENT_PID")) {
+        char* end = nullptr;
+        errno = 0;
+        const long parsed = std::strtol(value, &end, 10);
+        if (errno == 0 && end != value && *end == '\0' && parsed > 1 &&
+            parsed <= std::numeric_limits<pid_t>::max()) {
+            task_parent = static_cast<pid_t>(parsed);
+        }
+    }
+    cancelled = [task_parent] {
+        return file_cancel_requested.load(std::memory_order_relaxed) ||
+               (task_parent != 0 && getppid() != task_parent);
+    };
 #endif
     Backend backend = detect_backend();
 
