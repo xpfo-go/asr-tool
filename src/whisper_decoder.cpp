@@ -1,7 +1,10 @@
 #include "whisper_decoder.hpp"
 
+#include <whisper.h>
+
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 namespace {
 constexpr double SAMPLE_RATE = 16000.0;
@@ -9,7 +12,24 @@ constexpr double SAMPLE_RATE = 16000.0;
 
 namespace whisper_decoder {
 
-std::vector<whisper_token> tokenize(whisper_context* ctx, const std::string& text) {
+Decoder::Decoder(const std::string& model_path, Backend backend, bool acoustic_timestamps) {
+    auto params = whisper_context_default_params();
+    params.use_gpu = backend != Backend::CPU;
+    if (acoustic_timestamps) {
+        params.flash_attn = false;
+        params.dtw_token_timestamps = true;
+        params.dtw_aheads_preset = std::filesystem::path(model_path).filename().string().find("turbo") != std::string::npos
+            ? WHISPER_AHEADS_LARGE_V3_TURBO : WHISPER_AHEADS_LARGE_V3;
+    }
+    ctx_ = whisper_init_from_file_with_params(model_path.c_str(), params);
+}
+
+Decoder::~Decoder() {
+    if (ctx_) whisper_free(ctx_);
+}
+
+std::vector<int32_t> Decoder::tokenize(const std::string& text) const {
+    auto* ctx = ctx_;
     if (text.empty()) {
         return {};
     }
@@ -26,10 +46,10 @@ std::vector<whisper_token> tokenize(whisper_context* ctx, const std::string& tex
     return tokens;
 }
 
-DecodeResult decode(whisper_context* ctx, const float* samples, int count,
-                    const std::string& language, const std::vector<whisper_token>& prompt,
-                    const DecodingSettings& settings, int beam_size, int previous_language,
-                    const CancellationCheck& cancelled) {
+DecodeResult Decoder::decode(const float* samples, int count, const std::string& language,
+                             const std::vector<int32_t>& prompt, const DecodingSettings& settings,
+                             int beam_size, int previous_language, const CancellationCheck& cancelled) {
+    auto* ctx = ctx_;
     check_cancelled(cancelled);
     DecodeResult result;
     auto params = whisper_full_default_params(beam_size > 0 ? WHISPER_SAMPLING_BEAM_SEARCH

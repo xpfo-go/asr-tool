@@ -16,8 +16,6 @@
 namespace {
 
 using whisper_decoder::DecodeResult;
-using whisper_decoder::decode;
-using whisper_decoder::tokenize;
 
 constexpr double SAMPLE_RATE = 16000.0;
 #ifdef ASR_EXPERIMENT_VAD_THRESHOLD
@@ -28,7 +26,7 @@ constexpr float VAD_THRESHOLD = 0.5f;
 
 struct WindowResult {
     DecodeResult decoded;
-    std::vector<whisper_token> prompt;
+    std::vector<int32_t> prompt;
     std::vector<std::string> reasons;
     bool local_review = false;
 };
@@ -55,7 +53,7 @@ void record_review(TranscriptionResult& result, const SpeechWindow& window,
 }  // namespace
 
 struct Transcriber::Impl {
-    whisper_context* ctx = nullptr;
+    std::unique_ptr<whisper_decoder::Decoder> decoder;
     using Vad = std::unique_ptr<whisper_vad_context, decltype(&whisper_vad_free)>;
     Vad vad{nullptr, whisper_vad_free};
     std::string language;
@@ -63,12 +61,6 @@ struct Transcriber::Impl {
     std::filesystem::path model_path;
     bool speakers = true;
     DecodingSettings decoding_settings;
-
-    ~Impl() {
-        if (ctx) {
-            whisper_free(ctx);
-        }
-    }
 };
 
 Transcriber::Transcriber(const std::string& model_path, const std::string& language,
@@ -97,16 +89,8 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
         error_message_ = "本地 VAD 模型缺失或损坏，请运行 asr-tool --prepare-models";
         return;
     }
-    auto params = whisper_context_default_params();
-    params.use_gpu = backend != Backend::CPU;
-    if (speakers) {
-        params.flash_attn = false;
-        params.dtw_token_timestamps = true;
-        params.dtw_aheads_preset = impl_->model_path.filename().string().find("turbo") != std::string::npos
-            ? WHISPER_AHEADS_LARGE_V3_TURBO : WHISPER_AHEADS_LARGE_V3;
-    }
-    impl_->ctx = whisper_init_from_file_with_params(model_path.c_str(), params);
-    if (!impl_->ctx) {
+    impl_->decoder = std::make_unique<whisper_decoder::Decoder>(model_path, backend, speakers);
+    if (!impl_->decoder->is_ready()) {
         error_message_ = "无法加载模型: " + model_path;
         return;
     }
@@ -221,12 +205,12 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     }
     result.language = impl_->language;
     (void)fprintf(stderr, "[INFO] 转写语言: %s（保留原语言）\n", impl_->language.c_str());
-    auto user_prompt = tokenize(impl_->ctx, impl_->prompt);
+    auto user_prompt = impl_->decoder->tokenize(impl_->prompt);
     if (user_prompt.size() > 160) {
         user_prompt.erase(user_prompt.begin(), user_prompt.end() - 160);
         result.warnings.push_back("prompt 超过 160 tokens，仅使用末尾术语；请缩短提示文本");
     }
-    std::vector<whisper_token> history;
+    std::vector<int32_t> history;
     std::vector<WindowResult> first_pass;
     first_pass.reserve(windows.size());
     double previous_end = -10000.0;
@@ -241,9 +225,9 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
         const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
         const auto& settings = impl_->decoding_settings;
-        auto decoded = decode(impl_->ctx, samples.data() + begin, static_cast<int>(end - begin),
-                              impl_->language, prompt, impl_->decoding_settings,
-                              0, previous_language, cancelled);
+        auto decoded = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
+                                              impl_->language, prompt, impl_->decoding_settings,
+                                              0, previous_language, cancelled);
         ++result.decoded_windows;
         const int confident_language = decoded.confident_language;
         bool review = !decoded.success || decoded.confidence < settings.review_threshold || decoded.repetitive;
@@ -251,9 +235,9 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
         if (review) {
             ++result.retried_windows;
-            const auto retry = decode(impl_->ctx, samples.data() + begin, static_cast<int>(end - begin),
-                                      decoded.success ? decoded.language : impl_->language, prompt,
-                                      settings, settings.retry_beam_size, -1, cancelled);
+            const auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
+                                                      decoded.success ? decoded.language : impl_->language, prompt,
+                                                      settings, settings.retry_beam_size, -1, cancelled);
             const auto guard = decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "";
             const bool safe = guard.empty();
             const bool score_supported =
@@ -284,8 +268,8 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         if (correction_rejected) reasons.push_back("correction_rejected");
         append_decoded_window(result, decoded.tokens, window, turns, decoded.confidence,
                                reasons);
-        history = review || !settings.history_prompt ? std::vector<whisper_token>{}
-                         : tokenize(impl_->ctx, result.full_text.substr(accepted_begin));
+        history = review || !settings.history_prompt ? std::vector<int32_t>{}
+                         : impl_->decoder->tokenize(result.full_text.substr(accepted_begin));
         if (i == 0) result.language = decoded.language;
         else if (result.language != decoded.language) result.language = "mixed";
         if (history.size() > 64) {
@@ -312,8 +296,9 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
             const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
             const auto& settings = impl_->decoding_settings;
-            auto retry = decode(impl_->ctx, samples.data() + begin, static_cast<int>(end - begin),
-                                decoded.language, saved.prompt, settings, settings.retry_beam_size, -1, cancelled);
+            auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
+                                                decoded.language, saved.prompt, settings,
+                                                settings.retry_beam_size, -1, cancelled);
             const auto guard = correction_rejection_reason(decoded.text, retry.text);
             const bool safe = guard.empty();
             const bool local_support = retry.confidence >= decoded.confidence &&

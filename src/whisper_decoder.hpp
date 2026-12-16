@@ -2,10 +2,11 @@
 
 #include "cancellation.hpp"
 #include "meeting.hpp"
-#include <whisper.h>
-
+#include <cstdint>
 #include <string>
 #include <vector>
+
+struct whisper_context;
 
 namespace whisper_decoder {
 
@@ -21,10 +22,21 @@ struct DecodeResult {
     int confident_language = -1;
 };
 
-std::vector<whisper_token> tokenize(whisper_context* ctx, const std::string& text);
-DecodeResult decode(whisper_context* ctx, const float* samples, int count,
-                    const std::string& language, const std::vector<whisper_token>& prompt,
-                    const DecodingSettings& settings, int beam_size, int previous_language,
-                    const CancellationCheck& cancelled);
+class Decoder {
+public:
+    Decoder(const std::string& model_path, Backend backend, bool acoustic_timestamps);
+    ~Decoder();
+    Decoder(const Decoder&) = delete;
+    Decoder& operator=(const Decoder&) = delete;
+
+    bool is_ready() const { return ctx_ != nullptr; }
+    std::vector<int32_t> tokenize(const std::string& text) const;
+    DecodeResult decode(const float* samples, int count, const std::string& language,
+                        const std::vector<int32_t>& prompt, const DecodingSettings& settings,
+                        int beam_size, int previous_language, const CancellationCheck& cancelled);
+
+private:
+    whisper_context* ctx_ = nullptr;
+};
 
 }  // namespace whisper_decoder
