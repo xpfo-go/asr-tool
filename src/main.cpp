@@ -508,6 +508,9 @@ int main(int argc, char* argv[]) try {
     if (!prompt.empty()) {
         (void)printf("[INFO] Prompt: %s\n", prompt.c_str());
     }
+    // Task workers redirect stdout to stderr, where model initialization also logs.
+    // Flush the complete prompt before that logging starts.
+    (void)fflush(stdout);
 
     check_cancelled(cancelled);
     Transcriber transcriber(model_path.string(), language, prompt, backend, speakers);
