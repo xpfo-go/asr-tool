@@ -1874,6 +1874,50 @@ streaming latency; it adds no new product dependency or user-facing setting.
 
 ## Local live replay (2026-10-16)
 
+### Live endpoint screening (2026-12-17)
+
+On the M2 Pro, two experimental builds changed only the streaming endpoint
+settings. The review model was Whisper large-v3-turbo Q8 and the streaming
+model was the existing bilingual Zipformer. Each recording was replayed once
+at audio speed with networking denied and memory pressure at level 1. The
+replay calls the shared streaming and review pipeline, without a microphone or
+the CLI stop deadline. The 10-second baseline for speaker 12 was rerun with
+the same evaluator and build; the other baseline scores are the earlier
+three-case screen below, using the same model pair.
+
+| Development recording | Baseline final CER | 18-second endpoint final CER | Baseline final WER | 18-second final WER |
+| --- | ---: | ---: | ---: | ---: |
+| spk12-ses1 | 87/387 (22.48%) | 75/387 (19.38%) | 34/67 (50.75%) | 36/67 (53.73%) |
+| spk7-ses2 | 80/354 (22.60%) | 88/354 (24.86%) | 36/62 (58.06%) | 37/62 (59.68%) |
+| spk7-ses3 | 57/214 (26.64%) | 57/214 (26.64%) | 13/16 (81.25%) | 13/16 (81.25%) |
+
+The longer endpoint changed rule 3 from 10 to 18 seconds, leaving the 20-second
+review queue limit and all other settings intact. The second recording's
+provisional CER was 70/354 (19.77%), while accepted reviews brought the final
+to 88/354. The review queue peaked at 18.4, 18.4 and 19.12 seconds across the
+three recordings. Endpoint-to-final p95 was 1.58, 2.43 and 1.59 seconds,
+respectively. These timings exclude waiting for an endpoint. The longer rule
+is not adopted because quality regressed on one recording and the samples do
+not establish the latency or queue behavior of long continuous speech.
+
+A separate build changed rule 2 trailing silence from 1.6 to 0.8 seconds.
+On spk12-ses1 it produced 14 utterances and final CER 118/387 (30.49%),
+compared with seven utterances and 87/387 (22.48%) for the paired baseline.
+Its final WER was 36/67 (53.73%) and endpoint-to-final p95 was 2.11 seconds,
+against 34/67 (50.75%) and 2.10 seconds for the baseline. This setting is not
+adopted. Both experiments retain the original references and have not been
+tested on independent acceptance data.
+
+Reports, event streams, manifests and resource measurements are retained under
+`.cache/evaluation/live-endpoint-silence-08-dev/`,
+`live-endpoint-silence-16-paired-dev/`, `live-endpoint-length-18-dev/` and
+`live-endpoint-length-18-spk7-dev/`. Experimental source and binaries are in
+`live-endpoint-silence-probe/` and `live-endpoint-length-probe/` under the same
+directory. The baseline, shorter-silence and longer-endpoint binaries have
+SHA-256 `9784973f78f4398479fae6ff230fc1f066bf6a4a06b56aa079bfbdfde9d3be67`,
+`400bec84e22e0f34c71e9955112bc22c7104ac68ba8bce0a1763c8d86fdf3918` and
+`6aef52cf7c0288835ded258dedc5af37e8e85512c51f4d090c50424503b7a629`.
+
 The initial live path was screened with paced replays of three ASCEND
 development cases. The replay used the production streaming Zipformer bilingual
 model for provisional text and the local `ggml-large-v3-turbo-q8_0.bin` model
