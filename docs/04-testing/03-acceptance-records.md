@@ -51,7 +51,7 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 | `decoder.int8.onnx` | SHA-256 `b840ce7196ae4a14d05ae84bbf56082b6b61ccec5610fda907dddbcea37354ff` |
 | `tokens.txt` | Git blob `50ac9cbd43d638b58f875e90b118ad8c9be51718` |
 
-下载断点在 `.cache/evaluation/firered-aed-int8-models/`。校验后使用 `tests/evaluation/evaluate.py run --candidate firered-aed --no-speakers --deny-network --cases 'ascend-*-mixed-dev'` 和新的 `--label`，指定该模型目录及候选二进制。完成开发组复现后再用独立组与 Turbo 同条件对照。
+下载断点在 `.cache/evaluation/firered-aed-int8-models/`。后续续传将编码器推进至 108,859,483 字节，60 秒传输超时，下一次镜像请求返回 HTTP 429。编码器和解码器均未完整，尚未做哈希验证或推理。恢复后使用 `tests/evaluation/evaluate.py run --candidate firered-aed --no-speakers --deny-network --cases 'ascend-*-mixed-dev'` 和新的 `--label`，指定该模型目录及候选二进制。完成开发组复现后再用独立组与 Turbo 同条件对照。
 
 ## 2026-12-16 macOS 会议稿回听
 
