@@ -2736,3 +2736,52 @@ row 4620 with both pads emitted errors for 0–2.72 and 2.72–5.44 seconds and
 skipped the final silent interval. The output is retained as
 `.cache/evaluation/stream-padding-dev/source-unavailable.json`. This makes the
 omission visible; it does not recover the unaccepted speech.
+
+### Eight-language streaming model screen (2026-12-17)
+
+The Sherpa ONNX conversion of PengChengStarling was compared with the current
+Chinese-English Zipformer as a possible first-pass recognizer. Its source model
+card lists eight languages and declares Apache-2.0. The conversion repository
+does not state its own license, so its distribution terms still need independent
+verification. The conversion's pinned repository revision was
+`c6726c1147387ad2a11148b33973135d92a55e6c`. Downloaded LFS model files matched
+their published SHA-256 values. [Conversion](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10) · [Source model card](https://huggingface.co/stdo/PengChengStarling)
+
+Both candidates ran with Sherpa ONNX 1.13.8, two CPU threads, modified beam
+search, four paths and the same endpoint thresholds as the live code. Audio
+was fed in 160 ms chunks without wall-clock pacing, with a one-second flush at
+each endpoint. This isolated first-pass screen excludes review, microphone,
+translation, hotwords and concurrent workloads. It is not a live latency or
+end-to-end product benchmark. Both runs denied network access.
+
+On the same 30 CoVoST 2 English development recordings, normalized chronological
+WER was 150/333 (45.05%) for the current model and 146/333 (43.84%) for
+PengChengStarling. The candidate improved some sentences but inserted other
+languages into others. Total inference time for the fixed audio was 8.33 and
+16.91 seconds respectively. Sampled peak process-tree RSS was 491,814,912 and
+688,685,056 bytes. Neither model reached a quality level suitable for declaring
+the translation scenario accepted.
+
+On three existing ASCEND mixed-speech development recordings, the candidate
+materially regressed two cases:
+
+| Case | Current first-pass CER | Candidate first-pass CER |
+|---|---:|---:|
+| spk12-ses1 | 130/387 (33.59%) | 129/387 (33.33%) |
+| spk12-ses2 | 352/1402 (25.11%) | 745/1402 (53.14%) |
+| spk12-ses3 | 272/712 (38.20%) | 477/712 (67.00%) |
+
+The corresponding English-word errors were 35/65, 84/199 and 53/97 for the
+current model, versus 37/65, 150/199 and 94/97 for the candidate. Sampled peak
+RSS was 436,273,152 and 723,058,688 bytes. All four model runs observed memory
+pressure level 1. This screen retains the current default. The small development
+sets cannot establish general model ranking or acceptance performance.
+
+Scripts, model checks, input WAVs, outputs and resource logs are retained under
+`.cache/evaluation/starling-stream-screen/`, with model files under
+`.cache/evaluation/starling-stream-model/`. English output SHA-256 values are
+`4b1f486b369e9977bca969dd3934b1ea1110c3de22221e1b313b264bc02e40bd` and
+`92cf7fe8408759f18ffa1efada47df1aebd3953758f2d503c6e06e08b7b5bbf2`.
+Mixed output SHA-256 values are
+`149c6c7c5853764ea5b0e5d58ba32c91f32e0e27f02feccf2bc7258aa09b9639` and
+`4bd02967a0d41745b10702e424ddd2d5cfe652f4182f2c1d556af11a31818fc5`.
