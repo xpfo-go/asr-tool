@@ -46,8 +46,12 @@ std::vector<int32_t> Decoder::tokenize(const std::string& text) const {
     return tokens;
 }
 
+bool Decoder::prompt_truncated(const std::string& text) const {
+    return tokenize(text).size() > 160;
+}
+
 DecodeResult Decoder::decode(const float* samples, int count, const std::string& language,
-                             const std::vector<int32_t>& prompt, const DecodingSettings& settings,
+                             const PromptContext& prompt, const DecodingSettings& settings,
                              int beam_size, const std::string& previous_language,
                              const CancellationCheck& cancelled) {
     auto* ctx = ctx_;
@@ -77,8 +81,13 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
     params.print_realtime = false;
     params.print_timestamps = false;
     params.token_timestamps = true;
-    params.prompt_tokens = prompt.data();
-    params.prompt_n_tokens = static_cast<int>(prompt.size());
+    auto history = tokenize(prompt.history);
+    if (history.size() > 64) history.erase(history.begin(), history.end() - 64);
+    auto terms = tokenize(prompt.terms);
+    if (terms.size() > 160) terms.erase(terms.begin(), terms.end() - 160);
+    history.insert(history.end(), terms.begin(), terms.end());
+    params.prompt_tokens = history.data();
+    params.prompt_n_tokens = static_cast<int>(history.size());
     params.beam_search.beam_size = beam_size > 0 ? beam_size : 5;
     params.abort_callback = [](void* context) noexcept {
         const auto& check = *static_cast<const CancellationCheck*>(context);

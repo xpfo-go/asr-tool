@@ -10,6 +10,11 @@ struct whisper_context;
 
 namespace whisper_decoder {
 
+struct PromptContext {
+    std::string history;
+    std::string terms;
+};
+
 struct DecodeResult {
     std::vector<TimedText> tokens;
     std::vector<ScoredToken> scores;
@@ -30,13 +35,14 @@ public:
     Decoder& operator=(const Decoder&) = delete;
 
     bool is_ready() const { return ctx_ != nullptr; }
-    std::vector<int32_t> tokenize(const std::string& text) const;
+    bool prompt_truncated(const std::string& text) const;
     DecodeResult decode(const float* samples, int count, const std::string& language,
-                        const std::vector<int32_t>& prompt, const DecodingSettings& settings,
+                        const PromptContext& prompt, const DecodingSettings& settings,
                         int beam_size, const std::string& previous_language,
                         const CancellationCheck& cancelled);
 
 private:
+    std::vector<int32_t> tokenize(const std::string& text) const;
     whisper_context* ctx_ = nullptr;
 };
 

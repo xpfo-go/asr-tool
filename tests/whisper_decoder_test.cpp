@@ -7,6 +7,9 @@
 #include <type_traits>
 
 int main() {
+    whisper_decoder::PromptContext context{"earlier speech", "special terms"};
+    if (context.history != "earlier speech" || context.terms != "special terms")
+        throw std::runtime_error("Prompt context must preserve text separately");
     static_assert(std::is_same_v<decltype(whisper_decoder::DecodeResult{}.confident_language), std::string>,
                   "Language evidence must use a portable language code");
     for (int id = 0; id <= whisper_lang_max_id(); ++id) {

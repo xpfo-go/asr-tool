@@ -27,7 +27,7 @@ constexpr float VAD_THRESHOLD = 0.5f;
 
 struct WindowResult {
     DecodeResult decoded;
-    std::vector<int32_t> prompt;
+    whisper_decoder::PromptContext prompt;
     std::vector<std::string> reasons;
     bool local_review = false;
 };
@@ -196,12 +196,10 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     }
     result.language = impl_->language;
     (void)fprintf(stderr, "[INFO] 转写语言: %s（保留原语言）\n", impl_->language.c_str());
-    auto user_prompt = impl_->decoder->tokenize(impl_->prompt);
-    if (user_prompt.size() > 160) {
-        user_prompt.erase(user_prompt.begin(), user_prompt.end() - 160);
+    if (impl_->decoder->prompt_truncated(impl_->prompt)) {
         result.warnings.push_back("prompt 超过 160 tokens，仅使用末尾术语；请缩短提示文本");
     }
-    std::vector<int32_t> history;
+    std::string history;
     std::vector<WindowResult> first_pass;
     first_pass.reserve(windows.size());
     double previous_end = -10000.0;
@@ -211,8 +209,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         if (window.audio.start_ms - previous_end > 5000.0) {
             history.clear();
         }
-        auto prompt = history;
-        prompt.insert(prompt.end(), user_prompt.begin(), user_prompt.end());
+        whisper_decoder::PromptContext prompt{history, impl_->prompt};
         const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
         const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
         const auto& settings = impl_->decoding_settings;
@@ -259,13 +256,10 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         if (correction_rejected) reasons.push_back("correction_rejected");
         append_decoded_window(result, decoded.tokens, window, turns, decoded.confidence,
                                reasons);
-        history = review || !settings.history_prompt ? std::vector<int32_t>{}
-                         : impl_->decoder->tokenize(result.full_text.substr(accepted_begin));
+        history = review || !settings.history_prompt ? std::string{}
+                         : result.full_text.substr(accepted_begin);
         if (i == 0) result.language = decoded.language;
         else if (result.language != decoded.language) result.language = "mixed";
-        if (history.size() > 64) {
-            history.erase(history.begin(), history.end() - 64);
-        }
         previous_end = window.audio.end_ms;
         first_pass.push_back({std::move(decoded), std::move(prompt), std::move(reasons), local_review});
         (void)fprintf(stderr, "[INFO] 转写: %zu/%zu (%.0f%%)%s\n", i + 1, windows.size(),

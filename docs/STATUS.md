@@ -13,7 +13,7 @@
 | 桌面纠错与 helper | 音频复核超时保留原稿，混说回放的停录到出稿约 1 秒。复用流式模型后，出稿到下一轮就绪的五轮中位为 446 毫秒。Gemma 3 4B 与 Qwen3 0.6B Q8 在同一 12 段开发稿上都没有 CER 净收益；Qwen 会议响应未通过结构验证，原稿保留 | 修复本地模型的结构化输出并用更大样本计算净收益和误改率。测量真实松键延迟及冷暖启动 |
 | 持续验证与分发 | CI 增加 `macos/**` 触发，macOS 构建步骤执行 Swift 测试、桌面组装和签名校验 | 核对远程 CI 结果。当前包用于本机验收。 [CI](../.github/workflows/ci-build-all.yml) |
 
-文件转写的 Whisper 模型上下文、分词和单窗口解码已移至 `src/whisper_decoder.*`，跨窗口语言上下文使用语言代码。Whisper 与 ONNX VAD 已实现共同检测接口，默认使用 Whisper VAD。两者在同一 12 秒音频和转写器中均产生稿件，模拟检测空结果、失败和取消均已验证。默认 CLI 在 75.48 秒录音上的完整结果与重构前一致。现有转写流程仍使用 Whisper 专属 token，ASR 替换仍需能力契约及第二个真实模型的同流程验证。 [VAD 验证](04-testing/03-acceptance-records.md#2026-12-17-vad-替换的转写流程验证) · [语言上下文验证](04-testing/03-acceptance-records.md#2026-12-17-语言上下文边界)
+文件转写的 Whisper 模型上下文、分词和单窗口解码已移至 `src/whisper_decoder.*`，跨窗口语言与提示上下文以文字传递，Whisper 内部处理分词和长度限制。Whisper 与 ONNX VAD 已实现共同检测接口，默认使用 Whisper VAD。两者在同一 12 秒音频和转写器中均产生稿件，模拟检测空结果、失败和取消均已验证。默认 CLI 在 75.48 秒录音及普通、超长术语提示下的完整结果与重构前一致。ASR 替换仍需模型无关的解码能力契约及第二个真实模型的同流程验证。 [VAD 验证](04-testing/03-acceptance-records.md#2026-12-17-vad-替换的转写流程验证) · [提示上下文验证](04-testing/03-acceptance-records.md#2026-12-17-提示上下文边界)
 
 ## 下一轮顺序
 
