@@ -21,7 +21,8 @@ public:
 
     TranscriptionResult transcribe(const std::filesystem::path& audio_path,
                                    const CancellationCheck& cancelled = {});
-    TranscriptionResult transcribe_samples(const std::vector<float>& samples);
+    TranscriptionResult transcribe_samples(const std::vector<float>& samples,
+                                           const CancellationCheck& cancelled = {});
 
     bool is_ready() const { return ready_; }
     std::string error_message() const { return error_message_; }

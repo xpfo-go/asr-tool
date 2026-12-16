@@ -1,5 +1,13 @@
 # 验收记录
 
+## 2026-12-17 实时 CLI 复核截止时间
+
+CLI 停止采音后为复核设置 1 秒预算。到期的段落以原稿和 `review_deadline` 发出一次 final，再发送 `run_end`，并通过解码器取消回调请求中止在途推理。新增单元测试验证实时样本的取消回调传递到解码器。
+
+M2 Pro 禁网入口测试以替身采集器送入 1 秒静音并触发停止，同时注入 6 秒复核延迟。修改前等待约 6 秒才输出结束事件。修改后，模拟可响应取消的复核从停止到结束事件为 1.006 秒、到进程退出为 1.226 秒；模拟不可中断复核分别为 1.006 秒和 6.582 秒。两种情形各产生一次 final，结束事件之后没有新事件。实际 Whisper 推理被取消的耗时、真实麦克风停止到进程退出的分布以及不可中断适配器的隔离仍待验证。测试命令为 `python3 tests/live_cli_review_deadline.py <构建目录> <模型目录> <cooperative或uncooperative>`，需要 arm64 macOS Unix Makefiles 构建。
+
+标准输出和文件输出另以公开 S1 回放，均有两个 final、保留关键句，文件以 `completed` 结束，目标文件竞争对照保留原文件。麦克风启动失败回归及 15 项 CTest 通过。实验日志在 `.cache/evaluation/live-cli-deadline-*.log` 和 `.cache/evaluation/live-cli-deadline-normal/`。
+
 ## 2026-12-17 实时 CLI 采集启动失败
 
 在 M2 Pro macOS 上，用替身采集器让实际 CLI 入口的 `start()` 返回失败。修改前回归测试只收到 `run_start`，修改后标准输出和 `-o` 文件均依次给出 `run_start`、`run_end`，结束状态为 `failed`、错误为 `capture_failed`，退出码为 4。测试使用真实本地识别模型，禁网运行，采集失败由替身注入。入口测试需要 arm64 macOS 的 Unix Makefiles 构建、更新后的 `asr_tool` 目标及已准备的模型目录，运行 `python3 tests/live_cli_start_failure.py <构建目录> <模型目录>`。

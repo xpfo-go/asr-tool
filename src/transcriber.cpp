@@ -130,10 +130,11 @@ TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_p
     }
 }
 
-TranscriptionResult Transcriber::transcribe_samples(const std::vector<float>& samples) {
+TranscriptionResult Transcriber::transcribe_samples(const std::vector<float>& samples,
+                                                    const CancellationCheck& cancelled) {
     // Live review already compares against the streaming result. Extra decoding
     // here would perturb the sampler used by the next live utterance.
-    return transcribe_samples_impl(samples, samples, false);
+    return transcribe_samples_impl(samples, samples, false, cancelled);
 }
 
 TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float>& samples,

@@ -48,8 +48,12 @@ public:
     bool prompt_truncated(const std::string&) const override { return false; }
     SpeechDecodeResult decode(const float*, int, const std::string&, const SpeechPromptContext&,
                               const DecodingSettings&, int, const std::string&,
-                              const CancellationCheck&) override {
+                              const CancellationCheck& cancelled) override {
         ++calls;
+        if (cancel_during_decode) {
+            *cancel_during_decode = true;
+            check_cancelled(cancelled);
+        }
         if (throw_retry && calls == 2) throw std::runtime_error("decoder unavailable");
         if (cancel_retry && calls == 2) throw OperationCancelled{};
         SpeechDecodeResult result;
@@ -73,6 +77,7 @@ public:
     bool weak_tokens = false;
     bool throw_retry = false;
     bool cancel_retry = false;
+    bool* cancel_during_decode = nullptr;
     int invalid_utf8_call = 0;
     bool split_utf8 = false;
 private:
@@ -102,6 +107,17 @@ int main(int argc, char** argv) {
     Transcriber transcriber("fake", "auto", "", Backend::CPU, false,
                             std::make_unique<Detector>(), std::move(decoder));
     if (!transcriber.is_ready()) throw std::runtime_error("Injected decoder must be usable");
+    bool cancel_live = false;
+    observed->cancel_during_decode = &cancel_live;
+    bool live_cancelled = false;
+    try {
+        transcriber.transcribe_samples(std::vector<float>(16000), [&] { return cancel_live; });
+    } catch (const OperationCancelled&) {
+        live_cancelled = true;
+    }
+    if (!live_cancelled) throw std::runtime_error("Live decoder must receive cancellation");
+    observed->cancel_during_decode = nullptr;
+    observed->calls = 0;
     const auto result = transcriber.transcribe_samples(std::vector<float>(16000));
     if (!result.success || result.full_text != "hello" || result.segments.size() != 1 ||
         result.segments[0].confidence || !result.segments[0].needs_review ||

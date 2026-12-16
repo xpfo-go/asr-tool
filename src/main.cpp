@@ -203,8 +203,10 @@ int run_live(const std::string& output_path, const std::string& language,
           << STREAMING_MODEL_DIRECTORY << "\"}\n";
     write_line(start.str());
 
+    std::atomic<bool> review_cancelled{false};
     auto review = [&](const std::vector<float>& audio) {
-        const TranscriptionResult result = reviewer.transcribe_samples(audio);
+        const TranscriptionResult result = reviewer.transcribe_samples(
+            audio, [&] { return review_cancelled.load(std::memory_order_relaxed); });
         if (!result.success) throw std::runtime_error(reviewer.error_message());
         bool reliable = true;
         bool broad = true;
@@ -239,6 +241,7 @@ int run_live(const std::string& output_path, const std::string& language,
         }
     }
     capture.stop();
+    const auto review_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     bool failed = !capture_started || capture.failed();
     auto outcome = failed ? LiveRunOutcome::CaptureFailed : LiveRunOutcome::Completed;
     if (failed) {
@@ -257,7 +260,7 @@ int run_live(const std::string& output_path, const std::string& language,
         failed = true;
     }
     try {
-        review_queue.finish();
+        review_queue.finish_until(review_deadline);
     } catch (const std::exception& error) {
         (void)fprintf(stderr, "[ERROR] 实时复核失败: %s\n", error.what());
         if (!failed) outcome = LiveRunOutcome::ReviewFailed;
@@ -267,6 +270,7 @@ int run_live(const std::string& output_path, const std::string& language,
         if (!failed) outcome = LiveRunOutcome::ReviewFailed;
         failed = true;
     }
+    review_cancelled.store(true, std::memory_order_relaxed);
     std::ostringstream end;
     write_live_end(end, received_samples.load(), review_queue.pending_samples(), outcome);
     write_line(end.str());
