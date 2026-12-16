@@ -75,6 +75,46 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ProcessLookupError):
                     os.kill(int(pid_file.read_text()), 0)
 
+    async def test_closed_stdout_worker_ignoring_termination_is_reaped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            recording = work / "audio.wav"
+            recording.write_bytes(b"test recording")
+            pid_file = work / "worker.pid"
+            worker = work / "worker.py"
+            worker.write_text(
+                "#!/usr/bin/python3\n"
+                "import os, signal, sys, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+                "sys.stderr.write('worker closed output\\n')\n"
+                "sys.stderr.flush()\n"
+                "os.close(1)\n"
+                "time.sleep(30)\n"
+            )
+            worker.chmod(0o700)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(SERVER), "--asr", str(worker), "--audio", str(recording)
+            ])
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                reaped = False
+                try:
+                    result = await asyncio.wait_for(
+                        client.call_tool("submit_file_task", {"recording_id": "1"}), timeout=8
+                    )
+                    self.assertTrue(result.isError)
+                    self.assertIn("worker closed output", result.content[0].text)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(pid_file.read_text()), 0)
+                    reaped = True
+                finally:
+                    if not reaped and pid_file.exists():
+                        try:
+                            os.kill(int(pid_file.read_text()), 9)
+                        except ProcessLookupError:
+                            pass
+
     async def test_read_only_session_with_paging_and_references(self):
         original = b"reference recording fixture"
         source = {"file_name": "recording.wav", "sha256": hashlib.sha256(original).hexdigest()}

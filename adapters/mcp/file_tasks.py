@@ -94,6 +94,12 @@ class FileTasks:
         if process.returncode is None:
             with suppress(ProcessLookupError):
                 process.terminate()
+            try:
+                # The native controller allows its transcription worker three seconds to exit.
+                await asyncio.wait_for(process.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                with suppress(ProcessLookupError):
+                    process.kill()
         await process.wait()
 
     @asynccontextmanager
