@@ -205,7 +205,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     std::vector<WindowResult> first_pass;
     first_pass.reserve(windows.size());
     double previous_end = -10000.0;
-    int previous_language = -1;
+    std::string previous_language;
     for (size_t i = 0; i < windows.size(); ++i) {
         const auto& window = windows[i];
         if (window.audio.start_ms - previous_end > 5000.0) {
@@ -220,7 +220,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
                                               impl_->language, prompt, impl_->decoding_settings,
                                               0, previous_language, cancelled);
         ++result.decoded_windows;
-        const int confident_language = decoded.confident_language;
+        const auto confident_language = decoded.confident_language;
         bool review = !decoded.success || decoded.confidence < settings.review_threshold || decoded.repetitive;
         bool correction_rejected = false;
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
@@ -228,7 +228,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             ++result.retried_windows;
             const auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
                                                       decoded.success ? decoded.language : impl_->language, prompt,
-                                                      settings, settings.retry_beam_size, -1, cancelled);
+                                                      settings, settings.retry_beam_size, {}, cancelled);
             const auto guard = decoded.success ? correction_rejection_reason(decoded.text, retry.text) : "";
             const bool safe = guard.empty();
             const bool score_supported =
@@ -251,7 +251,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             error_message_ = "片段转写失败，未生成完整结果: " + std::to_string(window.audio.start_ms / 1000.0) + "s";
             return result;
         }
-        if (!review && confident_language >= 0) previous_language = confident_language;
+        if (!review && !confident_language.empty()) previous_language = confident_language;
         const size_t accepted_begin = result.full_text.size();
         std::vector<std::string> reasons;
         if (decoded.confidence < settings.review_threshold) reasons.push_back("low_asr_confidence");
@@ -289,7 +289,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             const auto& settings = impl_->decoding_settings;
             auto retry = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
                                                 decoded.language, saved.prompt, settings,
-                                                settings.retry_beam_size, -1, cancelled);
+                                                settings.retry_beam_size, {}, cancelled);
             const auto guard = correction_rejection_reason(decoded.text, retry.text);
             const bool safe = guard.empty();
             const bool local_support = retry.confidence >= decoded.confidence &&

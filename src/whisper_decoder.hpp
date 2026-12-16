@@ -19,7 +19,7 @@ struct DecodeResult {
     double repetition = 0.0;
     bool repetitive = false;
     bool success = false;
-    int confident_language = -1;
+    std::string confident_language;
 };
 
 class Decoder {
@@ -33,7 +33,8 @@ public:
     std::vector<int32_t> tokenize(const std::string& text) const;
     DecodeResult decode(const float* samples, int count, const std::string& language,
                         const std::vector<int32_t>& prompt, const DecodingSettings& settings,
-                        int beam_size, int previous_language, const CancellationCheck& cancelled);
+                        int beam_size, const std::string& previous_language,
+                        const CancellationCheck& cancelled);
 
 private:
     whisper_context* ctx_ = nullptr;

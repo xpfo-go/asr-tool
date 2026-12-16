@@ -48,7 +48,8 @@ std::vector<int32_t> Decoder::tokenize(const std::string& text) const {
 
 DecodeResult Decoder::decode(const float* samples, int count, const std::string& language,
                              const std::vector<int32_t>& prompt, const DecodingSettings& settings,
-                             int beam_size, int previous_language, const CancellationCheck& cancelled) {
+                             int beam_size, const std::string& previous_language,
+                             const CancellationCheck& cancelled) {
     auto* ctx = ctx_;
     check_cancelled(cancelled);
     DecodeResult result;
@@ -62,9 +63,10 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
         std::vector<float> probabilities(whisper_lang_max_id() + 1, 0.0f);
         const int detected = whisper_lang_auto_detect(ctx, 0, params.n_threads, probabilities.data());
         if (detected < 0) return result;
-        const int selected = choose_language(probabilities, previous_language);
+        const int previous_id = previous_language.empty() ? -1 : whisper_lang_id(previous_language.c_str());
+        const int selected = choose_language(probabilities, previous_id);
         selected_language = whisper_lang_str(selected);
-        if (probabilities[detected] >= .8f) result.confident_language = detected;
+        if (probabilities[detected] >= .8f) result.confident_language = whisper_lang_str(detected);
         params.language = selected_language.c_str();
     }
     params.no_context = true;
