@@ -41,6 +41,18 @@ M2 Pro、16 GB、macOS 15.4.1。候选构建自 `1bffba6` 上的桌面工作区�
 
 CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和悬空链接 `meeting-2.txt`，候选保存为 `meeting-3.txt`，保留完整关键句、原录音、旧稿和链接。显式 `-o` 命中旧稿时在推理前返回 4，发布时使用独占操作处理并发占用。10 项 CTest 通过，覆盖硬链接、悬空链接、连续重名及其他失败路径。本机 CLI SHA-256 为 `3ae3d066dd923625de2cc89ba9f67b5e8ea713a597682511f9ded5db45d6d228`。该验证覆盖文件转写，实时 JSONL 和其他平台另行验证。 [测试用例](02-test-cases.md)
 
+### FireRed 中英混说对照准备
+
+已在 macOS 构建开发候选 `firered_aed_gap_candidate`。选用 int8、1.5 秒停顿切窗、贪心解码。历史 ASCEND 开发集 CER 为 13.65%，同组 Turbo 为 24.34%，因此先复现这条路径。固定 FireRed 导出版本 `374cff185e952c40fcf2f6da972a3b6cf340608d`。镜像接口给出以下文件身份，文件齐备并校验后再运行。编码器下载达到 15,509,111 字节后超时，解码器传输也只取得部分数据。本轮无新模型分数。 [历史同组对照](../EVALUATION.md#native-aed-beam-experiment) · [权重来源与许可](../THIRD_PARTY.md)
+
+| 文件 | 校验值 |
+| --- | --- |
+| `encoder.int8.onnx` | SHA-256 `54048d66b6e8f3c80ea7ce95efe794587b0fd81d7271651d0decd3803852ae82` |
+| `decoder.int8.onnx` | SHA-256 `b840ce7196ae4a14d05ae84bbf56082b6b61ccec5610fda907dddbcea37354ff` |
+| `tokens.txt` | Git blob `50ac9cbd43d638b58f875e90b118ad8c9be51718` |
+
+下载断点在 `.cache/evaluation/firered-aed-int8-models/`。校验后使用 `tests/evaluation/evaluate.py run --candidate firered-aed --no-speakers --deny-network --cases 'ascend-*-mixed-dev'` 和新的 `--label`，指定该模型目录及候选二进制。完成开发组复现后再用独立组与 Turbo 同条件对照。
+
 ## 2026-12-15 项目梳理与公开样本冒烟
 
 环境为 Apple Silicon M2 Pro、macOS 15.4.1，模型已缓存。源码基线为 `1144819` 加已有桌面工作区。CLI、helper 使用下表注明的本机产物。公开回放在系统进程配置中禁止网络，设备现场验证另行记录。
