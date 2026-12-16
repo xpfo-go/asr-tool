@@ -29,6 +29,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var inputInterrupted = false
     private var modelPreparation: Process?
     private var fileJob: FileTranscription?
+    private var meetingWindow: MeetingPlaybackWindow?
     private var focusObserver: NSObjectProtocol?
     private var replayStats: [String: Int] = [:]
     private var shortcutStarts = 0
@@ -223,6 +224,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func start() {
         guard state == .idle, modelPreparation == nil, fileJob == nil else { return }
+        meetingWindow?.stop()
         sessionID = UUID()
         let token = sessionID
         state = .starting
@@ -495,6 +497,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         transcribe(file: file)
     }
     private func transcribe(file: URL) {
+        meetingWindow?.stop()
         microphoneIndicator.hide()
         engine.shutdown(immediately: true)
         let job = FileTranscription()
@@ -506,17 +509,30 @@ final class AppController: NSObject, NSApplicationDelegate {
         job.completion = { [weak self] result in
             guard let self else { return }
             self.fileJob = nil
+            let fileReplay = argument("--file-replay") != nil
             switch result {
-            case .success(let (output, text, fallback)):
-                self.lastResult = text
-                self.panel.update(text: String(text.suffix(1800)), status: "转写完成", detail: output.lastPathComponent + (fallback ? " · 部分保留本地原文" : ""), active: false)
-                if argument("--file-replay") == nil { NSWorkspace.shared.activateFileViewerSelecting([output]) }
-                else { print("File replay: \(output.path); correction fallback: \(fallback)") }
+            case .success(let output):
+                self.lastResult = output.document.text
+                self.panel.window.orderOut(nil)
+                if !fileReplay || self.replayOutput != nil {
+                    self.meetingWindow?.close()
+                    let meetingWindow = MeetingPlaybackWindow(output: output)
+                    self.meetingWindow = meetingWindow
+                    NSApp.activate(ignoringOtherApps: true)
+                    meetingWindow.showWindow(nil)
+                    if fileReplay, let path = self.replayOutput, let window = meetingWindow.window {
+                        snapshot(window, to: path)
+                    }
+                }
+                if fileReplay {
+                    print("File replay: \(output.file.path); correction fallback: \(output.correctionFallback)")
+                }
             case .failure(let error):
                 self.panel.update(text: "", status: error is CancellationError ? "已取消" : "转写失败",
-                    detail: error is CancellationError ? "" : "请检查录音文件与本地模型", active: false)
+                    detail: (error as? MeetingPlaybackError)?.errorDescription ??
+                        (error is CancellationError ? "" : "请检查录音文件与本地模型"), active: false)
             }
-            if argument("--file-replay") != nil { self.quit() }
+            if fileReplay { self.quit() }
             else { self.launchEngine() }
         }
         let config = try? CorrectionMode.selected().resolve()

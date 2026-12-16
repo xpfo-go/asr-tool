@@ -3,12 +3,20 @@ import DictationCore
 
 @MainActor
 final class FileTranscription {
+    struct Output {
+        let file: URL
+        let document: MeetingDocument
+        let recording: MeetingRecording
+        let correctionFallback: Bool
+    }
+
     private var process: Process?
     private var task: Task<Void, Never>?
     var progress: ((String) -> Void)?
-    var completion: ((Result<(URL, String, Bool), Error>) -> Void)?
+    var completion: ((Result<Output, Error>) -> Void)?
     func start(file: URL, terms: String, configuration: CorrectionConfiguration?) {
         task = Task { @MainActor in
+            defer { self.process = nil }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -24,6 +32,8 @@ final class FileTranscription {
                 process.environment = environment
                 self.process = process
                 progress?("正在本地转写录音")
+                let recording = try await MeetingRecording.capture(file)
+                try Task.checkCancellation()
                 let status: Int32 = try await withCheckedThrowingContinuation { continuation in
                     process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
                     do { try process.run() } catch { continuation.resume(throwing: error) }
@@ -31,6 +41,7 @@ final class FileTranscription {
                 self.process = nil
                 try Task.checkCancellation()
                 guard status == 0 else { throw CocoaError(.fileReadUnknown) }
+                try await recording.verify()
                 var document = try MeetingDocument(data: Data(contentsOf: source))
                 var networkFailed = false
                 if let configuration {
@@ -55,7 +66,8 @@ final class FileTranscription {
                 try Task.checkCancellation()
                 let text = document.text
                 let output = try MeetingExport.save(text, beside: file)
-                completion?(.success((output, text, networkFailed)))
+                completion?(.success(Output(file: output, document: document, recording: recording,
+                                            correctionFallback: networkFailed)))
             } catch { completion?(.failure(error)) }
         }
     }

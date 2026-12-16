@@ -53,6 +53,12 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 
 下载断点在 `.cache/evaluation/firered-aed-int8-models/`。校验后使用 `tests/evaluation/evaluate.py run --candidate firered-aed --no-speakers --deny-network --cases 'ascend-*-mixed-dev'` 和新的 `--label`，指定该模型目录及候选二进制。完成开发组复现后再用独立组与 Turbo 同条件对照。
 
+## 2026-12-16 macOS 会议稿回听
+
+MTG-02 的桌面回听子项已有验证。M2 Pro、16 GB、macOS 15.4.1，签名候选在禁网环境转写 S1，显示 7 个带时间戳的段落并保存全文。用 `--file-replay <S1> --replay-output <截图.png>` 复现。桌面程序 SHA-256 为 `7b66c4195fb01d83b63e467e09cd40a487c6773f6fb11f6afa5f641de9bc75ad`。
+
+35 项 Swift 测试通过。新增测试用真实 WAV 和 AVPlayer 核对 0.500 秒定位、0.900 秒自然结束和同路径替换拒绝。桌面在转写前后核对源文件 SHA-256，回听前再次校验。当前支持 AVFoundation 可播放且时间轴从零开始的单音轨文件。界面已检查签名候选截图，实际鼠标点击、多人会议回听准确度、跨任务和 Agent 引用仍待验证。 [桌面使用](../../macos/README.md)
+
 ## 2026-12-15 项目梳理与公开样本冒烟
 
 环境为 Apple Silicon M2 Pro、macOS 15.4.1，模型已缓存。源码基线为 `1144819` 加已有桌面工作区。CLI、helper 使用下表注明的本机产物。公开回放在系统进程配置中禁止网络，设备现场验证另行记录。
