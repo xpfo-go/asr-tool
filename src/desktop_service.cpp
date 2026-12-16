@@ -86,8 +86,10 @@ int main(int argc, char** argv) {
                     write_live_event(std::cout, event);
                     std::cout.flush();
                 };
+                std::atomic<bool> review_cancelled{false};
                 LiveReviewQueue queue([&](const std::vector<float>& audio) {
-                    const auto result = reviewer.transcribe_samples(audio);
+                    const auto result = reviewer.transcribe_samples(
+                        audio, [&] { return review_cancelled.load(std::memory_order_relaxed); });
                     if (!result.success) throw std::runtime_error(reviewer.error_message());
                     bool reliable = true, broad = true;
                     std::string review_reason = "low_asr_confidence";
@@ -139,6 +141,7 @@ int main(int argc, char** argv) {
                 emit_status("capture_stopped");
                 streaming.finish();
                 queue.finish_until(review_deadline);
+                review_cancelled.store(true, std::memory_order_relaxed);
                 emit_status("run_end");
             }
         } catch (const std::exception& error) {
