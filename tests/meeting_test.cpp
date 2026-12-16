@@ -342,6 +342,7 @@ void test_output(const std::filesystem::path& directory) {
     result.speakers_available = true;
     result.duration_seconds = 2;
     result.decoding_settings.threads = 4;
+    result.decoding_settings.strategy = "greedy_search";
     result.decoding_settings.requested_language = "auto";
     result.decoding_settings.acoustic_timestamps = true;
     result.decoding_settings.speaker_aware_windows = true;
@@ -367,6 +368,7 @@ void test_output(const std::filesystem::path& directory) {
                   content.find("\"attribution_method\": \"local_embedding_review\"") != std::string::npos,
                   "acoustic speaker corrections must preserve their original label");
             check(content.find("\"decoding_settings\"") != std::string::npos &&
+                  content.find("\"strategy\": \"greedy_search\"") != std::string::npos &&
                   content.find("\"threads\": 4") != std::string::npos &&
                   content.find("\"vad_threshold\": 0.5") != std::string::npos &&
                   content.find("\"history_prompt\": true") != std::string::npos &&

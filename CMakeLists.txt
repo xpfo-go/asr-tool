@@ -291,6 +291,17 @@ if(BUILD_TESTING)
     target_include_directories(transcriber_decoder_test PRIVATE include)
     target_link_libraries(transcriber_decoder_test PRIVATE whisper asr_sherpa Threads::Threads)
     add_test(NAME transcriber_decoder COMMAND transcriber_decoder_test)
+    add_executable(firered_result_test tests/evaluation/firered_result_test.cpp src/meeting.cpp)
+    target_include_directories(firered_result_test PRIVATE include tests/evaluation)
+    add_test(NAME firered_result COMMAND firered_result_test)
+    if(APPLE)
+        add_executable(firered_transcriber_candidate EXCLUDE_FROM_ALL
+            tests/evaluation/firered_transcriber.cpp src/audio.cpp src/transcriber.cpp
+            src/speech_detector.cpp src/vad.cpp src/whisper_decoder.cpp src/meeting.cpp
+            src/diarizer.cpp src/speaker_refinement.cpp src/output.cpp)
+        target_include_directories(firered_transcriber_candidate PRIVATE include tests/evaluation)
+        target_link_libraries(firered_transcriber_candidate PRIVATE whisper asr_sherpa Threads::Threads)
+    endif()
     add_executable(speech_detector_test tests/speech_detector_test.cpp src/speech_detector.cpp src/vad.cpp)
     target_include_directories(speech_detector_test PRIVATE include)
     target_link_libraries(speech_detector_test PRIVATE whisper asr_sherpa)

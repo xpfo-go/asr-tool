@@ -234,8 +234,9 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
             os << ",\n  \"model\": ";
             write_json_string(os, result.model_name);
             const auto& settings = result.decoding_settings;
-            os << ",\n  \"decoding_settings\": {\"strategy\": \"greedy_with_selective_beam_retry\","
-               << " \"threads\": " << settings.threads
+            os << ",\n  \"decoding_settings\": {\"strategy\": ";
+            write_json_string(os, settings.strategy);
+            os << ", \"threads\": " << settings.threads
                << ", \"retry_beam_size\": " << settings.retry_beam_size
                << ", \"review_threshold\": " << settings.review_threshold
                << ", \"correction_confidence_gain\": " << settings.correction_confidence_gain

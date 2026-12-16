@@ -354,12 +354,57 @@ The transcription path now accepts a decoder with unavailable confidence and
 serializes missing segment and review scores as null. A replacement based on
 score gain still requires both scores. Its meeting assembly also needs timed spans to attribute text to speakers and
 ownership windows. Safe AED integration must preserve approximate timing
-explicitly in that pipeline. The current decoder interface can be injected but AED has not
-yet been integrated, and unsupported prompts and timing require explicit handling.
+explicitly in that pipeline. AED is now integrated in the evaluation-only
+program described below. Its unsupported prompts and approximate timing are explicit.
 A representative mixed-speech result is
 `ascend-spk12-ses2-mixed-dev.json`. The native AED candidate rejects terminology
 prompts, so supporting it also requires an observable unsupported-capability
 outcome rather than silently discarding a supplied prompt.
+
+### FireRed AED through the shared transcription flow (2026-12-17)
+
+The macOS-only `firered_transcriber_candidate` injects the real pinned int8 AED
+model into `Transcriber`, including the normal two-pass VAD, window planning,
+assembly and JSON output. It verifies encoder, decoder and token-file SHA-256
+before and after inference. The pinned encoder's previously observed
+`max_len=1024` and the SDK's eight-token-per-second limit bound each decode;
+an exhausted budget, missing tokens or invalid returned text fails the run.
+The executable accepts only audio, model directory and output path. It does not
+accept terminology prompts. Each decoded window becomes one approximate timed
+segment with unavailable confidence and unknown speaker. The SDK does not
+provide an explicit completion reason, and its normalization may discard
+invalid internal bytes before the API returns text.
+
+On M2 Pro, macOS 15.4.1, the 75.48-second ASCEND development recording
+`ascend-spk7-ses1-mixed-dev` ran with network denied, no speakers, VAD 0.5,
+normalization and no terminology prompt. The paired Whisper run used Metal,
+history and selective retries. FireRed used CPU, four threads, greedy decoding
+and no history. Both used the same core VAD and window planner. The reference
+SHA-256 is `7fde2c338a1961469c75df9ae995a6870a3dca302b91d24a508ba993ae3cc392`.
+
+| Path | CER | WER | Elapsed | Sampled peak tree RSS |
+| --- | ---: | ---: | ---: | ---: |
+| FireRed AED shared flow | 64 / 419 = 15.27% | 58 / 71 = 81.69% | 30.69 s | 2,018,721,792 bytes |
+| Whisper file task | 250 / 419 = 59.67% | 88 / 71 = 123.94% | 9.39 s | 1,225,768,960 bytes |
+
+FireRed's output includes concatenated English words, affecting readability and
+word scoring. The timings include different entry-point overheads; FireRed also
+hashes approximately 1.2 GB of model files twice, while Whisper runs as a file
+task. Both successful runs had memory pressure peak 1. A first FireRed attempt
+was stopped at pressure level 2 after decoding began, while concurrent tests
+were running; its log is retained in `.cache/evaluation/macos-firered-injected-flow/`.
+After adding a guard against tokens with empty text, the final candidate produced
+the same complete JSON as the preceding successful run. Its binary SHA-256 is
+`853417ff331ed0c2e90c1fd434cf0cf9a18ca6555c09e377bf9c6d6be5d81cb7`.
+The successful outputs, logs and resource data are in
+`.cache/evaluation/macos-firered-injected-guarded/`,
+`.cache/evaluation/macos-firered-injected-final/` and
+`.cache/evaluation/macos-firered-injected-whisper-pair/`. This is one development
+recording and a comparison of complete model paths, not an acceptance-set result
+or an isolated measurement of model quality. FireRed is not wired into normal
+CLI, desktop or MCP entry points, and its mid-decode cancellation is unverified.
+
+### Native candidate timings and window studies
 
 Native candidate JSON also records model-load time and per-window decode time
 using a monotonic clock. A window timing includes stream creation, waveform

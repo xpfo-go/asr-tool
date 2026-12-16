@@ -53,6 +53,7 @@ struct DecodingSettings {
     bool speaker_aware_windows = false;
     bool local_token_selection = false;
     bool volume_normalization = false;
+    std::string strategy = "greedy_with_selective_beam_retry";
     std::string backend;
     std::string requested_language;
 };
