@@ -2726,3 +2726,13 @@ could admit hallucinations.
 Scripts, generated WAVs, complete event logs and resource records are retained
 in `.cache/evaluation/stream-padding-dev/`. Records SHA-256 is
 `a7e3fe71066c8c60abdd2b54d0f46ac132db2cd4a276ef0378d35df9870c6133`.
+
+The experimental translation adapter now reports
+`translation_source_unavailable` when a final source is empty and a nonempty
+audio review was rejected. It preserves the original event and identifies its
+revision and audio interval. Empty reviewed silence is still skipped. A
+regression test covers both cases. Replaying the three real final events from
+row 4620 with both pads emitted errors for 0–2.72 and 2.72–5.44 seconds and
+skipped the final silent interval. The output is retained as
+`.cache/evaluation/stream-padding-dev/source-unavailable.json`. This makes the
+omission visible; it does not recover the unaccepted speech.

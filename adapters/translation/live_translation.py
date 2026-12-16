@@ -194,9 +194,13 @@ class LiveTranslation:
                 return
             self.latest[utterance] = (revision, event['type'] == 'final')
             self.pending.pop(utterance, None)
-            if (event['type'] != 'final' and event.get('reason') != 'endpoint') or not event['text'].strip():
+            if event['type'] != 'final' and event.get('reason') != 'endpoint':
                 return
             event = dict(event, _received_at=time.monotonic())
+            if not event['text'].strip():
+                if event['type'] == 'final' and event.get('reason') == 'correction_rejected' and event.get('review_text', '').strip():
+                    self._error(event, 'translation_source_unavailable')
+                return
             if len(event['text'].encode('utf-8')) > 4096:
                 self._error(event, 'translation_input_too_long')
             elif self.failed:

@@ -144,6 +144,21 @@ class LiveTranslationTests(unittest.TestCase):
                          (1, 1, 0.0, 1.0, 'model_failed'))
         self.assertEqual(self.events[0]['text'], 'error')
 
+    def test_rejected_review_with_empty_source_is_reported(self):
+        source = dict(event(1, '', 'final', 'correction_rejected'),
+                      review_text='Words detected in the audio')
+        self.service.accept(source)
+        self.service.close(timeout=1)
+        errors = [x for x in self.events if x['type'] == 'translation_error']
+        self.assertEqual([(x['utterance_id'], x['source_revision'], x['reason']) for x in errors],
+                         [(1, 1, 'translation_source_unavailable')])
+        self.assertEqual(self.events[0], source)
+
+    def test_empty_silence_without_review_text_is_not_a_translation_failure(self):
+        self.service.accept(event(1, '', 'final', 'local_audio_review'))
+        self.service.close(timeout=1)
+        self.assertFalse(any(x['type'] == 'translation_error' for x in self.events))
+
     def test_late_revision_cannot_replace_a_published_final(self):
         self.service.accept(event(2, 'new', 'final'))
         self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated new' for x in xs)))
