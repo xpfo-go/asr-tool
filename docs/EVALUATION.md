@@ -408,6 +408,27 @@ recording and a comparison of complete model paths, not an acceptance-set result
 or an isolated measurement of model quality. FireRed is not wired into normal
 CLI, desktop or MCP entry points, and its mid-decode cancellation is unverified.
 
+### English word scoring on mixed speech (2026-12-17)
+
+The evaluation report now includes `english_wer` and its insertion, deletion,
+substitution and reference counts. It compares the chronological streams of
+ASCII English words extracted from the reference and hypothesis. NFKC and case
+folding apply, curly apostrophes become straight apostrophes, `[UNK]` markers
+are removed, and standalone digits are excluded. The benchmark document fixes
+the complete tokenization rules and limitations. A zero-word reference reports
+its insertions and a null rate. This measure includes word-boundary errors,
+while the existing CER removes spaces. It does not evaluate English words with
+non-ASCII letters, speaker attribution, word timing or standalone numbers.
+Unknown audio may produce hypothesis words that count as insertions.
+
+Rescoring the retained 75.48-second ASCEND development example gives 46 / 68
+English word errors (67.65%) for FireRed and 71 / 68 (104.41%) for the paired
+Whisper path. These are the same differently configured paths and shared input
+described below. The reference contains unknown markers. This is a development
+screen with imperfect reference coverage, rather than an independent acceptance
+result. The report is `.cache/evaluation/macos-english-word-metric/report.json`.
+No model inference was rerun for this scoring change.
+
 ### FireRed English word boundaries (2026-12-17)
 
 Inspected the retained SDK results for all 11 ASCEND development recordings

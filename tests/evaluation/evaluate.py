@@ -17,7 +17,8 @@ from pyannote.core import Annotation, Segment, Timeline
 from pyannote.metrics.diarization import DiarizationErrorRate, JaccardErrorRate
 import soundfile as sf
 
-from metrics import correction_scores, covered_seconds, error_counts, normalize, speaker_text_scores, summarize
+from metrics import (correction_scores, covered_seconds, english_word_counts, error_counts, normalize,
+                     speaker_text_scores, summarize)
 from provenance import (audio_frontend_fingerprint, finalize_resources, model_fingerprint,
                         run_measured, sha256, validate_case)
 
@@ -238,6 +239,11 @@ def score(reference, hypothesis, speakers=True):
     if reference["text"] is not None:
         words = error_counts(reference["text"], hypothesis["text"])
         chars = error_counts(reference["text"], hypothesis["text"], characters=True)
+        english = english_word_counts(reference["text"], hypothesis["text"])
+        result.update(english_wer=english["error_rate"], english_word_errors=english["errors"],
+                      reference_english_words=english["length"],
+                      english_insertions=english["insertions"], english_deletions=english["deletions"],
+                      english_substitutions=english["substitutions"])
         result.update(chronological_wer=words["error_rate"], cer=chars["error_rate"],
                       reference_words=words["length"], word_errors=words["errors"],
                       reference_characters=chars["length"], character_errors=chars["errors"])

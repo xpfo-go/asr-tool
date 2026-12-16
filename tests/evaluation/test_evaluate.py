@@ -17,7 +17,7 @@ from evaluate import annotation, diarization_scores, normalize, score, score_dia
 from fixtures import (ALI_MANUAL_CHOICES, ASCEND_SPEAKERS, alimeeting_textgrid,
                       prepare_alimeeting_manual, prepare_ascend_mixed, prepare_nonspeech_controls,
                       prepare_fleurs_mandarin, validate_selection)
-from metrics import correction_scores, error_counts, speaker_text_scores, summarize
+from metrics import correction_scores, english_word_counts, error_counts, speaker_text_scores, summarize
 from provenance import (audio_frontend_fingerprint, finalize_resources, kernel_peak_rss,
                         memory_pressure_level, model_fingerprint, run_measured, sha256, validate_case)
 from praatio import textgrid
@@ -266,6 +266,37 @@ class EvaluationTest(unittest.TestCase):
             score(reference, hypothesis)
         hypothesis["segments"] = [{"start": 0, "end": 2, "speaker": None, "text": "invented"}]
         self.assertEqual(score(reference, hypothesis)["word_errors"], 1)
+
+    def test_english_word_errors_in_mixed_text(self):
+        reference = {"duration": 2, "id": "mixed", "split": "dev", "turns": [],
+                     "text": "中文hello world don't use GPT4，１２次 [UNK]",
+                     "language": "mixed", "domain": "mixed"}
+        hypothesis = {"duration": 2, "language": "mixed",
+                      "text": "中文helloworld don't use GPT4，１２次",
+                      "segments": [{"start": 0, "end": 2, "speaker": None,
+                                    "text": "中文helloworld don't use GPT4，１２次"}]}
+        report = score(reference, hypothesis, speakers=False)
+        self.assertEqual(report["english_word_errors"], 2)
+        self.assertEqual(report["reference_english_words"], 5)
+        self.assertEqual((report["english_insertions"], report["english_deletions"],
+                          report["english_substitutions"]), (0, 1, 1))
+        self.assertEqual(report["english_wer"], .4)
+        self.assertEqual(summarize([report])["mixed"]["english_wer"]["errors"], 2)
+        reference["text"] = "中文１２次"
+        hypothesis["text"] = "中文１２次hello"
+        hypothesis["segments"][0]["text"] = hypothesis["text"]
+        report = score(reference, hypothesis, speakers=False)
+        self.assertEqual(report["english_word_errors"], 1)
+        self.assertEqual(report["reference_english_words"], 0)
+        self.assertIsNone(report["english_wer"])
+
+    def test_english_word_normalization_and_empty_reference(self):
+        identical = english_word_counts("中文ＦＯＯ don’t use R2D2，１２次",
+                                        "中文foo don't use r2d2，12次")
+        self.assertEqual((identical["errors"], identical["length"]), (0, 4))
+        insertion = english_word_counts("中文", "中文hello")
+        self.assertEqual((insertion["insertions"], insertion["length"]), (1, 0))
+        self.assertIsNone(insertion["error_rate"])
 
     def test_normalization_preserves_numbers_and_negation(self):
         self.assertEqual(normalize("NOT １２, don't 没有。"), "not 12 don't 没有")

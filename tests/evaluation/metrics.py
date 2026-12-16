@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 import math
+import re
 import unicodedata
 
 import jiwer
@@ -19,6 +20,23 @@ def error_counts(reference, hypothesis, characters=False):
         result = jiwer.process_characters(reference.replace(" ", ""), hypothesis.replace(" ", ""))
     else:
         result = jiwer.process_words(reference, hypothesis)
+    errors = result.substitutions + result.deletions + result.insertions
+    length = result.hits + result.substitutions + result.deletions
+    return {"errors": errors, "length": length, "insertions": result.insertions,
+            "deletions": result.deletions, "substitutions": result.substitutions,
+            "error_rate": errors / length if length else None}
+
+
+def english_word_counts(reference, hypothesis):
+    """Count ASCII English words in chronological order across mixed-language text."""
+    def words(text):
+        text = unicodedata.normalize("NFKC", text).casefold()
+        text = text.replace("’", "'").replace("‘", "'")
+        text = text.replace("[unk]", " ")
+        tokens = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)*", text)
+        return " ".join(token for token in tokens if any("a" <= c <= "z" for c in token))
+
+    result = jiwer.process_words(words(reference), words(hypothesis))
     errors = result.substitutions + result.deletions + result.insertions
     length = result.hits + result.substitutions + result.deletions
     return {"errors": errors, "length": length, "insertions": result.insertions,
@@ -119,10 +137,11 @@ def summarize(reports):
         result = {"cases": len(cases), "audio_seconds": sum(r["duration"] for r in cases)}
         for metric, errors, length in (("cer", "character_errors", "reference_characters"),
                                        ("chronological_wer", "word_errors", "reference_words"),
+                                       ("english_wer", "english_word_errors", "reference_english_words"),
                                        ("paragraph_cer", "paragraph_character_errors", "reference_characters"),
                                        ("paragraph_wer", "paragraph_word_errors", "reference_words")):
             scored = [r for r in cases if errors in r and length in r]
-            if metric.startswith("paragraph_") and not scored:
+            if (metric.startswith("paragraph_") or metric == "english_wer") and not scored:
                 continue
             count = sum(r[length] for r in scored)
             total = sum(r[errors] for r in scored)
