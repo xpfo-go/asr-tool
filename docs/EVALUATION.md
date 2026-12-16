@@ -2450,3 +2450,68 @@ cases, R8001 CER improves from 64.20% to 54.24%, three AMI excerpts improve from
 The authorized private comparison improves from 20.94% to 20.44%. Text attribution
 has mixed public outcomes. Full paired metrics, failed variants, resource costs,
 and limitations are in [the accuracy record](ACCURACY-2026-10-16.md#offline-volume-normalization-and-speech-coverage).
+
+### CoVoST 2 English-to-Chinese development screen (2026-12-17)
+
+The CoVoST 2 dataset card identifies its translations as expert-generated and
+lists the dataset as CC BY-NC 4.0. The `en_zh-CN` validation split contains
+15,531 recordings. The dataset is based on Common Voice 4 read speech, so it
+does not represent a continuous, noisy meeting. This is a development screen,
+not an acceptance set or evidence of commercial-use rights. [Dataset card, revision 369b47c](https://huggingface.co/datasets/facebook/covost2/blob/369b47c4c20aff1193b8edeeedc37d14ae28226b/README.md)
+
+The first validation parquet shard from the `ymoslem/CoVoST2-EN-ZH` revision
+`f391125f524c317e7cea975cad0d1faebec37314` contains 7,766 rows, including
+source sentences, Chinese translations and audio. Its SHA-256 is
+`0db67ca546dbfdd8389869887c098d460a02f7e3932eb040f576d0a17dcf63b8`.
+Python 3.12 `random.Random(20261217).sample(range(7766), 30)` selected the
+rows, which were sorted by row number before inference. Each selected audio
+filename and translation matched a `dev` row in the official CoVoST 2 English
+to Chinese TSV. This verifies that association for the selected rows, not the
+source transcripts or translation quality. The upstream TSV archive SHA-256 is
+`7509b7c587326ef094c1e639111aef13f3888d26f707672dadec4d37d8e501d8`.
+[Parquet source](https://huggingface.co/datasets/ymoslem/CoVoST2-EN-ZH/tree/f391125f524c317e7cea975cad0d1faebec37314) · [Official translation archive](https://dl.fbaipublicfiles.com/covost/covost_v2.en_zh-CN.tsv.tar.gz)
+
+The prior OPUS-MT English-to-Chinese model was run offline on the 30 reference
+source sentences, using CPU with four PyTorch threads and `max_new_tokens=128`.
+All generations ended in EOS. Model loading took 0.816 seconds, individual
+inference took 0.170–0.423 seconds with a 0.240-second median and 0.356-second
+nearest-rank P95. The complete process took 11.025 seconds and sampled peak
+process-tree RSS was 741,457,920 bytes. macOS memory pressure remained at
+level 1. These timings exclude live recognition, model concurrency and UI
+publication, and do not establish real-time end-to-end latency.
+
+Several inspected outputs expose errors in either the candidate or the
+reference. The source “She gave them each a half to make them work together”
+was translated as “她给她们每人半分钱 让他们一起工作”, introducing a monetary
+unit absent from the source. “Lisp Machine Manual” became “利普机体手册”.
+The name “Metal Party” became “金属党”. For “Trust me, being
+alone with my thoughts was far more disturbing”, the supplied reference says
+“没有思考，没有想法会让我更加不安”, which changes the source meaning. The
+30 examples were not independently annotated for full semantic accuracy, so
+no pass percentage is claimed and automatic similarity to the supplied
+references cannot establish the critical-fact acceptance criterion.
+
+For one selected 3.936-second recording, the real CLI file path was run
+separately under network denial with English specified, speakers disabled and
+Whisper Turbo Q8 on Metal. Its text matched the source sentence above, ignoring
+leading whitespace. Passing that actual JSON `text` field to the offline OPUS
+model still produced “她给她们每人半分钱 让他们一起工作”. CLI processing
+including model load took 2.648 seconds with sampled peak RSS 1,045,430,272
+bytes. The subsequent translation was a separate process, with 0.246 seconds
+of model inference and 694,517,760 bytes sampled peak RSS. Both runs observed
+memory pressure level 1. This is a sequential file-processing experiment, not
+a live translation implementation or a measurement of combined model memory.
+
+The downloaded archives and parquet remain in `.cache/evaluation/covost2-source/`.
+The fixed inputs, selected filename cross-check, audio, CLI JSON, generated
+translations, scripts and resource logs remain in
+`.cache/evaluation/covost2-opus-en-zh-dev/`. Input and result SHA-256 values
+are `497eb539ac1cc6e10f895cf0b71488611ca76879f003b05e3bffa5cd10e9eeff`
+and `47a5cff97e089fd3fa210253de30207d016a8da43e4e4c4af058b190e9f00ffe`.
+The selected MP3 SHA-256 is
+`807c0742696d706276200947d911801a4e046c4640d144f3e9e7708640f03d73`.
+The OPUS weights SHA-256 is
+`69a1d6ec829cee349360b3b677ac0aa99a7d88822d1a6578370029efffdca3f5`.
+The reference data is retained for local research and has not been added to
+the repository. The candidate remains unsuitable for stable subtitles pending
+better critical-fact handling and broader evaluation.
