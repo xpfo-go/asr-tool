@@ -3305,3 +3305,44 @@ adapter SHA-256 is `4da4c27dbeb19452efa6de755f36f3f5e352c57954082872ef3862a8bcfe
 and paced and burst result SHA-256 values are
 `ad08dad2a231e8440fbf6071cf2138584b8a341079f0d1c998982ec231025dac` and
 `8aa14f16d180fbebd64bf2cfd674ba275e5758f8fc441194839f8df2290c48b6`.
+
+### Far-field overlap and text errors by minute (2026-12-17)
+
+A diagnostic reused the current full R8001 reference and CLI result without
+running a model. It assigned each reference utterance and output segment to a
+60-second interval by midpoint, calculated chronological character errors in
+each interval with the existing normalization, and measured time with at least
+two distinct reference speakers active. The final interval contains no
+reference text and is excluded from the following comparison.
+
+| Reference overlap per minute | Intervals | Character errors / reference characters | Deletions |
+|---|---:|---:|---:|
+| Less than 15 seconds | 12 | 2035 / 4181 (48.67%) | 1484 |
+| At least 15 seconds | 14 | 3988 / 6534 (61.03%) | 3168 |
+
+Across the 26 nonempty intervals the unweighted Pearson correlation between
+reference overlap seconds and interval CER is 0.704. The 15-second split was
+chosen for exploration after viewing the intervals. Reference text has
+utterance-level timing, and utterances and output segments can cross interval
+boundaries. The sum of per-interval errors is 6023, versus 5812 when scoring the
+entire recording, because each interval is aligned independently. This is one
+previously used development meeting, with speech density, speaker distance and
+other factors uncontrolled. The correlation does not establish that overlap
+caused the errors or predict a gain from separation.
+
+An initial stricter attempt required a reference utterance to have no overlap
+with any other reference utterance and every intersecting output segment to fit
+inside its boundaries. Only nine utterances from one speaker qualified, too few
+for a speaker comparison. Both probes and their outputs are retained under
+`.cache/evaluation/r8001-speaker-asr-diagnostic/`. The minute-probe script
+SHA-256 is `3e02efda75572bff2d0b08ddbc90ae3422bc73b54b30a5b0af801dd9703f15bc`
+and its result SHA-256 is
+`df9302b535d2ca2d41ad1a776c451649f172d15e0c4658355a0e480927917537`.
+The reference SHA-256 is
+`0a9e926d680341ac3cb517b59431c29cdc8c672613bcd4ed60d38a218725bdec`
+and the CLI result SHA-256 is
+`596d97683f8b18519ccb16530b5073fb8654a454da264ea922f25db107f106b6`.
+Run the script using `.cache/evaluation/venv/bin/python` from the repository
+root. No speech-separation model was found in the inspected project cache or
+Whisper model directory. A fresh proxy connection to Hugging Face failed during
+TLS handshake, so no separation model was downloaded or evaluated here.
