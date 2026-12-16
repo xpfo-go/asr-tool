@@ -3,6 +3,7 @@
 #include "audio.hpp"
 #include "diarizer.hpp"
 #include "meeting.hpp"
+#include "speech_detector.hpp"
 #include "whisper_decoder.hpp"
 
 #include <whisper.h>
@@ -54,8 +55,7 @@ void record_review(TranscriptionResult& result, const SpeechWindow& window,
 
 struct Transcriber::Impl {
     std::unique_ptr<whisper_decoder::Decoder> decoder;
-    using Vad = std::unique_ptr<whisper_vad_context, decltype(&whisper_vad_free)>;
-    Vad vad{nullptr, whisper_vad_free};
+    std::unique_ptr<SpeechDetector> vad;
     std::string language;
     std::string prompt;
     std::filesystem::path model_path;
@@ -64,7 +64,8 @@ struct Transcriber::Impl {
 };
 
 Transcriber::Transcriber(const std::string& model_path, const std::string& language,
-                         const std::string& prompt, Backend backend, bool speakers)
+                         const std::string& prompt, Backend backend, bool speakers,
+                         std::unique_ptr<SpeechDetector> detector)
     : impl_(std::make_unique<Impl>()) {
     impl_->language = language;
     impl_->prompt = prompt;
@@ -80,12 +81,10 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
     impl_->decoding_settings.backend = backend == Backend::CPU ? "cpu" :
                                       backend == Backend::CUDA ? "cuda" :
                                       backend == Backend::CoreML ? "coreml+metal" : "metal";
-    auto vad_params = whisper_vad_default_context_params();
-    vad_params.use_gpu = false;
-    vad_params.n_threads = 2;
-    const auto vad_path = impl_->model_path.parent_path() / "ggml-silero-v6.2.0.bin";
-    impl_->vad.reset(whisper_vad_init_from_file_with_params(vad_path.string().c_str(), vad_params));
-    if (!impl_->vad) {
+    try {
+        impl_->vad = detector ? std::move(detector) : make_whisper_speech_detector(
+            impl_->model_path.parent_path() / "ggml-silero-v6.2.0.bin");
+    } catch (const std::invalid_argument&) {
         error_message_ = "本地 VAD 模型缺失或损坏，请运行 asr-tool --prepare-models";
         return;
     }
@@ -147,12 +146,6 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         error_message_ = "Audio exceeds the VAD sample limit; split the recording before transcription";
         return result;
     }
-    auto speech_params = whisper_vad_default_params();
-    speech_params.threshold = impl_->decoding_settings.vad_threshold;
-    speech_params.min_speech_duration_ms = 200;
-    speech_params.min_silence_duration_ms = 300;
-    speech_params.speech_pad_ms = 200;
-    using Speech = std::unique_ptr<whisper_vad_segments, decltype(&whisper_vad_free_segments)>;
     std::vector<TimeRange> spans;
     // Leveling may move VAD decisions in either direction. Preserve speech found
     // in the original audio as well as the newly recovered quiet speech.
@@ -160,16 +153,14 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     for (int pass = 0; pass < (offline ? 2 : 1); ++pass) {
         check_cancelled(cancelled);
         const auto& input = *vad_inputs[pass];
-        Speech speech(whisper_vad_segments_from_samples(impl_->vad.get(), speech_params, input.data(),
-                                                       static_cast<int>(input.size())),
-                      whisper_vad_free_segments);
-        if (!speech) {
+        try {
+            auto detected = impl_->vad->detect(input, impl_->decoding_settings.vad_threshold, cancelled);
+            spans.insert(spans.end(), detected.begin(), detected.end());
+        } catch (const OperationCancelled&) {
+            throw;
+        } catch (const std::exception&) {
             error_message_ = "语音活动检测失败";
             return result;
-        }
-        for (int i = 0; i < whisper_vad_segments_n_segments(speech.get()); ++i) {
-            spans.push_back({whisper_vad_segments_get_segment_t0(speech.get(), i) * 10.0,
-                             whisper_vad_segments_get_segment_t1(speech.get(), i) * 10.0});
         }
     }
     check_cancelled(cancelled);

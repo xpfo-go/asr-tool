@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cancellation.hpp"
+#include "speech_detector.hpp"
 #include "types.hpp"
 #include <filesystem>
 #include <memory>
@@ -12,7 +13,8 @@ public:
                          const std::string& language,
                          const std::string& prompt,
                          Backend backend,
-                         bool speakers = true);
+                         bool speakers = true,
+                         std::unique_ptr<SpeechDetector> detector = nullptr);
     ~Transcriber();
 
     TranscriptionResult transcribe(const std::filesystem::path& audio_path,

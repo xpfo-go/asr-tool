@@ -8,7 +8,8 @@
 
 std::vector<TimeRange> detect_speech(const std::vector<float>& samples,
                                     const std::filesystem::path& model_path,
-                                    float threshold) {
+                                    float threshold, const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
     if (!std::filesystem::is_regular_file(model_path)) {
         throw std::runtime_error("Missing local VAD model: " + model_path.string());
     }
@@ -44,11 +45,13 @@ std::vector<TimeRange> detect_speech(const std::vector<float>& samples,
         }
     };
     for (size_t i = 0; i < samples.size(); i += 512) {
+        check_cancelled(cancelled);
         SherpaOnnxVoiceActivityDetectorAcceptWaveform(detector.get(), samples.data() + i,
                                                      static_cast<int>(std::min<size_t>(512, samples.size() - i)));
         drain();
     }
     SherpaOnnxVoiceActivityDetectorFlush(detector.get());
+    check_cancelled(cancelled);
     drain();
     return speech;
 }
