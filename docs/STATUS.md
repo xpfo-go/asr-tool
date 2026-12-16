@@ -73,6 +73,8 @@ FireRed token 边界筛选在同一 11 组开发稿上将英文词错误由词�
 
 当前 CLI 对 AliMeeting R8001 完整远场开发录音的禁网回放，最终稿 CER 为 54.24%，段落归属 DER 为 63.87%，处理耗时 346.76 秒。该单场结果未达困难会议目标。 [评测记录](EVALUATION.md#current-full-far-field-meeting-baseline-2026-12-17)
 
+对 R8001 当前稿离线放宽低置信说话人归属后，19 段获得标签，漏判减少 43.91 秒，混淆增加 43.91 秒，段落级验收仍待验证，未改变产品。 [筛查记录](EVALUATION.md#weak-speaker-evidence-in-the-current-meeting-draft-2026-12-17)
+
 ## 下一轮顺序
 
 1. 冻结代表性会议音频与人工参考稿。用当前候选测正文、时间和发言归属，作为新引擎的对照。

@@ -3189,3 +3189,42 @@ and the report SHA-256 is
 `1319139fd3c339e724dab03cb6a345053966a32a2638f8ed940ab8e6a0276794`.
 Reproduce with `tests/evaluation/evaluate.py run`, the preserved CLI and model
 manifest, `--cases 'ali-R8001_M8004_MS801-full-dev'` and `--deny-network`.
+
+### Weak speaker evidence in the current meeting draft (2026-12-17)
+
+A network-denied offline diagnostic reuses the current R8001 development
+hypothesis and its raw speaker turns. For each unknown, non-overlap segment
+marked `speaker_uncertain`, it assigns the raw label only when all intersecting
+turns have one known label, at least one intersecting turn has a negative
+silhouette, and their union covers at least 60% of the segment. The 60% value
+matches the existing coverage condition. The probe leaves already assigned
+segments, text and timing unchanged. It does not re-run diarization, generate
+new paragraphs or represent a product change.
+
+| Segment-level measure | Current | Diagnostic |
+|---|---:|---:|
+| Attributed timeline DER, overlap included | 65.82% | 65.84% |
+| Missed speaker time | 1309.90 s | 1265.98 s |
+| Speaker confusion | 20.27 s | 64.18 s |
+| False-alarm time | 18.57 s | 19.02 s |
+| Speaker-text CER including unknown | 92.50% | 92.50% |
+
+The diagnostic assigned 19 segments covering 44.36 seconds, 18 to `speaker_1`
+and one to `speaker_3`. Both labels remain unmatched in the global mapping for
+this meeting. Reducing abstention in this way exchanged missed speaker time for
+confusion without improving the combined text score. The public references have
+utterance-level text timing and this is a single previously used development
+recording. These results do not establish the quality of another diarizer or a
+paragraph-level acceptance score. The diagnostic is not enabled in the product.
+
+The script, changed segments and complete scores are retained in
+`.cache/evaluation/weak-speaker-attribution-screen/`. Run the script with the
+existing evaluation Python environment and network denied. Script SHA-256 is
+`56bf1113faacbdabdaafef08cb9354dd5077a1f040906e8e8e4148c09196a534`,
+summary SHA-256 is
+`c4b583208e9e5f39a7a0143a83db2dec8f6e446c834b7a422fb7785db6210f10`,
+and changes SHA-256 is
+`5107d68ed6c4f0f68905a928060cfb267d8310c8111123d9b7149e5394215348`.
+An attempt to restore the previously evaluated Nemotron runtime and model
+metadata through the local port 7890 proxy failed at TLS handshake for both
+GitHub and Hugging Face. No new Nemotron inference was run in this diagnostic.
