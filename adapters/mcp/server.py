@@ -141,7 +141,7 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
 
     @server.tool(annotations=write_local)
     async def retry_file_task(task_id: str) -> TaskStatus:
-        """Retry an authorized terminal task against the same recording and return the new ID."""
+        """Retry an authorized terminal or abandoned queued task and return the new ID."""
         tasks.authorized(task_id)
         return await tasks.start("retry", task_id)
 

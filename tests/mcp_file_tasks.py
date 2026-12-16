@@ -79,6 +79,37 @@ async def verify(binary, recording):
             assert result["document_id"] == hashlib.sha256(await cli("result", retry_id, raw=True)).hexdigest()
             assert (await tool("cancel_file_task", {"task_id": retry_id}))["state"] == "succeeded"
 
+        abandoned_id = "a" * 32
+        with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
+            database.execute(
+                "INSERT INTO file_tasks (id, source_path, source_sha256, options_json) "
+                "SELECT ?, source_path, source_sha256, options_json FROM file_tasks WHERE id = ?",
+                (abandoned_id, task_id),
+            )
+        params = StdioServerParameters(command=sys.executable,
+            args=[str(SERVER), "--asr", str(binary), "--task", abandoned_id], env=env)
+        async with stdio_client(params) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            response = await client.call_tool("retry_file_task", {"task_id": abandoned_id})
+            assert not response.isError, response.content
+            resumed_id = response.structuredContent["id"]
+            assert resumed_id != abandoned_id
+            deadline = time.monotonic() + 30
+            while (await cli("status", resumed_id))["state"] in {"queued", "running"}:
+                assert time.monotonic() < deadline
+                await asyncio.sleep(.1)
+            assert (await cli("status", abandoned_id))["state"] == "cancelled"
+            assert (await cli("status", resumed_id))["state"] == "succeeded"
+            response = await client.call_tool("read_file_task", {"task_id": resumed_id})
+            assert not response.isError
+            assert response.structuredContent["source"]["sha256"] == hashlib.sha256(recording.read_bytes()).hexdigest()
+            with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
+                original, resumed = database.execute(
+                    "SELECT options_json FROM file_tasks WHERE id IN (?, ?) ORDER BY attempt",
+                    (abandoned_id, resumed_id),
+                ).fetchall()
+            assert json.loads(original[0]) == json.loads(resumed[0])
+
         params = StdioServerParameters(command=sys.executable,
             args=[str(SERVER), "--asr", str(binary), "--task", retry_id], env=env)
         async with stdio_client(params) as streams, ClientSession(*streams) as client:

@@ -292,6 +292,11 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
         const auto original = store.find(argument);
         if (!original) throw std::runtime_error("Unknown task ID");
         const auto hash = checked_source(original->request.source_path, fingerprint, cancelled);
+        if (original->state == FileTaskState::Queued && hash == original->request.source_sha256) {
+            // The exclusive lease proves that this command's predecessor is no longer running.
+            // Retire its unclaimed attempt before creating the normal retry lineage.
+            store.cancel(argument);
+        }
         const auto retry = store.retry(argument, hash);
         if (!retry) throw std::runtime_error("The task is not terminal or the original recording has changed");
         return execute(store, directory, *retry, lease, cancelled);

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import select
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,7 @@ exec /bin/sleep 30
                 assert marker.exists(), "worker did not reach FFmpeg"
                 assert json.loads(call("status", task_id))["state"] == "running"
                 assert not call("run", source, "--no-speakers", success=False)
+                assert not call("retry", task_id, success=False)
                 assert json.loads(call("cancel", task_id))["state"] == "cancelled"
                 assert run.wait(timeout=12) == 130
                 try:
@@ -73,7 +75,32 @@ exec /bin/sleep 30
         assert transcript["source"]["sha256"] == source_hash and transcript["paragraphs"]
         assert transcript["speakers_available"] is False
         assert json.loads(call("cancel", retry_id))["state"] == "succeeded"
+
+        # Recreate a task whose controller exited after submission and before claiming it.
+        abandoned_id = "a" * 32
+        with sqlite3.connect(tasks / "tasks.sqlite3") as database:
+            database.execute(
+                "INSERT INTO file_tasks (id, source_path, source_sha256, options_json) "
+                "SELECT ?, source_path, source_sha256, options_json FROM file_tasks WHERE id = ?",
+                (abandoned_id, task_id),
+            )
+        assert json.loads(call("status", abandoned_id))["state"] == "queued"
+        resumed = [json.loads(line) for line in call("retry", abandoned_id).splitlines()]
+        assert resumed[0]["id"] != abandoned_id and resumed[0]["previous_id"] == abandoned_id
+        assert resumed[-1]["state"] == "succeeded"
+        assert json.loads(call("status", abandoned_id))["state"] == "cancelled"
+        assert json.loads(call("result", resumed[0]["id"]))["source"]["sha256"] == source_hash
+
+        changed_id = "b" * 32
+        with sqlite3.connect(tasks / "tasks.sqlite3") as database:
+            database.execute(
+                "INSERT INTO file_tasks (id, source_path, source_sha256, options_json) "
+                "SELECT ?, source_path, source_sha256, options_json FROM file_tasks WHERE id = ?",
+                (changed_id, task_id),
+            )
         source.write_bytes(b"changed bytes")
+        assert not call("retry", changed_id, success=False)
+        assert json.loads(call("status", changed_id))["state"] == "queued"
         assert not call("retry", task_id, success=False)
         assert json.loads(call("result", retry_id)) == transcript
         print("Separate processes queried, cancelled, retried and read one persisted transcript")
