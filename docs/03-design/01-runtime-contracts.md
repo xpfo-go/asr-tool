@@ -10,6 +10,7 @@
 | 文件 JSON | `segments` 提供 `start`、`end`、`text` 和说话人等字段，时间单位为秒。根字段 `duration` 给出输入总时长，`speakers_available` 表示有无可用的说话人分析 | `speaker: null` 与 `overlap` 保留未知和重叠证据。可能有近似时间、复核原因、纠错前后文本与诊断，保留已经被桌面端及评测工具读取的字段语义 |
 | 文件 JSON 的 `paragraphs` | 每段包含稿件内的 `id`、`start_ms`、`end_ms`、`speaker`、`overlap`、`timing` 和 `text`。同一份结果的 CLI 文本与桌面使用这些段落 | ID 从 0 开始，作用域为本次稿件。区间对应输入音轨的毫秒轴，结束点排除在外。`estimated` 表示解码定位，`approximate` 表示段内至少一处依赖补齐或插值 |
 | 文件 JSON 的 `source.sha256` | macOS CLI 对输入文件字节计算 SHA-256，转写结束时复核后写入。桌面读取同一字段并在回听前再次核对 | 素材由调用方提供。JSON 仅包含小写十六进制指纹。转写中发现素材变化时返回 4，无稿件发布。旧 JSON 和其他平台的该字段可能缺失 |
+| 桌面 `.asr.json` | 保留最终 `paragraphs`、`duration`、`speakers_available`、`source.sha256`，另有 `source.file_name` 和 `correction_fallback` | 文件名只存 basename，用于在稿件旁寻找原音。桌面和 Agent 均可按相同段落区间回听。内部诊断使用 CLI JSON |
 | `asr-tool --live` | macOS 默认麦克风，`Ctrl-C` 停止，JSONL 可通过 `-o` 写文件。运行状态有 `run_start` 和 `run_end` | 同一 utterance 的 provisional、revision、final 使用同一 `utterance_id`，`revision` 递增。消费者以 final 为最终版本 |
 | 转写 Skill | 将用户提供的本地路径、语言和格式映射到 CLI，长文以文件交付 | 沿用 CLI 行为。麦克风实时采集通过 `--live` 进入 |
 

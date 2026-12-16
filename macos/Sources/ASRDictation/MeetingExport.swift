@@ -3,6 +3,14 @@ import Foundation
 
 enum MeetingExport {
     static func save(_ text: String, beside audio: URL) throws -> URL {
+        try save(Data(text.utf8), fileExtension: "txt", beside: audio)
+    }
+
+    static func saveArchive(_ data: Data, beside audio: URL) throws -> URL {
+        try save(data, fileExtension: "json", beside: audio)
+    }
+
+    private static func save(_ data: Data, fileExtension: String, beside audio: URL) throws -> URL {
         let folder = audio.deletingLastPathComponent()
         let base = audio.deletingPathExtension().lastPathComponent + ".asr"
         let staging = folder.appendingPathComponent(".asr-export-" + UUID().uuidString, isDirectory: true)
@@ -10,12 +18,12 @@ enum MeetingExport {
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: staging) }
         let staged = staging.appendingPathComponent("transcript")
-        try text.write(to: staged, atomically: false, encoding: .utf8)
+        try data.write(to: staged)
 
         var number = 1
         while true {
             let suffix = number == 1 ? "" : "-\(number)"
-            let output = folder.appendingPathComponent(base + suffix + ".txt")
+            let output = folder.appendingPathComponent(base + suffix + "." + fileExtension)
             // Publish the complete file only if the name is still free.
             if renamex_np(staged.path, output.path, UInt32(RENAME_EXCL)) == 0 { return output }
             let failure = errno

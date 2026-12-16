@@ -6,8 +6,23 @@ final class FileTranscription {
     struct Output {
         let file: URL
         let document: MeetingDocument
-        let recording: MeetingRecording
+        let recording: MeetingRecording?
         let correctionFallback: Bool
+        let textFile: URL?
+        let textExportFailed: Bool
+
+        static func open(_ file: URL) throws -> Self {
+            let document = try MeetingDocument(data: Data(contentsOf: file))
+            let recording: MeetingRecording?
+            if let name = document.recordingName, let sha256 = document.sourceSHA256 {
+                let media = file.deletingLastPathComponent().appendingPathComponent(name)
+                recording = MeetingRecording(url: media, sha256: sha256)
+            } else {
+                recording = nil
+            }
+            return Self(file: file, document: document, recording: recording,
+                        correctionFallback: document.correctionFallback, textFile: nil, textExportFailed: false)
+        }
     }
 
     private var process: Process?
@@ -64,10 +79,13 @@ final class FileTranscription {
                     }
                 }
                 try Task.checkCancellation()
-                let text = document.text
-                let output = try MeetingExport.save(text, beside: file)
-                completion?(.success(Output(file: output, document: document, recording: recording,
-                                            correctionFallback: networkFailed)))
+                let archiveData = try document.archiveData(recordingName: file.lastPathComponent,
+                                                           correctionFallback: networkFailed)
+                let archive = try MeetingExport.saveArchive(archiveData, beside: file)
+                let textFile = try? MeetingExport.save(document.text, beside: file)
+                completion?(.success(Output(file: archive, document: document, recording: recording,
+                                            correctionFallback: networkFailed, textFile: textFile,
+                                            textExportFailed: textFile == nil)))
             } catch { completion?(.failure(error)) }
         }
     }

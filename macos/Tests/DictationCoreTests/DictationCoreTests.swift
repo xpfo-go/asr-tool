@@ -193,4 +193,31 @@ final class DictationCoreTests: XCTestCase {
         XCTAssertThrowsError(try MeetingDocument(data: bad))
         XCTAssertNil(try MeetingDocument(data: Data(#"{"segments":[]}"#.utf8)).sourceSHA256)
     }
+
+    func testSavedMeetingRetainsPublishedTextAndPlaybackReference() throws {
+        let fixture = Data(#"""
+        {"duration":2.135,"segments":[],"speakers_available":true,
+         "source":{"sha256":"59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"},
+         "paragraphs":[{"id":0,"start_ms":513,"end_ms":900,"overlap":true,"timing":"approximate","text":"原稿"}]}
+        """#.utf8)
+        var document = try MeetingDocument(data: fixture)
+        document.paragraphs[0].text = "定稿"
+        let saved = try document.archiveData(recordingName: "示例 1.wav", correctionFallback: true)
+        let reopened = try MeetingDocument(data: saved)
+        XCTAssertEqual(reopened.text, document.text)
+        XCTAssertEqual(reopened.sourceSHA256, document.sourceSHA256)
+        XCTAssertEqual(reopened.recordingName, "示例 1.wav")
+        XCTAssertTrue(reopened.correctionFallback)
+        let paragraph = try XCTUnwrap(reopened.paragraphs.first)
+        XCTAssertEqual(paragraph.id, 0)
+        XCTAssertEqual(paragraph.start, 0.513)
+        XCTAssertEqual(paragraph.end, 0.9)
+        XCTAssertTrue(paragraph.overlap)
+        XCTAssertEqual(paragraph.timing, .approximate)
+        XCTAssertThrowsError(try document.archiveData(recordingName: "../示例.wav", correctionFallback: false))
+        let outside = Data(String(decoding: saved, as: UTF8.self)
+            .replacingOccurrences(of: "示例 1.wav", with: "..").utf8)
+        XCTAssertThrowsError(try MeetingDocument(data: outside))
+        XCTAssertThrowsError(try MeetingDocument(data: Data(#"{"segments":[{"text":"旧稿","start":1e30,"end":1e30}]}"#.utf8)))
+    }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import DictationCore
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
@@ -95,6 +96,19 @@ final class AppController: NSObject, NSApplicationDelegate {
             transcribe(file: URL(fileURLWithPath: file))
             return
         }
+        if let file = argument("--meeting-replay") {
+            do {
+                let output = try FileTranscription.Output.open(URL(fileURLWithPath: file))
+                self.showMeeting(output)
+                if let path = replayOutput, let window = meetingWindow?.window { snapshot(window, to: path) }
+                print("Reopened meeting: \(output.document.paragraphs.count) paragraphs")
+                quit()
+            } catch {
+                fputs("Could not reopen meeting: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+            return
+        }
         if replay == nil { prepareModels() } else { launchEngine() }
         if replay != nil {
             if replayShortcut { showSettings(); return }
@@ -144,6 +158,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "开始／结束听写", action: #selector(toggle), keyEquivalent: "")
         menu.addItem(withTitle: "转写录音…", action: #selector(openRecording), keyEquivalent: "")
+        menu.addItem(withTitle: "打开会议稿…", action: #selector(openMeeting), keyEquivalent: "")
         menu.addItem(withTitle: "复制最近文字", action: #selector(copyResult), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
@@ -487,6 +502,32 @@ final class AppController: NSObject, NSApplicationDelegate {
         } catch { failed("无法准备本地模型") }
     }
     @objc private func openRecording() { startFileTranscription() }
+    @objc private func openMeeting() {
+        guard state == .idle, fileJob == nil else { return }
+        let picker = NSOpenPanel()
+        picker.title = "打开会议稿"
+        picker.allowedContentTypes = [.json]
+        NSApp.activate(ignoringOtherApps: true)
+        guard picker.runModal() == .OK, let file = picker.url else { return }
+        do {
+            showMeeting(try FileTranscription.Output.open(file))
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "无法打开会议稿"
+            alert.informativeText = "请选择 ASR 听写或 asr-tool 生成的 JSON 稿件。"
+            alert.runModal()
+        }
+    }
+
+    private func showMeeting(_ output: FileTranscription.Output) {
+        lastResult = output.document.text
+        meetingWindow?.close()
+        let controller = MeetingPlaybackWindow(output: output)
+        meetingWindow = controller
+        NSApp.activate(ignoringOtherApps: true)
+        controller.showWindow(nil)
+    }
+
     private func startFileTranscription() {
         guard state == .idle, fileJob == nil, modelPreparation == nil else { return }
         let picker = NSOpenPanel()
@@ -515,17 +556,16 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.lastResult = output.document.text
                 self.panel.window.orderOut(nil)
                 if !fileReplay || self.replayOutput != nil {
-                    self.meetingWindow?.close()
-                    let meetingWindow = MeetingPlaybackWindow(output: output)
-                    self.meetingWindow = meetingWindow
-                    NSApp.activate(ignoringOtherApps: true)
-                    meetingWindow.showWindow(nil)
-                    if fileReplay, let path = self.replayOutput, let window = meetingWindow.window {
+                    self.showMeeting(output)
+                    if fileReplay, let path = self.replayOutput, let window = self.meetingWindow?.window {
                         snapshot(window, to: path)
                     }
                 }
                 if fileReplay {
-                    print("File replay: \(output.file.path); correction fallback: \(output.correctionFallback)")
+                    if let textFile = output.textFile {
+                        print("File replay: \(textFile.path); correction fallback: \(output.correctionFallback)")
+                    }
+                    print("Meeting archive: \(output.file.path)")
                 }
             case .failure(let error):
                 self.panel.update(text: "", status: error is CancellationError ? "已取消" : "转写失败",

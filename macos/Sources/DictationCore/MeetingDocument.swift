@@ -1,7 +1,7 @@
 import Foundation
 
 public struct MeetingParagraph {
-    public enum Timing: String, Decodable { case estimated, approximate }
+    public enum Timing: String, Codable { case estimated, approximate }
 
     public let id: Int
     public let start: Double
@@ -13,19 +13,20 @@ public struct MeetingParagraph {
 }
 
 public struct MeetingDocument {
-    private struct Source: Decodable {
-        struct Recording: Decodable {
+    private struct Source: Codable {
+        struct Recording: Codable {
             let sha256: String
+            let file_name: String?
         }
 
-        struct Segment: Decodable {
+        struct Segment: Codable {
             let text: String
             let start: Double
             let end: Double
             let speaker: String?
             let overlap: Bool?
         }
-        struct Paragraph: Decodable {
+        struct Paragraph: Codable {
             let id: Int
             let start_ms: Int64
             let end_ms: Int64
@@ -34,18 +35,29 @@ public struct MeetingDocument {
             let timing: MeetingParagraph.Timing
             let text: String
         }
-        let segments: [Segment]
+        let segments: [Segment]?
         let paragraphs: [Paragraph]?
         let duration: Double?
         let speakers_available: Bool?
         let source: Recording?
+        let correction_fallback: Bool?
+        let text: String?
     }
     public var paragraphs: [MeetingParagraph]
     public let sourceSHA256: String?
+    public let recordingName: String?
+    public let correctionFallback: Bool
     private let speakers: Bool
+    private let duration: Double?
     public init(data: Data) throws {
         let source = try JSONDecoder().decode(Source.self, from: data)
         sourceSHA256 = source.source?.sha256
+        recordingName = source.source?.file_name
+        correctionFallback = source.correction_fallback ?? false
+        duration = source.duration
+        if let recordingName, !Self.isRecordingName(recordingName) {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid recording name"))
+        }
         if let sourceSHA256 {
             guard sourceSHA256.utf8.count == 64,
                   sourceSHA256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
@@ -54,9 +66,11 @@ public struct MeetingDocument {
         }
         speakers = source.speakers_available ?? false
         if let canonical = source.paragraphs {
+            guard let duration, duration.isFinite, duration >= 0 else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid transcript duration"))
+            }
             paragraphs = try canonical.enumerated().map { index, paragraph in
-                guard let duration = source.duration, duration.isFinite,
-                      paragraph.id == index, paragraph.start_ms >= 0,
+                guard paragraph.id == index, paragraph.start_ms >= 0,
                       paragraph.end_ms >= paragraph.start_ms,
                       Double(paragraph.end_ms) <= (duration * 1_000).rounded(),
                       !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -69,8 +83,15 @@ public struct MeetingDocument {
             }
             return
         }
+        guard let segments = source.segments else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Missing transcript paragraphs"))
+        }
         paragraphs = []
-        for segment in source.segments {
+        for segment in segments {
+            guard segment.start >= 0, segment.end >= segment.start,
+                  Int64(exactly: (segment.end * 1_000).rounded()) != nil else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid transcript segment time"))
+            }
             let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             if let last = paragraphs.last, last.speaker == segment.speaker,
@@ -85,6 +106,32 @@ public struct MeetingDocument {
                     speaker: segment.speaker, overlap: segment.overlap ?? false, text: text))
             }
         }
+    }
+
+    public func archiveData(recordingName: String, correctionFallback: Bool) throws -> Data {
+        guard Self.isRecordingName(recordingName), let sourceSHA256, let duration,
+              duration.isFinite, duration >= 0 else { throw CocoaError(.fileWriteInvalidFileName) }
+        let published = try paragraphs.enumerated().map { index, paragraph in
+            guard let start = Int64(exactly: (paragraph.start * 1_000).rounded()),
+                  let end = Int64(exactly: (paragraph.end * 1_000).rounded()),
+                  paragraph.id == index, start >= 0, end >= start,
+                  Double(end) <= (duration * 1_000).rounded(),
+                  !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            return Source.Paragraph(id: paragraph.id, start_ms: start, end_ms: end, speaker: paragraph.speaker,
+                                    overlap: paragraph.overlap, timing: paragraph.timing, text: paragraph.text)
+        }
+        let archive = Source(segments: nil, paragraphs: published, duration: duration, speakers_available: speakers,
+                             source: .init(sha256: sourceSHA256, file_name: recordingName),
+                             correction_fallback: correctionFallback, text: published.map(\.text).joined(separator: "\n"))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(archive)
+    }
+
+    private static func isRecordingName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.utf8.contains(0)
     }
     public var text: String {
         paragraphs.map { paragraph in

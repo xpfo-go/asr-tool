@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Foundation
 import XCTest
 import DictationCore
@@ -39,6 +40,28 @@ final class MeetingPlaybackTests: XCTestCase {
         XCTAssertEqual(item.currentTime().seconds, 0.9, accuracy: 0.10)
         playback.stop()
         XCTAssertNil(playback.player.currentItem)
+    }
+
+    @MainActor
+    func testOpenedArchiveResolvesRecordingBesideMovedDocument() async throws {
+        let original = try makeRecording()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let recording = directory.appendingPathComponent("例会.wav")
+        try FileManager.default.copyItem(at: original, to: recording)
+        let hash = SHA256.hash(data: try Data(contentsOf: recording)).map { String(format: "%02x", $0) }.joined()
+        let archive = directory.appendingPathComponent("例会.asr.json")
+        try Data("""
+        {"duration":2,"source":{"sha256":"\(hash)","file_name":"例会.wav"},
+         "paragraphs":[{"id":0,"start_ms":500,"end_ms":900,"overlap":false,"timing":"estimated","text":"例会"}]}
+        """.utf8).write(to: archive)
+
+        let opened = try FileTranscription.Output.open(archive)
+        XCTAssertEqual(opened.document.paragraphs.first?.text, "例会")
+        let source = try XCTUnwrap(opened.recording)
+        XCTAssertEqual(source.url, recording)
+        try await source.verify()
     }
 
     private func makeRecording() throws -> URL {
