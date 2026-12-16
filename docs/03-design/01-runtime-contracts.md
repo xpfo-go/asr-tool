@@ -29,7 +29,7 @@ asr-tool task retry TASK_ID
 
 `run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。任务入口默认分析说话人，可在 `run` 的文件路径后加已有的 `--no-speakers`。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹并产生新的任务 ID。
 
-每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、MCP 任务调用及常驻引擎接线待完成。 [实现](../../src/tasks/file_task_command.cpp)
+每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。CLI 和 MCP 使用同一任务库。桌面与常驻引擎接线待完成。 [实现](../../src/tasks/file_task_command.cpp)
 
 ### MCP 读取稿件
 
@@ -45,7 +45,21 @@ asr-tool task retry TASK_ID
 2. 调用 `read_transcript`，传入 `document_id`。每次最多读取 20 段，继续时把 `next_paragraph` 作为 `start`。也可用已知段落 ID 直接开始读取。
 3. 引用带上稿件 ID、段落 ID、毫秒范围和原音 SHA-256。调用方有权读取原音时，按下节校验并截取。原音指纹缺失或区间长度为零时，引用只定位文字。
 
-stdio 服务权限限于启动时列出的稿件快照，工具只接受稿件 ID。提交转写、任务控制及音频截取仍使用相应的本机入口。 [实现](../../adapters/mcp/server.py)
+未配置文件任务时，stdio 服务的授权范围是启动时列出的稿件快照。 [实现](../../adapters/mcp/server.py)
+
+### MCP 文件任务
+
+需要在 macOS 准备好 `asr-tool` 和本地模型。MCP 客户端的 `command` 使用 `uv` 的绝对路径，`args` 可配置为：
+
+```json
+["run", "--script", "/path/asr-tool/adapters/mcp/server.py", "--asr", "/path/bin/asr-tool", "--audio", "/path/meeting.wav"]
+```
+
+1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。
+2. 用 `file_task_status` 查询，成功后用 `read_file_task` 读取段落和原音引用。也可用同一个 ID 在 CLI 查询或取稿。
+3. 用 `cancel_file_task` 取消任务。终态可用 `retry_file_task` 重新执行，返回一个关联原任务的新 ID。
+
+`--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。已发布的稿件留在本机任务库。 [适配器](../../adapters/mcp/file_tasks.py)
 
 ### 按段落截取原音
 

@@ -52,6 +52,8 @@
 
 运行 `uv run --with mcp==1.26.0 python tests/mcp_stdio_test.py`。官方客户端通过 stdio 核对工具发现、分页、无原音指纹的稿件、异常稿件及未经授权的稿件 ID。使用实际转写结果时，按 [MCP 读取稿件](../03-design/01-runtime-contracts.md#mcp-读取稿件) 配置，再以同一原音核验桌面和 CLI 的段落区间与指纹。
 
+macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/mcp_file_tasks.py /path/asr-tool /path/jfk.wav`，核对 MCP 提交、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
+
 ### REPLAY-01
 
 用候选 `.app` 中的 `asr-engine` 回放 S1，传 `--replay <S1路径> --replay-realtime`。保持同一 helper 进程，等 `ready` 后发送 `START`，一次播完，另一次在约 2.5 秒发送 `STOP`。再等下一次 `ready`，发送 `QUIT`。完整一轮核对关键句及 `run_start → capture_stopped → run_end`，中途停止一轮核对音频未处理到文件末尾，后续会话可开始，进程正常退出。stdout 每一行应通过 JSON 解析，诊断写 stderr。记录等待 `ready` 和结束的耗时。测试用等待上限单独记录，避免把测试预算写成产品延迟指标。此用例覆盖 pipe、回放和本地推理，可搭配桌面 README 的 `--replay` 操作进一步验证 App 消费同一批事件。 [桌面诊断入口](../../macos/README.md#验证)

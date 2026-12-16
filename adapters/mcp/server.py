@@ -6,6 +6,7 @@
 import argparse
 import hashlib
 import math
+import os
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,6 +14,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from file_tasks import FileTasks, TASK_ID, TaskStatus
 
 
 PAGE_SIZE = 20
@@ -77,6 +80,15 @@ class TranscriptListing(BaseModel):
     transcripts: list[TranscriptEntry]
 
 
+class RecordingEntry(BaseModel):
+    recording_id: str
+    name: str
+
+
+class RecordingListing(BaseModel):
+    recordings: list[RecordingEntry]
+
+
 class TranscriptPage(BaseModel):
     document_id: str
     source: Recording | None
@@ -86,10 +98,80 @@ class TranscriptPage(BaseModel):
     next_paragraph: int | None
 
 
+def transcript_page(document_id: str, transcript: Transcript, start: int) -> TranscriptPage:
+    if not 0 <= start < max(1, len(transcript.paragraphs)):
+        raise ToolError("start must be an existing paragraph ID, or 0 for an empty transcript.")
+    end = start + PAGE_SIZE
+    return TranscriptPage(document_id=document_id, source=transcript.source,
+                          speakers_available=transcript.speakers_available,
+                          correction_fallback=transcript.correction_fallback,
+                          paragraphs=transcript.paragraphs[start:end],
+                          next_paragraph=end if end < len(transcript.paragraphs) else None)
+
+
+def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations):
+    write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
+    if tasks.recordings:
+        @server.tool(annotations=read_only)
+        def list_recordings() -> RecordingListing:
+            """List explicitly authorized source recordings available for a new file task."""
+            return RecordingListing(recordings=[RecordingEntry(recording_id=key, name=path.name)
+                                                for key, path in tasks.recordings.items()])
+
+        @server.tool(annotations=write_local)
+        async def submit_file_task(recording_id: str, speakers: bool = True) -> TaskStatus:
+            """Start a local transcription and return its task ID for status checks."""
+            path = tasks.recordings.get(recording_id)
+            if path is None or not path.is_file() or path.resolve() != path:
+                raise ToolError("Unknown or unavailable authorized recording ID.")
+            options = [] if speakers else ["--no-speakers"]
+            return await tasks.start("run", str(path), *options)
+
+    @server.tool(annotations=read_only)
+    async def file_task_status(task_id: str) -> TaskStatus:
+        """Check the current state of an authorized file task."""
+        return tasks.status(await tasks.call("status", task_id))
+
+    @server.tool(annotations=write_local)
+    async def cancel_file_task(task_id: str) -> TaskStatus:
+        """Cancel an authorized file task. Published results stay available."""
+        return tasks.status(await tasks.call("cancel", task_id))
+
+    @server.tool(annotations=write_local)
+    async def retry_file_task(task_id: str) -> TaskStatus:
+        """Retry an authorized terminal task against the same recording and return the new ID."""
+        tasks.authorized(task_id)
+        return await tasks.start("retry", task_id)
+
+    @server.tool(annotations=read_only)
+    async def read_file_task(task_id: str, start: int = 0) -> TranscriptPage:
+        """Read a published result and its source references, up to 20 paragraphs per call."""
+        raw = await tasks.call("result", task_id)
+        try:
+            transcript = Transcript.model_validate_json(raw)
+        except ValidationError as error:
+            raise ToolError("The native task result is not a readable transcript.") from error
+        return transcript_page(hashlib.sha256(raw).hexdigest(), transcript, start)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Share explicit ASR transcript snapshots over MCP stdio.")
-    parser.add_argument("transcript", type=Path, nargs="+", help="CLI JSON or desktop .asr.json")
+    parser = argparse.ArgumentParser(description="Share authorized ASR transcripts and file tasks over MCP stdio.")
+    parser.add_argument("transcript", type=Path, nargs="*", help="CLI JSON or desktop .asr.json")
+    parser.add_argument("--asr", type=Path, help="path to the macOS asr-tool executable for tasks")
+    parser.add_argument("--audio", type=Path, action="append", default=[], help="authorize a recording for submission")
+    parser.add_argument("--task", action="append", default=[], help="authorize an existing task and its retries")
     args = parser.parse_args()
+    if not (args.transcript or args.audio or args.task):
+        parser.error("Supply a transcript, authorized recording, or task ID.")
+    tasks = None
+    if args.audio or args.task:
+        if not args.asr or not args.asr.is_file() or not os.access(args.asr, os.X_OK):
+            parser.error("Task tools require --asr with a macOS asr-tool executable.")
+        if not all(path.is_file() for path in args.audio):
+            parser.error("--audio requires a regular local file.")
+        if not all(TASK_ID.fullmatch(task_id) for task_id in args.task):
+            parser.error("--task requires a native file task ID.")
+        tasks = FileTasks(args.asr.resolve(), list(dict.fromkeys(path.resolve() for path in args.audio)), args.task)
     documents: dict[str, tuple[TranscriptEntry, Transcript]] = {}
     for path in args.transcript:
         try:
@@ -108,7 +190,7 @@ def main():
                             paragraph_count=len(transcript.paragraphs)), transcript,
         ))
 
-    server = FastMCP("asr-tool")
+    server = FastMCP("asr-tool", lifespan=tasks.lifespan if tasks else None)
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
     @server.tool(annotations=read_only)
@@ -127,15 +209,10 @@ def main():
         if document_id not in documents:
             raise ToolError("Unknown transcript. Use list_transcripts for authorized document IDs.")
         _, transcript = documents[document_id]
-        if not 0 <= start < max(1, len(transcript.paragraphs)):
-            raise ToolError("start must be an existing paragraph ID, or 0 for an empty transcript.")
-        end = start + PAGE_SIZE
-        return TranscriptPage(document_id=document_id, source=transcript.source,
-                              speakers_available=transcript.speakers_available,
-                              correction_fallback=transcript.correction_fallback,
-                              paragraphs=transcript.paragraphs[start:end],
-                              next_paragraph=end if end < len(transcript.paragraphs) else None)
+        return transcript_page(document_id, transcript, start)
 
+    if tasks:
+        add_task_tools(server, tasks, read_only)
     server.run(transport="stdio")
 
 

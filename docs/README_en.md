@@ -22,7 +22,7 @@ Built on whisper.cpp, Silero VAD, and sherpa-onnx. The default ASR model is `ggm
 - Model preparation requires `curl` and `tar`. Preparing the encoder for an experimental Core ML build also requires `unzip`.
 - Install `ffmpeg`: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, Windows `choco install ffmpeg`
 
-An optional read-only MCP adapter lets agents read selected CLI JSON or desktop `.asr.json` transcripts and cite their source intervals. It requires `uv`. [MCP setup](03-design/01-runtime-contracts.md#mcp-读取稿件)
+The optional MCP adapter lets agents read authorized transcripts and cite source intervals. On macOS, agents can also submit authorized recordings and use the same task ID from MCP and the CLI. The adapter requires `uv`. [Read transcripts](03-design/01-runtime-contracts.md#mcp-读取稿件) · [File tasks](03-design/01-runtime-contracts.md#mcp-文件任务)
 
 ---
 
