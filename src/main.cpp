@@ -11,21 +11,24 @@
 #ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
 #include <array>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #include <cstdio>
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <csignal>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <memory>
 #include <mutex>
-#include <ostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -122,6 +125,18 @@ int run_live(const std::string& output_path, const std::string& language,
     return 1;
 #else
     try {
+    if (!output_path.empty()) {
+        std::error_code error;
+        const auto parent = std::filesystem::absolute(output_path, error).parent_path();
+        if (error || !std::filesystem::is_directory(parent, error)) {
+            (void)fprintf(stderr, "[ERROR] 输出目录不可用: %s\n", output_path.c_str());
+            return 4;
+        }
+        if (std::filesystem::exists(std::filesystem::symlink_status(output_path, error))) {
+            (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", output_path.c_str());
+            return 4;
+        }
+    }
     if (verbose) (void)fprintf(stderr, "[INFO] verbose 日志已启用\n");
     const Backend backend = detect_backend();
     const std::filesystem::path model_path =
@@ -139,16 +154,27 @@ int run_live(const std::string& output_path, const std::string& language,
         return 3;
     }
 
-    std::unique_ptr<std::ofstream> file;
-    std::ostream* output = &std::cout;
+    const StreamingModel streaming_model(model_path.parent_path() / STREAMING_MODEL_DIRECTORY, prompt);
+    std::unique_ptr<FILE, decltype(&fclose)> file(nullptr, fclose);
     if (!output_path.empty()) {
-        file = std::make_unique<std::ofstream>(output_path);
-        if (!file->is_open()) {
+        const int descriptor = open(output_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (descriptor < 0) {
+            const auto message = errno == EEXIST ? "输出文件已存在" : "无法写入输出文件";
+            (void)fprintf(stderr, "[ERROR] %s: %s\n", message, output_path.c_str());
+            return 4;
+        }
+        file.reset(fdopen(descriptor, "w"));
+        if (!file) {
+            close(descriptor);
             (void)fprintf(stderr, "[ERROR] 无法写入输出文件: %s\n", output_path.c_str());
             return 4;
         }
-        output = file.get();
     }
+    FILE* output = file ? file.get() : stdout;
+    const auto write_line = [output](std::string_view line) {
+        if (fwrite(line.data(), 1, line.size(), output) != line.size() || fflush(output) != 0)
+            throw std::runtime_error("实时 JSONL 输出失败");
+    };
     std::mutex output_mutex;
     std::atomic<int64_t> received_samples{0};
     const auto epoch = std::chrono::steady_clock::now();
@@ -158,18 +184,15 @@ int run_live(const std::string& output_path, const std::string& language,
         event.emitted_seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch).count();
         event.received_samples = received_samples.load();
-        write_live_event(*output, event);
-        output->flush();
-        if (!output->good()) throw std::runtime_error("实时 JSONL 输出失败");
+        std::ostringstream line;
+        write_live_event(line, event);
+        write_line(line.str());
     };
-    {
-        std::lock_guard<std::mutex> lock(output_mutex);
-        *output << "{\"type\":\"run_start\",\"mode\":\"microphone\","
-                   "\"sample_rate\":16000,\"review_limit_seconds\":20,"
-                   "\"stream_model\":\""
-                << STREAMING_MODEL_DIRECTORY << "\"}\n";
-        output->flush();
-    }
+    std::ostringstream start;
+    start << "{\"type\":\"run_start\",\"mode\":\"microphone\","
+             "\"sample_rate\":16000,\"review_limit_seconds\":20,\"stream_model\":\""
+          << STREAMING_MODEL_DIRECTORY << "\"}\n";
+    write_line(start.str());
 
     auto review = [&](const std::vector<float>& audio) {
         const TranscriptionResult result = reviewer.transcribe_samples(audio);
@@ -186,8 +209,7 @@ int run_live(const std::string& output_path, const std::string& language,
                                 reliable ? "" : "low_asr_confidence", reliable && broad};
     };
     LiveReviewQueue review_queue(review, emit);
-    StreamingTranscriber streaming(model_path.parent_path() / STREAMING_MODEL_DIRECTORY,
-                                   prompt, review_queue, emit);
+    StreamingTranscriber streaming(streaming_model, review_queue, emit);
     LiveCapture capture([&](const std::vector<float>& samples) {
         received_samples.fetch_add(static_cast<int64_t>(samples.size()));
         streaming.push(samples.data(), samples.size());
@@ -228,13 +250,13 @@ int run_live(const std::string& output_path, const std::string& language,
         (void)fprintf(stderr, "[ERROR] Live review failed\n");
         failed = true;
     }
-    {
-        std::lock_guard<std::mutex> lock(output_mutex);
-        *output << "{\"type\":\"run_end\",\"received_samples\":"
-                << received_samples.load() << ",\"pending_review_samples\":"
-                << review_queue.pending_samples() << "}\n";
-        output->flush();
-        if (!output->good()) failed = true;
+    std::ostringstream end;
+    end << "{\"type\":\"run_end\",\"received_samples\":" << received_samples.load()
+        << ",\"pending_review_samples\":" << review_queue.pending_samples() << "}\n";
+    write_line(end.str());
+    if (file && fclose(file.release()) != 0) {
+        (void)fprintf(stderr, "[ERROR] 关闭实时输出文件失败: %s\n", output_path.c_str());
+        failed = true;
     }
     return failed ? 4 : 0;
     } catch (const std::exception& error) {
