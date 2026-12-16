@@ -408,6 +408,42 @@ recording and a comparison of complete model paths, not an acceptance-set result
 or an isolated measurement of model quality. FireRed is not wired into normal
 CLI, desktop or MCP entry points, and its mid-decode cancellation is unverified.
 
+### Whisper decoder cancellation probe (2026-12-17)
+
+The real Turbo q8 Whisper decoder was loaded with Metal on the M2 Pro. A probe
+submitted the first 20 seconds of `ascend-spk12-ses1` as 16 kHz float samples,
+then set its cancellation flag at a fixed delay after entering `decode`. Each
+row is one fresh process with network denied and four CPU threads. The measured
+interval ends when `decode` throws `OperationCancelled`.
+
+| Language | Cancellation delay | Cancellation to return |
+| --- | ---: | ---: |
+| auto | 100 ms | 589 ms |
+| zh | 100 ms | 586 ms |
+| auto | 300 ms | 397 ms |
+| zh | 300 ms | 382 ms |
+| auto | 600 ms | 69 ms |
+| zh | 600 ms | 81 ms |
+| auto | 1000 ms | 345 ms |
+
+In the `zh` 1000 ms run, decoding finished at 882 ms, before cancellation;
+the probe exited with code 5 and provides no cancellation-latency measurement.
+The seven successful probes observed memory pressure level 1 and sampled peak
+process-tree RSS of 1,077,903,360–1,099,841,536 bytes. These are isolated
+decoder measurements, not microphone stop-to-exit timings or a latency
+distribution. The probe has no phase marker, so it does not attribute the
+delay to a specific Whisper operation. The automatic-language path runs mel
+and language detection before the cancellable `whisper_full` call, as shown by
+the current source and pinned Whisper implementation.
+
+Source, binary, raw audio, individual logs and resource records are retained in
+`.cache/evaluation/whisper-real-cancel/`. The probe binary SHA-256 is
+`9a3848597502edc61d9167c83ec71bc14013125cd7cc122dfffaab446e0d12ff`,
+the model SHA-256 is `317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1`,
+and the raw audio SHA-256 is `2a661ce28d878f3b4ca508bc78e64521c1aa2f80f4a30c6c137c220b28fc5475`.
+The `zh-1000` failure stopped the first script before a resource summary was
+written for that run. The other cases were run separately afterwards.
+
 ### Shared FireRed flow on an additional ASCEND recording (2026-12-17)
 
 The current shared-flow candidate was rebuilt at `e031646` and screened against
