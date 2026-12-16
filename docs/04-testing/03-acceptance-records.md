@@ -542,3 +542,7 @@ M2 Pro 本机完整构建和 CTest 16 项通过。模型管理测试覆盖并发
 该验证使用文件替代麦克风采集，未证明真实麦克风、长会议和独立验收集达到要求。此前 30 条英文开发集比较使用研究模型映射，结果和局限见 [研究记录](../EVALUATION.md#english-only-streaming-candidate)。本次接入脚本和日志保留于 `.cache/evaluation/english-adapter-validation/`。
 
 随后用正式接入路径复跑 30 条英文开发录音，禁网、原速送入，最终文本与研究映射逐条一致，WER 为 35/333（10.51%）。本次为同一开发集复验，逐条日志和评分保留在 `.cache/evaluation/english-adapter-full-dev/`，独立验收仍待执行。
+
+### 2026-12-17 实验翻译超时恢复
+
+先用受控模型复现超时后无法翻译后续语句，再验证超时区间、排队区间、旧进程退出和后续语句恢复。真实 OPUS 英译中模型在禁网条件下注入首条请求延迟，重启后第二条产出候选，耗时 2.131 秒且包含冷启动。完整 CTest 16 项通过。初次启动失败和意外退出的会话恢复、真实长会及 TRN-02 仍待验证或实现。 [实验记录](../EVALUATION.md#translation-recovery-after-an-inference-timeout-2026-12-17)

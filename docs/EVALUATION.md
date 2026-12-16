@@ -2623,6 +2623,28 @@ The candidate “请确认命令。” illustrates the ambiguity of “order” 
 context. Its 3.039-second adapter latency included cold model startup and is not
 a steady-state or end-to-end latency measurement.
 
+### Translation recovery after an inference timeout (2026-12-17)
+
+The experimental adapter now terminates and reaps a model worker after an
+inference timeout, then starts a replacement. It reports the timed-out source
+interval and reports queued intervals as unavailable. New source events can be
+translated after the replacement starts. A startup failure, malformed worker
+response or unexpected worker exit still leaves translation unavailable for the
+session. Unit tests exercise timeout reporting, queued work, worker termination
+and subsequent translation with a controlled worker.
+
+With the real local English-to-Chinese OPUS model and network denied, a wrapper
+delayed the first request to induce a timeout. The adapter reported the first
+interval as `translation_timeout`; a subsequent source, “The meeting starts
+tomorrow.”, produced “明天开会” after 2.131 seconds from receipt, including
+replacement model startup. The timeout threshold was shortened to 0.5 seconds
+for fault injection and restored to 2.5 seconds for the second request. The
+script and events are retained in `.cache/evaluation/translation-recovery/`.
+The event file SHA-256 is
+`7c42a716edbd494a4f9fefda4e2b26fc6ec6a9d97e7c6df639cff1c280189fe8`.
+This test uses injected delays and two text events. It does not measure
+long-session recovery, microphone capture or the translation latency percentile.
+
 ### English casing and translation quality (2026-12-17)
 
 The same 30 fixed CoVoST 2 development sources were translated offline with

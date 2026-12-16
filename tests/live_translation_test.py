@@ -189,6 +189,30 @@ class LiveTranslationTests(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda xs: any(x.get('reason') == 'translation_timeout' for x in xs)))
         self.assertFalse(any(x['type'] == 'translation' for x in self.events))
 
+    def test_session_recovers_after_a_timed_out_translation(self):
+        self.service.request_timeout = 0.2
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('reason') == 'translation_timeout' for x in xs)))
+        self.service.accept(dict(event(1, 'next', 'final'), utterance_id=2))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated next' for x in xs)))
+        errors = [x for x in self.events if x['type'] == 'translation_error']
+        self.assertEqual([(x['utterance_id'], x['reason']) for x in errors], [(1, 'translation_timeout')])
+
+    def test_timeout_reports_queued_work_and_restarts_only_after_old_worker_exits(self):
+        self.service.request_timeout = 0.2
+        old_process = self.service.process
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        self.service.accept(dict(event(1, 'queued', 'final'), utterance_id=2))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('reason') == 'translation_timeout' for x in xs)))
+        self.service.accept(dict(event(1, 'recovered', 'final'), utterance_id=3))
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated recovered' for x in xs)))
+        errors = [x for x in self.events if x['type'] == 'translation_error']
+        self.assertEqual([(x['utterance_id'], x['reason']) for x in errors],
+                         [(1, 'translation_timeout'), (2, 'translation_unavailable')])
+        self.assertFalse(old_process.is_alive())
+
     def test_malformed_worker_response_reports_failure(self):
         self.service.close(timeout=0)
         self.service = LiveTranslation('en-zh', '/unused', self.events.append,

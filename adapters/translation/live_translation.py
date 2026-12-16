@@ -92,18 +92,29 @@ class LiveTranslation:
         self.next_job = 1
         self.ready = False
         self.request_timeout = 2.5
-        self.started_at = time.monotonic()
         self.failed = False
         self.closed = False
-        context = context or mp.get_context('spawn')
-        self.connection, child = context.Pipe()
-        self.process = context.Process(target=worker,
-                                       args=(child, direction, model_dir, *worker_args),
-                                       daemon=True)
-        self.process.start()
-        child.close()
+        self.context = context or mp.get_context('spawn')
+        self.worker = worker
+        self.worker_args = (direction, model_dir, *worker_args)
+        self._start_worker()
         self.reader = threading.Thread(target=self._read_worker, daemon=True)
         self.reader.start()
+
+    def _start_worker(self):
+        connection, child = self.context.Pipe()
+        process = self.context.Process(target=self.worker, args=(child, *self.worker_args), daemon=True)
+        try:
+            process.start()
+        except Exception:
+            connection.close()
+            raise
+        finally:
+            child.close()
+        self.connection = connection
+        self.process = process
+        self.ready = False
+        self.started_at = time.monotonic()
 
     def _error(self, event, reason):
         self.sink({'type': 'translation_error', 'utterance_id': event['utterance_id'],
@@ -154,7 +165,19 @@ class LiveTranslation:
                         if timed_out or startup_timed_out:
                             self._worker_failed('translation_timeout')
                             self.process.terminate()
-                            return
+                            if startup_timed_out:
+                                return
+                            self.process.join(timeout=1)
+                            if self.process.is_alive():
+                                self.process.kill()
+                                self.process.join()
+                            self.connection.close()
+                            try:
+                                self._start_worker()
+                            except (OSError, RuntimeError) as error:
+                                print(f'[translation] model restart failed: {error}', file=sys.stderr, flush=True)
+                                return
+                            self.failed = False
                     continue
                 response = self.connection.recv()
                 with self.changed:
