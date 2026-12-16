@@ -15,10 +15,13 @@ Backend detect_backend() {
     });
 #endif
 #if defined(__APPLE__)
-    // macOS: 始终启用 GPU 路径，实际是否启用 CoreML 由 whisper.cpp 运行时决定。
-    // 当缺少 .mlmodelc 时，whisper.cpp 会回退到非 CoreML 路径。
+#if defined(ASR_USE_COREML)
     (void)fprintf(stderr, "[INFO] 加速方案: macOS（请求 GPU 路径，CoreML 由运行时决定）\n");
     return Backend::CoreML;
+#else
+    (void)fprintf(stderr, "[INFO] 加速方案: macOS Metal\n");
+    return Backend::Metal;
+#endif
 
 #elif defined(__linux__)
     // Linux: 有可用 GPU backend 时使用 CUDA，否则回退 CPU。
@@ -54,6 +57,7 @@ Backend detect_backend() {
 std::string backend_name(Backend b) {
     switch (b) {
         case Backend::CoreML: return "CoreML";
+        case Backend::Metal:  return "Metal";
         case Backend::CUDA:   return "CUDA";
         case Backend::CPU:    return "CPU";
     }

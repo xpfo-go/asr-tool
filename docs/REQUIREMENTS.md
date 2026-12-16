@@ -55,7 +55,7 @@
 
 ## 资源与平台
 
-- Apple Silicon 的 ASR 使用 CoreML + Metal；无 CoreML 编码器时保留 Metal。
+- Apple Silicon 的 ASR 默认使用 Metal。Core ML 构建用于开发对照。
   说话人分析目前使用 CPU，两个推理线程。
 - Linux/Windows 的 ASR 通过动态后端加载 CUDA，不能加载时使用 CPU。
   本轮没有这些平台的运行验证，不能宣称已验证 NVIDIA 性能。

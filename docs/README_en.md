@@ -12,14 +12,14 @@ Build the native macOS app from source. Hold Right Option to dictate into a focu
 
 File transcription automatically levels audio to help recognize quiet speech. Speaker analysis keeps the original audio. No additional settings are needed.
 
-Built on whisper.cpp, Silero VAD, and sherpa-onnx. The default ASR model is `ggml-large-v3-turbo-q8_0.bin`. macOS uses CoreML + Metal, retaining Metal when the CoreML encoder is absent. Linux/Windows retain CUDA with CPU fallback; diarization currently uses CPU.
+Built on whisper.cpp, Silero VAD, and sherpa-onnx. The default ASR model is `ggml-large-v3-turbo-q8_0.bin`. macOS defaults to Metal. Linux and Windows use CUDA with CPU fallback. Diarization runs on CPU.
 
 ---
 
 ## Dependencies
 
 - Required: `ffmpeg` and prepared local models
-- Model preparation: `curl` and `tar`; optional `unzip` for the macOS CoreML encoder
+- Model preparation requires `curl` and `tar`. Preparing the encoder for an experimental Core ML build also requires `unzip`.
 - Install `ffmpeg`: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, Windows `choco install ffmpeg`
 
 ---
@@ -80,10 +80,7 @@ Manual download (macOS/Linux):
 mkdir -p ~/.cache/whisper && curl -fL -o ~/.cache/whisper/ggml-large-v3-turbo-q8_0.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
 ```
 
-Optional on macOS: manually download CoreML encoder (`mlmodelc`, the command below downloads the encoder for the `ggml-large-v3-turbo` series)
-```bash
-mkdir -p ~/.cache/whisper && curl -fL -o ~/.cache/whisper/ggml-large-v3-turbo-encoder.mlmodelc.zip "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-encoder.mlmodelc.zip" && unzip -o ~/.cache/whisper/ggml-large-v3-turbo-encoder.mlmodelc.zip -d ~/.cache/whisper/
-```
+For a Core ML comparison build, configure with `-DASR_ENABLE_COREML=ON` and run `asr-tool --prepare-models` to prepare the encoder. To switch an existing Core ML build directory to Metal, reconfigure with `-DASR_ENABLE_COREML=OFF`.
 
 Manual download (Windows PowerShell):
 ```powershell

@@ -11,14 +11,14 @@ macOS 听写应用可从源码构建。按住右 Option 说话，松手结束。
 
 文件转写会自动调整录音音量，帮助识别较轻的说话声；说话人分析保留原始音频。无需额外设置。
 
-基于 whisper.cpp、Silero VAD 和 sherpa-onnx。默认使用 `ggml-large-v3-turbo-q8_0.bin`；macOS 使用 CoreML + Metal，缺少 CoreML 编码器时继续使用 Metal。Linux/Windows 保留 CUDA → CPU 路径，说话人分析目前使用 CPU。
+基于 whisper.cpp、Silero VAD 和 sherpa-onnx。默认模型为 `ggml-large-v3-turbo-q8_0.bin`。macOS 默认使用 Metal，Linux/Windows 使用 CUDA 并支持回退到 CPU。说话人分析使用 CPU。
 
 ---
 
 ## 依赖
 
 - 必需：`ffmpeg`、已准备的本地模型
-- 模型准备：`curl`、`tar`；macOS 可选 `unzip`（CoreML 编码器）
+- 模型准备需要 `curl` 和 `tar`。构建 Core ML 对照版本时，准备编码器另需 `unzip`。
 - `ffmpeg` 安装：macOS `brew install ffmpeg`，Linux `sudo apt install ffmpeg`，Windows `choco install ffmpeg`
 
 ---
@@ -79,10 +79,7 @@ asr-tool --prepare-models
 mkdir -p ~/.cache/whisper && curl -fL -o ~/.cache/whisper/ggml-large-v3-turbo-q8_0.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
 ```
 
-macOS 可选：手动下载 CoreML 编码器（`mlmodelc`，以下命令下载的是 `ggml-large-v3-turbo` 系列对应编码器）
-```bash
-mkdir -p ~/.cache/whisper && curl -fL -o ~/.cache/whisper/ggml-large-v3-turbo-encoder.mlmodelc.zip "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-encoder.mlmodelc.zip" && unzip -o ~/.cache/whisper/ggml-large-v3-turbo-encoder.mlmodelc.zip -d ~/.cache/whisper/
-```
+开发者可传入 `-DASR_ENABLE_COREML=ON` 构建 Core ML 对照版本，然后运行 `asr-tool --prepare-models` 准备编码器。将曾显式开启 Core ML 的构建目录切回 Metal 时，重新配置并传入 `-DASR_ENABLE_COREML=OFF`。
 
 手动下载（Windows PowerShell）：
 ```powershell

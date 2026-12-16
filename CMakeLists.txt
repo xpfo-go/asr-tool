@@ -3,8 +3,7 @@
 #
 # 说明: 只需编译一份二进制，运行时自动检测最佳加速方案。
 #
-#  macOS: 编译 CoreML+Metal 支持，运行时检测 CoreML 可用 → 用 CoreML
-#          否则使用 Metal，GPU 不可用时回退 CPU（Accelerate 框架）。
+#  macOS: 默认使用 Metal，可显式构建 Core ML 对照版本。
 #
 #  Linux/Win: 编译 CUDA 支持，运行时检测 NVIDIA GPU → 用 CUDA
 #              否则回退 CPU（OpenBLAS）。
@@ -61,7 +60,7 @@ endif()
 message(STATUS "Building for ${PLATFORM_NAME}")
 
 # 构建选项
-option(ASR_ENABLE_COREML "Enable CoreML acceleration (macOS only)" ON)
+option(ASR_ENABLE_COREML "Enable CoreML acceleration (macOS only)" OFF)
 option(ASR_ENABLE_CUDA "Enable CUDA acceleration (Linux/Windows)" ON)
 
 if(UNIX AND NOT APPLE)
@@ -93,9 +92,10 @@ if(APPLE)
     set(GGML_METAL ON CACHE BOOL "" FORCE)
     message(STATUS "Enabled GGML_METAL for Apple GPU")
 
+    set(WHISPER_COREML ${ASR_ENABLE_COREML} CACHE BOOL "" FORCE)
     if(ASR_ENABLE_COREML)
-        set(WHISPER_COREML ON CACHE BOOL "" FORCE)
         set(WHISPER_COREML_ALLOW_FALLBACK ON CACHE BOOL "" FORCE)
+        add_compile_definitions(ASR_USE_COREML)
         message(STATUS "Enabled WHISPER_COREML")
     endif()
 endif()

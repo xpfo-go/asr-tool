@@ -57,6 +57,8 @@ CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和
 
 完整当前候选复跑在 `ascend-spk12-ses2` 原生窗口 8/11 时，评测器观察到 macOS 内存压力升至 2 并终止。随后单组复跑 `ascend-spk20-ses2` 在 2/3 窗口被相同条件终止，均未发布不完整稿件。系统随后恢复至压力级别 1。当前源码候选的 11 组复跑尚未完成，不能据第一组结果声称整组性能已复现。
 
+随后分别复跑 `ascend-spk12-ses2` 和 `ascend-spk12-ses3`，两次均因系统内存压力达到 2 停止，未生成分数。运行日志保存在 `.cache/evaluation/macos-firered-gap-fbac61f/`。后续实验需测量并控制候选自身的峰值内存。
+
 已存档的完整 11 组 FireRed gap 开发报告与当前 Metal 基线使用相同的 11 个参考哈希。历史 FireRed 得分为 13.65%（868 / 6361），峰值 RSS 1.95 GiB；当前 Whisper Metal 为 23.96%（1524 / 6361），峰值 RSS 1.18 GiB。
 
 | 完整开发组记录 | CER | 总耗时 | 音频总时长 | 实时因子 | 进程树峰值 RSS |
@@ -208,7 +210,13 @@ CLI SHA-256 为 `b765b0f82c7c647bb3fd39cb9dd4cd03a2df088ca30ae432e161058baec596e
 | Metal | 1524 | 6361 | 23.96% | 158.50 秒 | 0.136 | 1.18 GiB |
 | Core ML | 2284 | 6361 | 35.91% | 134.99 秒 | 0.116 | 1.21 GiB |
 
-Core ML 总耗时低 14.8%，但多 760 个字符错误，CER 恶化 11.95 个百分点。`ascend-spk12-ses4` 从 27.73% 恶化到 69.39%，`ascend-spk7-ses3` 从 41.12% 改善到 21.03%。该后端存在明显场景回归，不能按平均速度替代质量判定。当前模型缓存下 Metal 保持默认。脚本、已加载模型的核验、配对输出及日志保存在 `.cache/evaluation/macos-coreml-ascend/`，清单 SHA-256 为 `336707996d8a0904e345adebe3c34fea76d8a3dbde51b61b5827f67b17591c46`。
+Core ML 总耗时低 14.8%，多 760 个字符错误，CER 升高 11.95 个百分点。`ascend-spk12-ses4` 从 27.73% 升至 69.39%，`ascend-spk7-ses3` 从 41.12% 降至 21.03%。据此将 Metal 设为新构建的默认后端。脚本、已加载模型的核验、配对输出及日志保存在 `.cache/evaluation/macos-coreml-ascend/`，清单 SHA-256 为 `336707996d8a0904e345adebe3c34fea76d8a3dbde51b61b5827f67b17591c46`。
+
+### Metal 默认构建回归
+
+在 M2 Pro、16 GB、macOS 15.4.1 的禁网环境中，使用已有 Core ML 编码器的本机缓存运行默认构建。S1 保留完整英文关键句，ASCEND 开发组 `ascend-spk12-ses4` 的十段与原 Metal 对照一致。桌面 helper 完整回放后可再次就绪，下一轮提前停止后在 1.002 秒结束并正常退出。日志均显示 Metal。10 项 CTest 通过。另在同一构建目录先开启再关闭 Core ML，项目开关和 Whisper 子项目开关同步切换。显式开启路径本轮验证到 CMake 配置。
+
+独立集 7 组全部复跑成功。原音和参考稿指纹、86 个交付段落及分项字符错误数均与 `5ab23ce` 基线一致。加权 CER 14.84%（1,428 / 9,620），最高 53.82%，距加权目标 10% 差 4.84 个百分点。总音频 1,934.92 秒，用时 201.15 秒，RTF 0.104，进程树采样峰值 RSS 1.21 GiB。此项覆盖公开回放及后端回归，真实麦克风与快捷键时延待实机验证。CLI SHA-256 为 `a05a4081b4c6359c5520c2a834b0b71dbd11a1aff0cca8aa0030eecbacca0646`。日志和输出位于 `.cache/evaluation/macos-metal-default/` 和 `.cache/evaluation/macos-ascend-metal-default/`，独立集清单 SHA-256 为 `5380dfdcc8e7e3e5726622b1672cf0355ff06ef166bcae15b801488afcf983da`。
 
 ## 2026-12-16 本机纠错模型替换实验
 

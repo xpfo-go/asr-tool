@@ -143,7 +143,7 @@ int run_live(const std::string& output_path, const std::string& language,
         model_dir.empty() ? get_default_model_path() :
                             get_default_model_path(std::filesystem::path(model_dir));
     if (!ensure_main_model(model_path)) return 3;
-    if (!ensure_coreml_encoder_model(model_path)) {
+    if (backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
         (void)fprintf(stderr, "[INFO] CoreML 编码器不可用，继续使用 Metal\n");
     }
 
@@ -339,7 +339,7 @@ int main(int argc, char* argv[]) try {
                 !prepare_streaming_model(model_path.parent_path())) {
                 return 3;
             }
-#if defined(__APPLE__)
+#if defined(ASR_USE_COREML)
             (void)ensure_coreml_encoder_model(model_path, true);
 #endif
         } catch (const std::exception& error) {
@@ -469,11 +469,9 @@ int main(int argc, char* argv[]) try {
     if (!ensure_main_model(model_path)) {
         return 3;
     }
-#if defined(__APPLE__)
-    if (!ensure_coreml_encoder_model(model_path)) {
+    if (backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
         (void)fprintf(stderr, "[INFO] CoreML 编码器不可用，继续使用 Metal\n");
     }
-#endif
 
     (void)printf("[INFO] 模型路径: %s\n", model_path.string().c_str());
     (void)printf("[INFO] 输出格式: %s\n", format_str.c_str());

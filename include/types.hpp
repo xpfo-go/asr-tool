@@ -85,6 +85,7 @@ enum class OutputFormat {
 
 enum class Backend {
     CoreML,
+    Metal,
     CUDA,
     CPU
 };

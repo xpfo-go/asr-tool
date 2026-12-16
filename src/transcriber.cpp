@@ -191,7 +191,8 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
     impl_->decoding_settings.history_prompt = false;
 #endif
     impl_->decoding_settings.backend = backend == Backend::CPU ? "cpu" :
-                                      backend == Backend::CUDA ? "cuda" : "coreml+metal";
+                                      backend == Backend::CUDA ? "cuda" :
+                                      backend == Backend::CoreML ? "coreml+metal" : "metal";
     auto vad_params = whisper_vad_default_context_params();
     vad_params.use_gpu = false;
     vad_params.n_threads = 2;

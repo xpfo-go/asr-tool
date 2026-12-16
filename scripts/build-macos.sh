@@ -32,7 +32,7 @@ cmake --build "${BUILD_DIR}" -j"$(sysctl -n hw.ncpu)"
 cmake --install "${BUILD_DIR}" --prefix "${PROJECT_ROOT}/bin/macos-$(uname -m)"
 info "构建完成: ${INSTALL_DIR}/bin/asr-tool"
 
-# 检查 CoreML 模型
+# 检查默认转写模型
 MODEL_PATH="${HOME}/.cache/whisper/ggml-large-v3-turbo-q8_0.bin"
 if [[ ! -s "${MODEL_PATH}" ]]; then
     info "模型文件不存在，请运行 ${INSTALL_DIR}/bin/asr-tool --prepare-models"
