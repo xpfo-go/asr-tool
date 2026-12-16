@@ -25,6 +25,7 @@ constexpr float VAD_THRESHOLD = 0.5f;
 
 bool has_consistent_text(const DecodeResult& decoded) {
     if (!decoded.success) return true;
+    if (!valid_utf8(decoded.text)) return false;
     std::string text;
     for (const auto& token : decoded.tokens) text += token.text;
     return text == decoded.text;

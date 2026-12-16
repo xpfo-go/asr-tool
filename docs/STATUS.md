@@ -19,6 +19,8 @@
 
 可选重试发生运行时异常时，文件任务保留完整首稿、记录告警并标记复核。普通重试、局部重试、无可用首稿和取消传播已用模拟解码器验证，同一公开录音的正常路径与上一轮结果一致。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-重试运行时异常回退)
 
+解码文本须为有效 UTF-8。无效首稿返回失败，无效重试保留首稿并标记复核，跨 token 的完整中文可正常输出。真实公开录音与上一轮 JSON 一致。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-解码文本-utf-8-校验)
+
 文件段落可表达缺失置信度，JSON 使用 `null` 并标记待复核。实时复核遇到缺失置信度时保留原稿。FireRed AED 已作为 macOS 评测适配器通过真实文件转写流程，在单组 ASCEND 开发录音上 CER 为 15.27%，存在英文词粘连。SDK 返回的 token 在粘连片段中缺少可直接恢复的词边界。正常入口、细粒度时间定位、术语提示和解码中取消仍待解决。桌面和 MCP 读取段落时不展示置信度诊断，Agent 可通过 CLI JSON 获取。 [验证记录](04-testing/03-acceptance-records.md#2026-12-17-firered-真实模型注入验证)
 
 混说评测增加英文词错误数与 `english_wer`，用于观察英文词粘连。单条 ASCEND 开发录音的 FireRed 得分为 46/68，配对 Whisper 为 71/68。参考稿含未知标记，两个路径的模型与配置不同，此结果用于开发排查。 [计分规则](04-testing/04-benchmark.md#计分与计时) · [研究记录](EVALUATION.md#english-word-scoring-on-mixed-speech-2026-12-17)

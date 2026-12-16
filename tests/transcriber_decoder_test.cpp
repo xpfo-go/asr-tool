@@ -55,10 +55,16 @@ public:
         SpeechDecodeResult result;
         result.success = !(fail_first && calls == 1);
         result.text = empty_ ? "" : (calls == 1 ? "hello" : "hullo");
+        if (invalid_utf8_call == calls) result.text = std::string("hello\xe4\xb8", 7);
         result.language = "en";
         result.confidence = calls == 1 ? original_ : candidate_;
         result.repetitive = repetitive_ && calls == 1;
         if (!empty_ && calls != malformed_call_) result.tokens = {{result.text, 0, 1000, 0, true}};
+        if (split_utf8 && calls == 1) {
+            result.text = "你好";
+            result.tokens = {{std::string("\xe4\xbd", 2), 0, 500, 0, false},
+                             {std::string("\xa0\xe5\xa5\xbd", 4), 500, 1000, 0, false}};
+        }
         if (weak_tokens && calls == 1) result.scores = {{"h", .1}, {"e", .1}, {"llo", .1}};
         return result;
     }
@@ -67,6 +73,8 @@ public:
     bool weak_tokens = false;
     bool throw_retry = false;
     bool cancel_retry = false;
+    int invalid_utf8_call = 0;
+    bool split_utf8 = false;
 private:
     bool repetitive_;
     std::optional<double> original_;
@@ -108,6 +116,27 @@ int main(int argc, char** argv) {
     if (incomplete.success || malformed.error_message().empty())
         throw std::runtime_error("Text without timed tokens must fail instead of disappearing");
 
+    auto invalid_decoder = std::make_unique<Decoder>();
+    invalid_decoder->invalid_utf8_call = 1;
+    Transcriber invalid("fake", "auto", "", Backend::CPU, false,
+                        std::make_unique<Detector>(), std::move(invalid_decoder));
+    const auto invalid_result = invalid.transcribe_samples(std::vector<float>(16000));
+    if (invalid_result.success || invalid.error_message().empty())
+        throw std::runtime_error("An incomplete UTF-8 result must fail instead of losing text");
+
+    auto split_decoder = std::make_unique<Decoder>();
+    split_decoder->split_utf8 = true;
+    Transcriber split("fake", "auto", "", Backend::CPU, false,
+                      std::make_unique<Detector>(), std::move(split_decoder));
+    const auto split_result = split.transcribe_samples(std::vector<float>(16000));
+    if (!split_result.success || split_result.full_text != "你好")
+        throw std::runtime_error("UTF-8 split across tokens must remain supported");
+
+    for (const auto& bytes : {std::string("\xc0\x80", 2), std::string("\xed\xa0\x80", 3),
+                              std::string("\xf4\x90\x80\x80", 4)}) {
+        if (valid_utf8(bytes)) throw std::runtime_error("Invalid UTF-8 scalar value was accepted");
+    }
+
     auto malformed_retry = std::make_unique<Decoder>(true, .5, .9, 2);
     Transcriber retry_failure("fake", "auto", "", Backend::CPU, false,
                               std::make_unique<Detector>(), std::move(malformed_retry));
@@ -119,6 +148,16 @@ int main(int argc, char** argv) {
             incomplete_retry.decoding_reviews[0].rejection_reasons.end() ||
         incomplete_retry.segments.size() != 1 || !incomplete_retry.segments[0].needs_review)
         throw std::runtime_error("An inconsistent retry must preserve and flag the original result");
+
+    auto invalid_retry_decoder = std::make_unique<Decoder>(true, .5, .9);
+    invalid_retry_decoder->invalid_utf8_call = 2;
+    Transcriber invalid_retry("fake", "auto", "", Backend::CPU, false,
+                              std::make_unique<Detector>(), std::move(invalid_retry_decoder));
+    const auto invalid_retry_result = invalid_retry.transcribe(audio);
+    if (!invalid_retry_result.success || invalid_retry_result.full_text != "hello" ||
+        invalid_retry_result.decoding_reviews.size() != 1 || invalid_retry_result.decoding_reviews[0].selected ||
+        invalid_retry_result.segments.empty() || !invalid_retry_result.segments[0].needs_review)
+        throw std::runtime_error("Invalid UTF-8 in a retry must preserve and flag the original transcript");
 
     auto throwing = std::make_unique<Decoder>(true, .5, .9);
     throwing->throw_retry = true;

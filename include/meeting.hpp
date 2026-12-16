@@ -41,6 +41,7 @@ struct TranscriptParagraph {
     bool approximate_timing;
 };
 
+bool valid_utf8(const std::string& text);
 std::vector<TranscriptParagraph> transcript_paragraphs(const std::vector<Segment>& segments);
 
 std::vector<SpeechWindow> plan_speech_windows(

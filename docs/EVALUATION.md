@@ -1525,6 +1525,12 @@ Evidence is retained under `.cache/evaluation/mlx-qwen-generation-guard-spk12-se
 
 #### Qwen3-ASR MLX fixed-window experiment (2026-12-16)
 
+On 2026-12-17 the fixed-window single-recording run was retried with the same
+network denial and host-pressure guard. It stopped during model loading at
+pressure level 2 after 2.03 seconds, with sampled process-tree RSS peaking at
+890,454,016 bytes. No hypothesis or score was produced. The manifest and log
+are retained in `.cache/evaluation/mlx-qwen-fixed20-spk12-ses1-20261217/`.
+
 The development candidate now divides audio into consecutive, non-overlapping
 20-second windows and records generation-token count for each window. Each
 generation is checked independently against the token limit before any result

@@ -6,15 +6,18 @@
 #include <cctype>
 #include <set>
 
-namespace {
-
-bool complete_utf8(const std::string& text) {
+bool valid_utf8(const std::string& text) {
     size_t pos = 0;
     while (pos < text.size()) {
         const auto c = static_cast<unsigned char>(text[pos]);
-        const size_t width = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 :
-                             (c & 0xf0) == 0xe0 ? 3 : (c & 0xf8) == 0xf0 ? 4 : 0;
+        const size_t width = c < 0x80 ? 1 : c >= 0xc2 && c <= 0xdf ? 2 :
+                             c >= 0xe0 && c <= 0xef ? 3 : c >= 0xf0 && c <= 0xf4 ? 4 : 0;
         if (width == 0 || pos + width > text.size()) return false;
+        if (width >= 3) {
+            const auto next = static_cast<unsigned char>(text[pos + 1]);
+            if ((c == 0xe0 && next < 0xa0) || (c == 0xed && next >= 0xa0) ||
+                (c == 0xf0 && next < 0x90) || (c == 0xf4 && next >= 0x90)) return false;
+        }
         for (size_t i = 1; i < width; ++i) {
             if ((static_cast<unsigned char>(text[pos + i]) & 0xc0) != 0x80) return false;
         }
@@ -22,6 +25,8 @@ bool complete_utf8(const std::string& text) {
     }
     return true;
 }
+
+namespace {
 
 bool ascii_word(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) && static_cast<unsigned char>(c) < 128;
@@ -141,7 +146,7 @@ namespace {
 
 std::string correction_guard(const std::string& original, const std::string& candidate,
                              double maximum_edit_fraction) {
-    if (!complete_utf8(original) || !complete_utf8(candidate)) return "invalid_utf8";
+    if (!valid_utf8(original) || !valid_utf8(candidate)) return "invalid_utf8";
     if (sensitive_content(original) != sensitive_content(candidate)) return "protected_content";
     const auto before = wording(original);
     const auto after = wording(candidate);
@@ -536,7 +541,7 @@ void append_decoded_window(TranscriptionResult& result, const std::vector<TimedT
         if (group_utterance[i] && i + 1 < tokens.size() &&
             tokens[i + 1].segment == token.segment) continue;
         // BPE may split a UTF-8 character or an English word across tokens.
-        if (!complete_utf8(text)) continue;
+        if (!valid_utf8(text)) continue;
         if (i + 1 < tokens.size() && tokens[i + 1].segment == token.segment &&
             !tokens[i + 1].text.empty() && ascii_word(text.back()) &&
             ascii_word(tokens[i + 1].text.front())) continue;
