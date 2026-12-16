@@ -1,5 +1,18 @@
 # 验收记录
 
+## 2026-12-17 实时 CLI 真实复核回放
+
+在 M2 Pro、16 GB、macOS 15.4.1 上使用 `5f3afe3` 候选、Metal、Zipformer 和 Whisper large-v3-turbo Q8。测试替身将公开音频按 16 kHz 音频时钟以 160 毫秒一块送入真实 CLI，送完后发出停止信号。进程禁网，每轮重新加载模型，停止时间由替身发信号时记录，结束事件和进程退出由测试进程的单调时钟记录。系统内存压力始终为 1。此回放使用真实识别与复核，采集、停止信号和音频均由测试替身提供。
+
+| 公开录音 | 次数 | 停止到 `run_end` | 停止到进程退出 | 结果 |
+| --- | ---: | ---: | ---: | --- |
+| S1，11 秒 | 3 | 0.929–0.979 秒 | 1.174–1.474 秒 | 每次两个 final，均在截止前完成复核。完整句子为 “And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.” |
+| ASCEND spk12-ses1 开发组，58.46 秒中英混说 | 1 | 1.010 秒 | 1.889 秒 | 七个 final 覆盖整段音频，最后一段按截止回退。端点原稿混合 CER 135/387，34.88%；最终稿 87/387，22.48%。最终英文词错误 22/65，33.85% |
+
+同一 S1 的三次非实时快速送入回放均触发截止回退，停止到结束事件约 1.010 秒，进程退出为 1.604–1.610 秒。原稿将开头 “and so” 写成 “and saw”，按上述 22 词参考为 1/22 词错误；上一轮完整复核结果为 0/22。原速和快速送入是不同调度条件，此对照用于观察截止回退的质量代价。混说开发样本的结果高于目标 CER 10%，需要继续改进。真实麦克风、两小时运行与独立验收组仍待验证。
+
+S1 音频 SHA-256 为 `59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e`。ASCEND 音频和参考稿 SHA-256 分别为 `d27fbc2bd8d9bb2ba787620975fcd0f6a07ec8b25f78c4ae5e8d0aa5df6b94d7`、`153141e967c2384fffa8c7e138bdea0bb7e1115dee618a10efff6b7a88ff2759`。Whisper 权重 SHA-256 为 `317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1`。替身链接后的原速回放二进制 SHA-256 为 `4f04543c2d3d57ea75883f8cbc2ead0e429df1a50dbfa09a372e27d0d6c3de79`。三组原始事件、脚本和资源记录分别保存在 `.cache/evaluation/live-real-cancellation/`、`live-real-cancellation-paced/` 和 `live-real-cancellation-ascend/`。
+
 ## 2026-12-17 实时 CLI 复核截止时间
 
 CLI 停止采音后为复核设置 1 秒预算。到期的段落以原稿和 `review_deadline` 发出一次 final，再发送 `run_end`，并通过解码器取消回调请求中止在途推理。新增单元测试验证实时样本的取消回调传递到解码器。
