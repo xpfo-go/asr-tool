@@ -135,12 +135,13 @@ local streaming recognizer for early text and locally re-decodes completed
 utterances with the Turbo model. Both models are prepared by the explicit
 `asr-tool --prepare-models` command; inference never calls a cloud service.
 
-Default `.txt` output is saved beside the input. The program automatically
+Default `.txt` output is saved beside the input, with numeric suffixes for
+occupied names. The program automatically
 selects the transcript and groups consecutive speech into paragraphs with time
 positions and anonymous speaker labels. Internal review markers stay in JSON;
 there is no manual correction step. Use `-o meeting.json`,
 `-o meeting.srt`, or `-o meeting.vtt` to select the format; explicit `-f` takes
-precedence. Output cannot overwrite the input recording.
+precedence. An occupied path supplied with `-o` returns an error and preserves the existing file.
 
 ## Meetings
 

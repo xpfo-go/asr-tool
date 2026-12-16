@@ -333,10 +333,30 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
     }
 }
 
+// A successful publication makes all bytes visible at once. An occupied
+// directory entry counts as a collision, including a dangling symlink.
+bool publish_output(const std::filesystem::path& staged, const std::filesystem::path& target) {
+#ifdef _WIN32
+    if (MoveFileExW(staged.c_str(), target.c_str(), 0)) return true;
+    const auto error = GetLastError();
+    if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS) return false;
+    throw std::system_error(error, std::system_category(), "Publish output");
+#else
+#ifdef __APPLE__
+    if (renamex_np(staged.c_str(), target.c_str(), RENAME_EXCL) == 0) return true;
+#else
+    if (link(staged.c_str(), target.c_str()) == 0) return true;
+#endif
+    const int error = errno;
+    if (error == EEXIST) return false;
+    throw std::system_error(error, std::generic_category(), "Publish output");
+#endif
+}
+
 }  // anonymous namespace
 
 bool write_output(const TranscriptionResult& result, OutputFormat format,
-                  const std::filesystem::path& output_path) {
+                  const std::filesystem::path& output_path, OutputDestination destination) {
     if (!valid_numbers(result)) {
         (void)fprintf(stderr, "[ERROR] 输出包含无效时间或非有限数值\n");
         return false;
@@ -371,14 +391,18 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
                            output_path.string().c_str());
             return false;
         }
-        // Replacing the directory entry never truncates an existing symlink target.
-#ifdef _WIN32
-        if (!MoveFileExW(staged_path.c_str(), output_path.c_str(), MOVEFILE_REPLACE_EXISTING))
-            throw std::system_error(GetLastError(), std::system_category(), "Replace output");
-#else
-        std::filesystem::rename(staged_path, output_path);
-#endif
-        (void)printf("[DONE] 输出已保存: %s\n", output_path.string().c_str());
+        auto target = output_path;
+        for (size_t number = 2; !publish_output(staged_path, target); ++number) {
+            if (destination == OutputDestination::Exact) {
+                (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", target.string().c_str());
+                return false;
+            }
+            auto name = output_path.stem();
+            name += "-" + std::to_string(number);
+            name += output_path.extension();
+            target.replace_filename(name);
+        }
+        (void)printf("[DONE] 输出已保存: %s\n", target.string().c_str());
         return true;
     } catch (const std::exception& error) {
         (void)fprintf(stderr, "[ERROR] 无法保存输出: %s\n", error.what());

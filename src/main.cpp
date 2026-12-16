@@ -350,7 +350,8 @@ int main(int argc, char* argv[]) try {
         (void)fprintf(stderr, "[ERROR] 不支持的输出格式: %s\n", format_str.c_str());
         return 1;
     }
-    if (output_path.empty()) {
+    const bool automatic_output = output_path.empty();
+    if (automatic_output) {
         output_path = (input_path.parent_path() / input_path.stem()).string();
         switch (format) {
             case OutputFormat::Text: output_path += ".txt"; break;
@@ -360,7 +361,7 @@ int main(int argc, char* argv[]) try {
         }
     }
 
-    if (std::filesystem::equivalent(input_path, output_path, path_error)) {
+    if (!automatic_output && std::filesystem::equivalent(input_path, output_path, path_error)) {
         (void)fprintf(stderr, "[ERROR] 输出不能覆盖原始录音: %s\n", output_path.c_str());
         return 1;
     }
@@ -370,8 +371,12 @@ int main(int argc, char* argv[]) try {
         return 4;
     }
     if (!std::filesystem::is_directory(output_parent, path_error) ||
-        std::filesystem::is_directory(output_path, path_error)) {
+        (!automatic_output && std::filesystem::is_directory(output_path, path_error))) {
         (void)fprintf(stderr, "[ERROR] 输出目录不存在或输出路径是目录: %s\n", output_path.c_str());
+        return 4;
+    }
+    if (!automatic_output && std::filesystem::exists(std::filesystem::symlink_status(output_path, path_error))) {
+        (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", output_path.c_str());
         return 4;
     }
 
@@ -442,7 +447,8 @@ int main(int argc, char* argv[]) try {
         return 4;
     }
 
-    if (!write_output(result, format, output_path)) {
+    const auto destination = automatic_output ? OutputDestination::NextAvailable : OutputDestination::Exact;
+    if (!write_output(result, format, output_path, destination)) {
         return 4;
     }
 

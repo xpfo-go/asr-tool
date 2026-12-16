@@ -390,13 +390,20 @@ void test_output(const std::filesystem::path& directory) {
     { std::ofstream audio(original); audio << "original audio"; }
     const auto linked = directory / "linked.txt";
     std::filesystem::create_hard_link(original, linked);
-    check(write_output(result, OutputFormat::Text, linked), "replace existing hard link");
+    check(!write_output(result, OutputFormat::Text, linked), "refuse existing hard link");
+    check(std::filesystem::equivalent(original, linked), "preserve the existing hard link");
 #ifndef _WIN32
     std::filesystem::remove(linked);
-    std::filesystem::create_symlink(std::filesystem::absolute(original), linked);
-    check(write_output(result, OutputFormat::Text, linked), "replace symlink without following it");
-    check(!std::filesystem::is_symlink(linked), "output must replace the symlink entry");
+    std::filesystem::create_symlink("missing.txt", linked);
+    check(!write_output(result, OutputFormat::Text, linked), "refuse even a dangling symlink");
+    check(std::filesystem::is_symlink(linked), "keep the existing symlink");
 #endif
+    check(write_output(result, OutputFormat::Text, linked, OutputDestination::NextAvailable),
+          "publish an available sibling when the default is occupied");
+    check(write_output(result, OutputFormat::Text, linked, OutputDestination::NextAvailable) &&
+          std::filesystem::is_regular_file(directory / "linked-2.txt") &&
+          std::filesystem::is_regular_file(directory / "linked-3.txt"),
+          "skip each occupied entry");
     std::ifstream audio(original);
     check(std::string(std::istreambuf_iterator<char>(audio), {}) == "original audio",
           "output must never truncate a linked original recording");
@@ -415,6 +422,7 @@ void test_output_edge_cases(const std::filesystem::path& directory) {
         check(json.find("\"start\": 123.450, \"end\": 123.460") != std::string::npos,
               "speaker-only timing must preserve milliseconds");
     }
+    std::filesystem::remove(output);
     result.segments = {{"<test> &amp;\n\nnext", 0, 1000, -1, false, false, .8, {}}};
     check(write_output(result, OutputFormat::Vtt, output), "VTT must write");
     {

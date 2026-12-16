@@ -37,6 +37,10 @@ M2 Pro、16 GB、macOS 15.4.1。候选构建自 `1bffba6` 上的桌面工作区�
 - **ASCEND 混说评测受阻。** 已用仓库锁定的两个 Parquet 校验并生成 18 组回放、586 条真实片段，时长 3,098 秒含回放间隔。独立评测选择 `ascend-*-mixed-acceptance` 的 7 组片段，用 Metal、关闭归属、禁网。首场运行时系统内存压力为 2，评测器终止任务，无新分数。`prepare --corpus ascend-mixed --download` 完成，恢复后可以用同一个模型目录和 `--acceptance --cases 'ascend-*-mixed-acceptance' --no-speakers --deny-network` 重跑。 [计分方法](04-benchmark.md) · [数据来源与命令](../EVALUATION.md)
 - **ASCEND 复跑完成 2/7 组。** `ascend-spk17-ses1-mixed-acceptance` 和 `ascend-spk17-ses2-mixed-acceptance` 分别为 30.88% 和 53.82% CER，加权 41.90%（274 / 654），与混说目标 ≤10% 差 31.90 个百分点。第三组在 VAD 阶段因内存压力升至 2 被评测器终止。完成组的进程树峰值 RSS 约 1.08 GiB，采样口径不含驱动分配。两个计时来源不一致，本轮不报告速度。忽略目录 `.cache/evaluation/macos-shared-paragraphs-ascend-retry/` 保留报告、候选输出与日志。独立验收组保留用于复评，调整模型或流程用开发组比较。AMI 语料下载在 155 MiB 时超时，留下可续传的部分文件。
 
+## 2026-12-16 CLI 导出保留已有稿件
+
+CLI-03 与 UX-02 的保存项通过。S1 禁网转写时预置 `meeting.txt` 和悬空链接 `meeting-2.txt`，候选保存为 `meeting-3.txt`，保留完整关键句、原录音、旧稿和链接。显式 `-o` 命中旧稿时在推理前返回 4，发布时使用独占操作处理并发占用。10 项 CTest 通过，覆盖硬链接、悬空链接、连续重名及其他失败路径。本机 CLI SHA-256 为 `3ae3d066dd923625de2cc89ba9f67b5e8ea713a597682511f9ded5db45d6d228`。该验证覆盖文件转写，实时 JSONL 和其他平台另行验证。 [测试用例](02-test-cases.md)
+
 ## 2026-12-15 项目梳理与公开样本冒烟
 
 环境为 Apple Silicon M2 Pro、macOS 15.4.1，模型已缓存。源码基线为 `1144819` 加已有桌面工作区。CLI、helper 使用下表注明的本机产物。公开回放在系统进程配置中禁止网络，设备现场验证另行记录。
