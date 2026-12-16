@@ -17,6 +17,10 @@ def validate_model_direction(direction, source, target):
         raise ValueError('Model language direction does not match the request')
 
 
+def translation_complete(ids, eos_token_id, max_new_tokens):
+    return len(ids) - 1 < max_new_tokens and ids[-1] == eos_token_id
+
+
 def model_worker(connection, direction, model_dir):
     try:
         import torch
@@ -37,9 +41,10 @@ def model_worker(connection, direction, model_dir):
             job, text = request
             try:
                 tokens = tokenizer(prefix + text, return_tensors='pt')
+                max_new_tokens = 128
                 with torch.inference_mode():
-                    ids = model.generate(**tokens, max_new_tokens=128)[0].tolist()
-                if ids[-1] != tokenizer.eos_token_id:
+                    ids = model.generate(**tokens, max_new_tokens=max_new_tokens)[0].tolist()
+                if not translation_complete(ids, tokenizer.eos_token_id, max_new_tokens):
                     connection.send(('error', job, 'translation_incomplete'))
                     continue
                 translation = tokenizer.decode(ids, skip_special_tokens=True).strip()

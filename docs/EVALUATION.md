@@ -2622,3 +2622,47 @@ The output and process observations are retained in
 The candidate “请确认命令。” illustrates the ambiguity of “order” without
 context. Its 3.039-second adapter latency included cold model startup and is not
 a steady-state or end-to-end latency measurement.
+
+### English casing and translation quality (2026-12-17)
+
+The same 30 fixed CoVoST 2 development sources were translated offline with
+the tagged English-to-Chinese OPUS model, four CPU threads and identical
+generation settings. Each source was tested in its original casing, uppercase
+and lowercase. All 90 generations ended in EOS. Uppercase changed all 30
+outputs relative to original casing, and lowercase changed 20. Output
+differences alone are not a quality score. In the uppercase version, “I owe you
+my life” became “我恨你我的生活”, and three people slightly injured became
+three people lightly attacked. Lowercase preserved those meanings, but changed
+“Lisp” into “利普” in the manual example.
+
+A second paired screen removed punctuation from those same source texts and
+compared uppercase with lowercase to approximate the form of streaming ASR
+output. Removing apostrophes also changes contractions, and these inputs are
+constructed text rather than 30 actual recognition results. All 60 generations
+ended in EOS and every pair differed. In the selected recording's sentence,
+uppercase added “时间” while lowercase produced “她给她们每人一半 让他们一起工作”.
+Lowercase also translated “Voltaire” as “伏特加”, while uppercase retained the
+name in Latin letters. An uppercase output for the playlist example repeated a
+phrase until the generation limit, despite ending in EOS. Neither EOS nor
+lowercasing alone establishes semantic correctness. The adapter therefore keeps
+the source text unchanged; a safe normalization or restoration policy requires
+independent, representative speech tests and proper-name evaluation.
+
+Inputs, both scripts, complete paired outputs and logs are retained under
+`.cache/evaluation/opus-casing-dev/`. The input SHA-256 is
+`497eb539ac1cc6e10f895cf0b71488611ca76879f003b05e3bffa5cd10e9eeff`.
+The three-variant output SHA-256 is
+`900597feb8d1e8b1ed077181ba3f72cf09f7f9f3f3a3e4eac053211b2a0e9a73` and
+the unpunctuated paired output SHA-256 is
+`367356c3c8ff7fe51fe7b6036cd5987462a99019b1397ff56e081a934d53acb5`.
+These development screens do not measure acceptance accuracy or live latency.
+
+The playlist case exposed an adapter error: Transformers forced EOS at the
+128-token generation limit, so checking EOS alone admitted the truncated
+repetition. The adapter now reports `translation_incomplete` when generation
+reaches the limit, even if the last token is EOS. This conservative rule also
+rejects a naturally complete result ending exactly at the limit. A controlled
+regression test covers both boundaries and missing EOS. With the real local
+model and network denied, the same uppercase input produced a versioned
+`translation_error` and retained the original event. The observed result is in
+`.cache/evaluation/opus-casing-dev/truncation-adapter.json`.

@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'adapters' / 'translation'))
-from live_translation import LiveTranslation, validate_model_direction
+from live_translation import LiveTranslation, translation_complete, validate_model_direction
 
 
 def controlled_worker(connection, direction, model_dir, started, release):
@@ -55,6 +55,11 @@ def event(revision, text, kind='provisional', reason='endpoint'):
 
 
 class ModelDirectionTests(unittest.TestCase):
+    def test_generation_at_token_limit_is_incomplete_even_with_eos(self):
+        self.assertTrue(translation_complete([0, 4, 2], eos_token_id=2, max_new_tokens=3))
+        self.assertFalse(translation_complete([0, 4, 4, 2], eos_token_id=2, max_new_tokens=3))
+        self.assertFalse(translation_complete([0, 4, 4], eos_token_id=2, max_new_tokens=3))
+
     def test_model_direction_must_match_the_requested_direction(self):
         validate_model_direction('en-zh', 'eng', 'zho')
         validate_model_direction('zh-en', 'zho', 'eng')
