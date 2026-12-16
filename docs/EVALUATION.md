@@ -3045,3 +3045,61 @@ the result SHA-256 is
 `276c73d5e76356262fc365966f893eb5dc209753ca72f2afa7927907c3df7f2a`,
 and the tested executable SHA-256 is
 `26048cb0020c65b5a96b214339ae5be8dab4ada56db78687cddf45adc593abc4`.
+
+### English spacing with a local frequency lexicon (2026-12-17)
+
+The 11 retained FireRed greedy development outputs were screened without new
+ASR inference. A text-only dynamic program used word frequencies from the local
+Brown corpus, with a minimum count of two. It considered ASCII letter runs of
+at least eight characters, protected complete words present in the frequency
+lexicon, and otherwise inserted spaces only when the entire run could be
+segmented into known words. It preserved every non-whitespace character. A
+second run additionally protected words in the local macOS `/usr/share/dict/words`.
+The dictionary guard was added after inspecting the first run. Both runs use
+the same development recordings.
+
+| Variant | English word errors | Recordings improved / regressed | Changed output runs | Split single-word controls |
+|---|---:|---:|---:|---:|
+| Original FireRed output | 415 / 839 | — | — | — |
+| Brown frequencies | 315 / 839 | 8 / 1 | 44 | 6 / 64 |
+| Brown and macOS dictionary guard | 311 / 839 | 8 / 1 | 42 | 3 / 64 |
+| Dictionary and simple plural guard | 309 / 839 | 8 / 0 | 41 | 1 / 64 |
+
+Controls were distinct ASCII words of at least eight letters extracted from the
+same 11 reference transcripts, so they are development controls and include
+both words present and absent in the hypotheses. The guarded candidate still
+split `internships` into `intern ships`, increasing one recording's errors from
+8 to 10. Other incorrect splits include `smartphone` and `bedtimes`. After
+inspecting those controls, a third run protected an `s`-ending word when its
+stem appears in the system dictionary. It still split `smartphone` into `smart
+phone`. An output run such as `PROGRAMMELEADERWHENIWASINUNIVERSITY` also became `PROGRAM ME
+LEADER WHEN I WAS IN UNIVERSITY`. The English metric includes recognition and
+reference errors as well as word-boundary errors. CER is unchanged because the
+candidate only inserts spaces and the existing CER removes them. No reference
+text was used as a lexicon or to choose splits, and no candidate was enabled in
+the product. The fixed corpus and small development set do not establish
+performance on independent meetings or whether its licensing and distribution
+are suitable for an adapter.
+
+The plural-guard variant was also applied to final output from the separate 30
+English CoVoST development recordings previously replayed through the English
+streaming CLI. WER increased from 35 / 333 to 41 / 333. Three recordings
+regressed and none improved. The rule split `playlist`, `Lumberton`, and
+`bypassed` into two words. These are separate recordings from the mixed-speech
+screen, but they are a small development control and use a different ASR path.
+
+Both scripts, individual changes, controls and results are retained in
+`.cache/evaluation/english-spacing-wordninja/`. The corpus identity is the
+SHA-256 of the sorted Brown filenames and file contents,
+`fff7183b24bef4355699a70c0f2e56ddb2037f387f9377e5f063842bef0d3d02`.
+The guarded script SHA-256 is
+`6903308d6681174cf52d9dcbcb1d596f65effec93753fb200cbd3d726661484c`,
+and its summary SHA-256 is
+`c2a0a206ca0a9e1926ebbfe898967281537e8e1a7234014f47e0b7397149a18e`.
+The plural-guard script and summary SHA-256 values are
+`f2bdd59941047ed7f11e7cff4d45af80475263df800192ac2d088eae7e24b09e` and
+`18b901012a89a5954385b0deb7b21f2ecac8c09a3b93a9506091ed7998b70a21`.
+The 30-recording control summary SHA-256 is
+`6cc14ec7f049ece26766d09ca5e1188b752493c098443509419865a2276a728c`.
+An attempt to obtain `wordninja` through the local proxy failed during the TLS
+connection to PyPI. The experiment used the already available local corpus.
