@@ -347,6 +347,19 @@ Unicode checks apply to the SDK-returned text and AED tokens. The pinned SDK's
 text-normalization path itself removes invalid UTF-8 sequences; validation
 after that path cannot prove that every internal byte was preserved.
 
+The ASCEND FireRed AED SDK outputs retained under
+`.cache/evaluation/macos-firered-sdk-ort116-threads4-ascend-dev/` include text
+and tokens with empty language, timestamp, duration, and log-probability arrays.
+The production transcription path currently requires a numeric segment confidence,
+uses that value for retry and live-review decisions, and serializes it as a number.
+Its meeting assembly also needs timed spans to attribute text to speakers and
+ownership windows. A shared ASR contract must represent unavailable evidence and
+preserve approximate timing explicitly before these AED results can safely enter
+the same pipeline. A representative mixed-speech result is
+`ascend-spk12-ses2-mixed-dev.json`. The native AED candidate rejects terminology
+prompts, so supporting it also requires an observable unsupported-capability
+outcome rather than silently discarding a supplied prompt.
+
 Native candidate JSON also records model-load time and per-window decode time
 using a monotonic clock. A window timing includes stream creation, waveform
 acceptance, decoding, and result retrieval; it excludes VAD, model loading,
