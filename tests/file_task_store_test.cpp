@@ -51,6 +51,16 @@ void recover_after_worker_exit(const std::filesystem::path& db) {
 void exercise(const std::filesystem::path& db) {
     FileTaskStore worker(db);
     FileTaskStore client(db);
+    const auto legacy = worker.submit({request.source_path, request.source_sha256, R"({"speakers":false})"});
+    check(client.find(legacy)->request.language == "auto", "older tasks must default to auto language");
+    const auto explicit_language = worker.submit(
+        {request.source_path, request.source_sha256, R"({"speakers":false})", "术语", "en"});
+    check(client.find(explicit_language)->request.language == "en", "language must survive submission");
+    check(worker.cancel(explicit_language), "language fixture should be cancellable");
+    const auto language_retry = client.retry(explicit_language, request.source_sha256);
+    check(language_retry && worker.find(*language_retry)->request.language == "en" &&
+          worker.find(*language_retry)->request.prompt == "术语" && !worker.find(*language_retry)->speakers,
+          "retry must retain language with other requested options");
     auto cancelled = worker.submit(request);
     check(client.find(cancelled)->state == FileTaskState::Queued, "submission must be visible across connections");
     check(!worker.publish(cancelled, transcript), "a queued task cannot publish");

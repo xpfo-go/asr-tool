@@ -3,6 +3,8 @@
 #include "tasks/file_task_store.hpp"
 #include "temporary_directory.hpp"
 
+#include <whisper.h>
+
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -149,6 +151,10 @@ pid_t start_transcriber(const FileTask& task, const std::filesystem::path& targe
         args.emplace_back("-p");
         args.push_back(task.request.prompt);
     }
+    if (task.request.language != "auto") {
+        args.emplace_back("-l");
+        args.push_back(task.request.language);
+    }
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
@@ -258,11 +264,13 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     const bool run = operation == "run";
     bool no_speakers = false, valid = argc >= 4;
     std::string prompt;
+    std::string language = "auto";
     if (run) {
         for (int i = 4; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--no-speakers") no_speakers = true;
             else if ((option == "-p" || option == "--prompt") && i + 1 < argc) prompt = argv[++i];
+            else if ((option == "-l" || option == "--language") && i + 1 < argc) language = argv[++i];
             else { valid = false; break; }
         }
     } else {
@@ -270,9 +278,13 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     }
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "result") || !valid) {
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [--no-speakers]\n"
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers]\n"
                      "       asr-tool task {status|cancel|result|retry} TASK_ID\n";
         return operation.empty() || operation == "--help" ? 0 : 1;
+    }
+    if (language != "auto" && whisper_lang_id(language.c_str()) < 0) {
+        std::cerr << "[ERROR] 不支持的语言: " << language << '\n';
+        return 1;
     }
     const std::string argument = argv[3];
     const auto directory = task_directory();
@@ -286,7 +298,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
             const auto hash = checked_source(input, fingerprint, cancelled);
             return execute(store, directory,
                            store.submit({input.string(), hash, no_speakers ? speakers_disabled : speakers_enabled,
-                                         prompt}),
+                                         prompt, language}),
                            lease, cancelled);
         }
         const auto original = store.find(argument);

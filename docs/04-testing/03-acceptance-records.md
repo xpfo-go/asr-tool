@@ -631,3 +631,9 @@ M2 Pro 本机完整构建和 CTest 16 项通过。模型管理测试覆盖并发
 MTG-02 和 AGT-01 的原音导出子项使用现有 S1 公开稿件验证。禁网 MCP stdio 会话通过 `list_transcripts` 和 `read_transcript` 取得第 0 段及原音 SHA-256。新仓库命令按该段落导出 330–10,360 毫秒，WAV 的 160,480 个 PCM 采样与原录音逐样本一致。WAV SHA-256 为 `af898da50092b88054f2e9f9d1ada29079a8ca8c079526da9da54d950e7f9a59`。脚本和日志保存在 `.cache/evaluation/agent-paragraph-excerpt-20261217/`。
 
 运行 `python3 tests/test_extract_paragraph.py` 可复测。七项用例使用真实 FFmpeg，覆盖采样一致性、指纹不匹配、已有输出、原音时长不足、段落 ID 重复、空区间和多音轨。本次使用已生成的 S1 稿件，未重新运行 ASR 或评价归属准确率。 [使用命令](../03-design/01-runtime-contracts.md#按段落截取原音)
+
+### 2026-12-17 共享文件任务指定语言
+
+AGT-01 和 AGT-02 的任务选项回归覆盖 MCP 提交和 CLI 重试。禁网使用公开 CoVoST 录音、真实 MCP stdio、原生 CLI 和临时 SQLite 任务库。MCP 提交指定英文、术语和关闭说话人分析，CLI 重试沿用三项设置。旧格式任务省略语言字段，重试使用自动识别。无效语言在任务入库前被拒绝。
+
+探针在 FFmpeg 转换阶段注入失败，以核对模型运行前的参数传递和持久化。完整 CTest 17 项、MCP stdio 6 项通过。探针不计入识别准确率。脚本和输出保存在 `.cache/evaluation/task-language-20261217/`。 [任务契约](../03-design/01-runtime-contracts.md#macos-文件任务)

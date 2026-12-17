@@ -16,7 +16,7 @@ SERVER = Path(__file__).resolve().parents[1] / "adapters/mcp/server.py"
 
 
 class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
-    async def test_file_task_forwards_terminology_and_speaker_option(self):
+    async def test_file_task_forwards_terminology_speakers_and_language(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             recording = work / "audio.wav"
@@ -36,12 +36,12 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 result = await client.call_tool("submit_file_task", {
-                    "recording_id": "1", "speakers": False, "prompt": "赛轮 SAP"
+                    "recording_id": "1", "speakers": False, "prompt": "赛轮 SAP", "language": "en"
                 })
                 self.assertFalse(result.isError)
                 self.assertEqual(result.structuredContent["id"], "a" * 32)
                 self.assertEqual(json.loads(arguments.read_text()), [
-                    "task", "run", str(recording.resolve()), "-p", "赛轮 SAP", "--no-speakers"
+                    "task", "run", str(recording.resolve()), "-p", "赛轮 SAP", "--no-speakers", "-l", "en"
                 ])
 
     async def test_file_task_reports_closed_stdout_and_stops_worker(self):

@@ -16,6 +16,7 @@ struct FileTaskRequest {
     std::string source_sha256;
     std::string options_json;
     std::string prompt{};
+    std::string language = "auto";
 };
 
 struct FileTask {

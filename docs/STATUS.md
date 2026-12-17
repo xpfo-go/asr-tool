@@ -160,3 +160,5 @@ Whisper 编码器单独启用 Flash Attention 的配对初始化探针保留了 
 从本机 Whisper Turbo Q8 生成的 Q5 实验权重由 874 MB 降至 574 MB，张量结构校验和 Metal 初始化通过。公开短录音回放仍因内存压力中止，识别率和交付性能待配对验证。 [研究记录](EVALUATION.md#local-whisper-turbo-q8-to-q5-conversion-2026-12-17)
 
 段落原音可用单条仓库命令导出。禁网 MCP stdio 读取 S1 段落引用后，导出的 160,480 个 PCM 采样与原录音对应区间一致。七项真实 FFmpeg 测试通过。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-段落原音导出)
+
+共享文件任务可在 CLI 和 MCP 指定录音语言。禁网跨入口验证了语言、术语和说话人选项在重试后保留，旧任务继续使用自动语言识别。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-共享文件任务指定语言)
