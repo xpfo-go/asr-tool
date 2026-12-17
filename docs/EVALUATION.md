@@ -4492,3 +4492,34 @@ The patch SHA-256 is
 The baseline and candidate initialization resource files have SHA-256
 `61868b860c7f28027f844d216115fd500c140132598155ad646f9f34262855fa`
 and `ec4f63f12f0f2885a5866e97d1cf2a42703afdaec2417c0155a7ea62aaa30130`.
+
+### Local Whisper Turbo Q8-to-Q5 conversion (2026-12-17)
+
+An isolated copy of the Whisper 1.8.3 quantizer dequantized Q8_0 tensors to
+float32 one tensor at a time, then encoded them as Q5_0. The candidate was
+derived from the local Q8 model. Conversion ran offline, took 2.29 seconds,
+and peaked at 429,080,576 bytes of sampled process-tree RSS with memory
+pressure level 1. The first attempt stopped before conversion due to
+elevated host pressure. The second exposed an unnecessary Sherpa runtime
+dependency in the quantizer link command. Removing that dependency let
+the third attempt complete.
+
+The candidate contained the same 587 tensor names and dimensions as the
+source. All 233 Q8_0 tensors changed to Q5_0. The remaining 352 float32 and
+two float16 tensors matched byte for byte, as did the mel filters and
+vocabulary. The file shrank from 874,188,075 to 574,041,195 bytes, a 34.3%
+reduction. The candidate and source SHA-256 values are respectively
+`bc1d99c2eba704ffd05fc8a2d6df416633cc120adeed6d7d4c4a176243727ad9` and
+`317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1`.
+
+The file CLI accepted the candidate from a separate model directory and
+initialized the Metal decoder. The first attempt on the 3.936-second
+CoVoST clip stopped at host pressure level 2 after 1.03 seconds, with
+785,793,024 bytes of sampled peak RSS. A later attempt stopped during
+model loading with the same system pressure level. Neither produced an
+output. The smaller file is a feasibility result. Recognition quality,
+decode speed and sustained memory still require a complete paired replay
+before the model can be considered for default use.
+
+The conversion patch, scripts, integrity check and all logs are retained
+under `.cache/evaluation/whisper-local-q5-20261217/`.
