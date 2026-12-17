@@ -19,7 +19,7 @@ void write_u32(std::ostream& out, uint32_t value) {
     for (int i = 0; i < 4; ++i) out.put(static_cast<char>(value >> (8 * i)));
 }
 
-void write_fixture(const std::filesystem::path& path) {
+void write_fixture(const std::filesystem::path& path, float value = .25f) {
     std::ofstream out(path, std::ios::binary);
     out.write("RIFF", 4); write_u32(out, 36 + 16000 * 4); out.write("WAVE", 4);
     out.write("fmt ", 4); write_u32(out, 16);
@@ -27,7 +27,7 @@ void write_fixture(const std::filesystem::path& path) {
                              0, char(0xfa), 0, 0, 4, 0, 32, 0};
     out.write(format, sizeof(format));
     out.write("data", 4); write_u32(out, 16000 * 4);
-    const std::vector<float> samples(16000, .25f);
+    const std::vector<float> samples(16000, value);
     out.write(reinterpret_cast<const char*>(samples.data()), samples.size() * sizeof(float));
     if (!out) throw std::runtime_error("Cannot create audio fixture");
 }
@@ -41,14 +41,20 @@ public:
 
 class TrackingDetector final : public SpeechDetector {
 public:
-    explicit TrackingDetector(const std::vector<float>*& original) : original_(original) {}
+    explicit TrackingDetector(const float*& storage) : storage_(storage) {}
     std::vector<TimeRange> detect(const std::vector<float>& samples, float,
                                   const CancellationCheck&) override {
-        if (++calls_ == 2) original_ = &samples;
+        if (++calls_ == 1) {
+            if (samples.front() != .5f) throw std::runtime_error("First VAD must see normalized PCM");
+            storage_ = samples.data();
+            return {};
+        }
+        if (samples.front() != .25f || storage_ != samples.data())
+            throw std::runtime_error("Second VAD must reuse the PCM buffer for original audio");
         return {{0, 1000}};
     }
 private:
-    const std::vector<float>*& original_;
+    const float*& storage_;
     int calls_ = 0;
 };
 
@@ -61,13 +67,12 @@ public:
           malformed_call_(malformed_call), empty_(empty) {}
     bool is_ready() const override { return true; }
     bool prompt_truncated(const std::string&) const override { return false; }
-    SpeechDecodeResult decode(const float*, int, const std::string&, const SpeechPromptContext&,
+    SpeechDecodeResult decode(const float* samples, int, const std::string&, const SpeechPromptContext&,
                               const DecodingSettings&, int, const std::string&,
                               const CancellationCheck& cancelled) override {
         ++calls;
-        if (original_audio_to_release &&
-            (!*original_audio_to_release || (*original_audio_to_release)->capacity() != 0))
-            throw std::runtime_error("Original audio must be released before file decoding");
+        if (file_pcm_storage && (samples != *file_pcm_storage || samples[0] != .5f))
+            throw std::runtime_error("Decoder must see restored normalized PCM in the shared buffer");
         if (cancel_during_decode) {
             *cancel_during_decode = true;
             check_cancelled(cancelled);
@@ -105,7 +110,7 @@ public:
     bool throw_retry = false;
     bool cancel_retry = false;
     bool* cancel_during_decode = nullptr;
-    const std::vector<float>** original_audio_to_release = nullptr;
+    const float** file_pcm_storage = nullptr;
     int invalid_utf8_call = 0;
     int invalid_timing_call = 0;
     int collapsed_tail_call = 0;
@@ -120,23 +125,28 @@ private:
 
 class Diarizer final : public SpeakerDiarizer {
 public:
-    explicit Diarizer(bool fail_refine = false, bool fail_analyze = false)
-        : fail_refine_(fail_refine), fail_analyze_(fail_analyze) {}
+    explicit Diarizer(bool fail_refine = false, bool fail_analyze = false,
+                      std::optional<float> expected_sample = std::nullopt)
+        : fail_refine_(fail_refine), fail_analyze_(fail_analyze), expected_sample_(expected_sample) {}
     std::vector<SpeakerTurn> analyze(const std::vector<float>& samples, std::string& warning,
                                      std::string& model_name) override {
-        if (samples.size() != 16000) throw std::runtime_error("Wrong speaker input");
+        if (samples.size() != 16000 || (expected_sample_ && samples.front() != *expected_sample_))
+            throw std::runtime_error("Wrong speaker input");
         if (fail_analyze_) throw std::runtime_error("analysis failed");
         model_name = "test-speaker-model";
         warning = "test speaker warning";
         return {{0, 1000, 0, 0.9}};
     }
-    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+    void refine(const std::vector<float>& samples, std::vector<SpeakerTurn>& turns, std::string&) override {
+        if (expected_sample_ && (samples.empty() || samples.front() != *expected_sample_))
+            throw std::runtime_error("Wrong speaker refinement input");
         turns[0].speaker = 1;
         if (fail_refine_) throw std::runtime_error("refinement failed");
     }
 private:
     bool fail_refine_;
     bool fail_analyze_;
+    std::optional<float> expected_sample_;
 };
 
 class InvalidDiarizer final : public SpeakerDiarizer {
@@ -196,14 +206,19 @@ int main(int argc, char** argv) {
     const auto audio = directory.path() / "transcriber.wav";
     write_fixture(audio);
     {
-        const std::vector<float>* original_audio = nullptr;
+        const auto dual_pcm = directory.path() / "dual-pcm.wav";
+        write_fixture(dual_pcm);
+        write_fixture(directory.path() / "normalized.wav", .5f);
+        const float* storage = nullptr;
         auto decoder = std::make_unique<Decoder>();
-        decoder->original_audio_to_release = &original_audio;
-        Transcriber file("fake", "auto", "", Backend::CPU, false,
-                         std::make_unique<TrackingDetector>(original_audio), std::move(decoder));
-        const auto result = file.transcribe(audio);
-        if (!result.success || result.full_text != "hello")
-            throw std::runtime_error("File decoding must release original audio and preserve its result");
+        decoder->file_pcm_storage = &storage;
+        Transcriber file("fake", "auto", "", Backend::CPU, true,
+                         std::make_unique<TrackingDetector>(storage), std::move(decoder),
+                         std::make_unique<Diarizer>(false, false, .25f));
+        const auto result = file.transcribe(dual_pcm);
+        if (!result.success || result.full_text != "hello" || result.speaker_turns.size() != 1 ||
+            result.speaker_turns[0].speaker != 1)
+            throw std::runtime_error("Dual VAD, speaker processing and decoding must receive the right PCM");
     }
     Transcriber with_diarizer("fake", "auto", "", Backend::CPU, true,
                               std::make_unique<Detector>(), std::make_unique<Decoder>(),

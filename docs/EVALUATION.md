@@ -4381,3 +4381,44 @@ Scripts, probe inputs, resource records and failed run logs are retained under
 `0e0bb6b361a6fcc2f5a7e459114b1edca48831c0e42861f514e6c0c50c8b2183`
 and synthetic input SHA-256 is
 `01a9373969f180f4ee8328634db22ac14712e133dfcc0af5483634b883735293`.
+
+### Shared file PCM buffer for preprocessing (2026-12-17)
+
+The file pipeline reuses one full-length PCM buffer for normalized VAD,
+original VAD and speaker processing, then normalized decoding. It keeps the
+normalized WAV until decoding starts and rereads its samples through the
+original file handle. The two VAD passes retain their order and both contribute
+speech spans. Speaker analysis and refinement receive original PCM. This saves
+one full-length buffer during preprocessing, about 220 MiB per hour at 16 kHz
+mono float32. The normalized and original temporary WAVs now overlap in
+lifetime, requiring about 440 MiB of temporary disk space per hour during
+original-audio conversion. The normalized WAV adds one sequential read.
+
+A test first failed when the second VAD pass received a separate allocation.
+The completed tests check buffer reuse, original-only speech detection,
+original PCM in speaker analysis and refinement, and normalized PCM restored
+for decoding. The WAV reader test checks that rewind resets the sample clock
+and EOF, and that the reread stops at the data boundary despite trailing
+metadata. All 17 CTest entries passed.
+
+Against the preceding release-before-decoding change, a network-denied
+600-second synthetic PCM probe with fixed VAD and decoder substitutes
+produced the same text and duration. The sampled process-tree peak was
+98,320,384 bytes before and 65,667,072 bytes after. RSS sampled at decoder
+entry was 99,303,424 and 62,816,256 bytes respectively. The guarded runs took
+0.25 and 0.42 seconds. These are single sequential runs with 50 ms sampling
+and a test FFmpeg substitute. They do not establish the real-model memory
+or runtime difference.
+
+Two candidate attempts to process 75.48 seconds of public ASCEND audio with
+real Whisper and speaker analysis hit host memory pressure level 2. The first
+stopped at model initialization after 1.06 seconds. The second reached
+normalized VAD and stopped after 1.04 seconds, with sampled process-tree peak
+1,058,390,016 bytes. Neither produced a complete transcript. A synthetic
+probe attempt also stopped immediately while host pressure was elevated and
+was rerun once pressure returned to level 1.
+
+The replay scripts, complete synthetic probe results and interrupted logs
+are in `.cache/evaluation/file-pcm-buffer-reuse-20261217/`. The synthetic
+input SHA-256 is
+`01a9373969f180f4ee8328634db22ac14712e133dfcc0af5483634b883735293`.

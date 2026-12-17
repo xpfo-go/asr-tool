@@ -27,6 +27,10 @@ public:
     // 读取下一块音频，返回空表示结束
     AudioChunk read_chunk();
     std::vector<float> read_all(const CancellationCheck& cancelled = {});
+    // Replace samples, reusing available capacity. Read from the data start.
+    void read_all_into(std::vector<float>& samples, const CancellationCheck& cancelled = {});
+    // Return to the first PCM sample.
+    void rewind();
 
     bool is_eof() const { return eof_; }
     // 输入音频总时长（秒）

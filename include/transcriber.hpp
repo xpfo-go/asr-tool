@@ -30,9 +30,9 @@ public:
     std::string error_message() const { return error_message_; }
 
 private:
-    TranscriptionResult transcribe_samples_impl(const std::vector<float>& samples,
-                                                std::vector<float> original_samples,
-                                                bool offline, const CancellationCheck& cancelled = {});
+    TranscriptionResult transcribe_impl(const std::vector<float>& live_samples,
+                                       const std::filesystem::path* audio_path,
+                                       const CancellationCheck& cancelled);
     struct Impl;
     std::unique_ptr<Impl> impl_;
     bool ready_ = false;

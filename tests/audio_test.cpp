@@ -50,6 +50,14 @@ int main(int argc, char** argv) {
             check(chunk.samples == std::vector<float>({.25f, -.5f}), "read only declared data, skipping odd chunk padding");
             check(first.is_eof() && first.read_chunk().samples.empty(), "EOF must match data boundary");
             check(second.read_all() == chunk.samples, "simultaneous readers must own separate temporary files");
+            first.rewind();
+            check(!first.is_eof() && first.processed_seconds() == 0,
+                  "rewind must reset EOF and the sample clock");
+            std::vector<float> reused{0.0f, 0.0f};
+            const auto* storage = reused.data();
+            first.read_all_into(reused);
+            check(reused == chunk.samples && reused.data() == storage && first.is_eof(),
+                  "reread must reuse capacity and stop at the original data boundary");
         }
         const auto normalized = directory.path() / "normalized.wav";
         fixture(normalized, false);

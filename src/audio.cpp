@@ -159,6 +159,7 @@ struct AudioReader::Impl {
     std::FILE* file = nullptr;
     size_t total_samples_read = 0;
     size_t data_size = 0;
+    std::fpos_t data_start{};
     bool eof = false;
 
     ~Impl() {
@@ -236,6 +237,9 @@ AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volum
         throw std::runtime_error("WAV 文件缺少 data chunk");
     }
 
+    if (std::fgetpos(impl_->file, &impl_->data_start) != 0)
+        throw std::runtime_error("Could not locate WAV sample data");
+
     // 计算总时长（单声道 float32）
     impl_->total_samples_read = 0;
     total_duration_seconds_ =
@@ -291,13 +295,29 @@ AudioChunk AudioReader::read_chunk() {
     return chunk;
 }
 
+void AudioReader::rewind() {
+    if (std::fsetpos(impl_->file, &impl_->data_start) != 0)
+        throw std::runtime_error("Could not return to WAV sample data");
+    std::clearerr(impl_->file);
+    impl_->total_samples_read = 0;
+    impl_->eof = false;
+    eof_ = false;
+    processed_seconds_ = 0;
+}
+
 std::vector<float> AudioReader::read_all(const CancellationCheck& cancelled) {
+    std::vector<float> samples;
+    read_all_into(samples, cancelled);
+    return samples;
+}
+
+void AudioReader::read_all_into(std::vector<float>& samples, const CancellationCheck& cancelled) {
     check_cancelled(cancelled);
     const size_t count = impl_->data_size / sizeof(float);
     if (count > static_cast<size_t>(std::numeric_limits<int>::max())) {
         throw std::runtime_error("音频过长，请拆分为小于 37 小时的文件");
     }
-    std::vector<float> samples;
+    samples.clear();
     samples.reserve(count);
     while (!is_eof()) {
         check_cancelled(cancelled);
@@ -307,7 +327,6 @@ std::vector<float> AudioReader::read_all(const CancellationCheck& cancelled) {
     if (samples.size() != count || std::ferror(impl_->file)) {
         throw std::runtime_error("读取音频失败或 WAV 数据被截断");
     }
-    return samples;
 }
 
 // --- FFmpeg 检测 ---

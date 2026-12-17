@@ -21,9 +21,14 @@ int main(int argc, char** argv) {
         }
         for (int i = 1; i + 1 < argc; ++i) {
             if (String(argv[i]) == input_flag) {
-                const auto filename = std::filesystem::path(argv[i + 1]).filename();
-                if (filename != "transcriber.wav" && normalized != (filename == "normalized.wav")) return 4;
-                std::filesystem::copy_file(argv[i + 1], argv[argc - 1],
+                auto source = std::filesystem::path(argv[i + 1]);
+                const auto filename = source.filename();
+                if (filename == "dual-pcm.wav") {
+                    if (normalized) source.replace_filename("normalized.wav");
+                } else if (filename != "transcriber.wav" && normalized != (filename == "normalized.wav")) {
+                    return 4;
+                }
+                std::filesystem::copy_file(source, argv[argc - 1],
                     std::filesystem::copy_options::overwrite_existing);
                 return 0;
             }

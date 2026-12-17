@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -167,14 +168,7 @@ Transcriber::~Transcriber() = default;
 TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_path,
                                              const CancellationCheck& cancelled) {
     try {
-        const auto samples = AudioReader(audio_path, true, cancelled).read_all(cancelled);
-        // Gain adjustment helps quiet speech but must not change the voice embeddings.
-        auto original_samples = AudioReader(audio_path, false, cancelled).read_all(cancelled);
-        if (samples.size() != original_samples.size()) {
-            error_message_ = "Audio normalization changed the recording duration";
-            return {};
-        }
-        auto result = transcribe_samples_impl(samples, std::move(original_samples), true, cancelled);
+        auto result = transcribe_impl({}, &audio_path, cancelled);
         result.decoding_settings.volume_normalization = true;
         return result;
     } catch (const OperationCancelled&) {
@@ -192,13 +186,21 @@ TranscriptionResult Transcriber::transcribe_samples(const std::vector<float>& sa
                                                     const CancellationCheck& cancelled) {
     // Live review already compares against the streaming result. Extra decoding
     // here would perturb the sampler used by the next live utterance.
-    return transcribe_samples_impl(samples, {}, false, cancelled);
+    return transcribe_impl(samples, nullptr, cancelled);
 }
 
-TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float>& samples,
-                                                        std::vector<float> original_samples,
-                                                        bool offline, const CancellationCheck& cancelled) {
+TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_samples,
+                                                 const std::filesystem::path* audio_path,
+                                                 const CancellationCheck& cancelled) {
     check_cancelled(cancelled);
+    const bool offline = audio_path != nullptr;
+    std::vector<float> file_samples;
+    std::optional<AudioReader> normalized;
+    if (offline) {
+        normalized.emplace(*audio_path, true, cancelled);
+        normalized->read_all_into(file_samples, cancelled);
+    }
+    const auto& samples = offline ? file_samples : live_samples;
     TranscriptionResult result;
     result.model_name = impl_->model_path.stem().string();
     result.decoding_settings = impl_->decoding_settings;
@@ -215,13 +217,18 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     std::vector<TimeRange> spans;
     // Leveling may move VAD decisions in either direction. Preserve speech found
     // in the original audio as well as the newly recovered quiet speech.
-    const auto& original_audio = offline ? original_samples : samples;
-    const std::vector<float>* vad_inputs[] = {&samples, &original_audio};
     for (int pass = 0; pass < (offline ? 2 : 1); ++pass) {
         check_cancelled(cancelled);
-        const auto& input = *vad_inputs[pass];
+        if (pass == 1) {
+            AudioReader original(*audio_path, false, cancelled);
+            if (original.duration_seconds() != normalized->duration_seconds()) {
+                error_message_ = "Audio normalization changed the recording duration";
+                return {};
+            }
+            original.read_all_into(file_samples, cancelled);
+        }
         try {
-            auto detected = impl_->vad->detect(input, impl_->decoding_settings.vad_threshold, cancelled);
+            auto detected = impl_->vad->detect(samples, impl_->decoding_settings.vad_threshold, cancelled);
             spans.insert(spans.end(), detected.begin(), detected.end());
         } catch (const OperationCancelled&) {
             throw;
@@ -240,7 +247,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
     if (impl_->speakers) {
         std::string error;
         try {
-            turns = impl_->diarizer->analyze(original_audio, error, result.speaker_model);
+            turns = impl_->diarizer->analyze(samples, error, result.speaker_model);
             if (!valid_speaker_turns(turns, result.duration_seconds * 1000.0)) {
                 throw std::runtime_error("Invalid speaker analysis output");
             }
@@ -267,7 +274,7 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
         std::string error;
         auto refined = turns;
         try {
-            impl_->diarizer->refine(original_audio, refined, error);
+            impl_->diarizer->refine(samples, refined, error);
             if (refined.empty() || !valid_speaker_turns(refined, result.duration_seconds * 1000.0)) {
                 throw std::runtime_error("Invalid speaker refinement output");
             }
@@ -285,9 +292,13 @@ TranscriptionResult Transcriber::transcribe_samples_impl(const std::vector<float
             (void)fprintf(stderr, "[WARN] %s\n", error.c_str());
         }
     }
-    // Voice activity and speaker analysis no longer need the unnormalized PCM.
-    // Release the file-owned copy before the decoder starts inference.
-    std::vector<float>().swap(original_samples);
+    if (offline) {
+        // Speaker processing reads the original audio. Restore the normalized
+        // PCM from the existing conversion before decoding.
+        normalized->rewind();
+        normalized->read_all_into(file_samples, cancelled);
+        normalized.reset();
+    }
     result.language = impl_->language;
     (void)fprintf(stderr, "[INFO] 转写语言: %s（保留原语言）\n", impl_->language.c_str());
     if (impl_->decoder->prompt_truncated(impl_->prompt)) {
