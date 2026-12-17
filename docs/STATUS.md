@@ -148,3 +148,5 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 实时流在没有打开语句时跳过全零音频块并推进音频时钟，避免纯数字静音产生识别和译文幻觉。受控测试及两条公开语音的真实模型成对回放已验证，真实麦克风噪声与长会仍待测试。273 秒构造连续回放在 28.95 秒因内存压力中止。 [研究记录](EVALUATION.md#digital-silence-hallucination-in-the-live-pipeline-2026-12-17)
 
 本地 OPUS 英译中模型的 CTranslate2 INT8 开发筛查在 30 条真实 ASR 原文上单句中位 0.075 秒、进程树峰值约 393 MB，PyTorch 对照为 0.232 秒、约 726 MB。译文有差异，真实 ASR 并行回放因内存压力中止，尚未接入产品。 [研究记录](EVALUATION.md#ctranslate2-opus-runtime-screen-2026-12-17)
+
+文件转写在语音活动检测和说话人处理后、开始解码前释放原始 PCM，每小时录音可少保留约 220 MiB 音频缓冲。受控测试验证了释放时机及输出，完整 CTest 17 项通过。真实 Whisper 成对回放在基线阶段因内存压力中止，长会整链收益待测。 [研究记录](EVALUATION.md#file-pcm-lifetime-before-decoding-2026-12-17)

@@ -158,7 +158,7 @@ asr-tool meeting.mp4 -p "MAP、rolling hours、cycle、graph" -o meeting.json
 - 证据不足的说话人为 `null`；短促插话、远场噪声和同声发言仍可能识别错误，不做声源分离。公开会议评测与复现命令见 [EVALUATION.md](docs/EVALUATION.md)。
 - 默认分析说话人。只需普通转写时用 `--no-speakers`；说话人模型缺失会告警并继续输出文本，VAD/ASR 模型缺失则报错。
 
-文件转写保留原始和音量增强后的两路 PCM，内存约每小时 440MiB；临时 WAV 约每小时 220MiB，另外需要模型及推理内存。长会议建议 8GB 以上内存。
+文件转写在语音活动检测与说话人处理阶段使用原始和音量增强后的两路 PCM，每小时录音约占 440 MiB。随后释放原始 PCM，解码阶段的音频缓冲约为每小时 220 MiB。临时 WAV 约为每小时 220 MiB，模型及推理还需额外内存。长会议建议 8 GB 以上内存。
 
 ## 源码构建与测试
 

@@ -4336,3 +4336,48 @@ the paced event output SHA-256 is
 `12e89a1fa9650cfdad9c8ad615544fe9dc4d9a8714f0b9a7461fb3cff37c9070`,
 and the INT8 model SHA-256 is
 `327584c20bb83c7e89d595bcfa30b6ef3771c10816f707e892c4bbb1f808a8fb`.
+
+### File PCM lifetime before decoding (2026-12-17)
+
+File transcription reads both normalized and original PCM. Both buffers are
+needed through VAD and speaker refinement. Only the normalized buffer is
+consumed by decoding and retries. The file entry point now transfers ownership
+of the original buffer to the transcription pipeline, which releases it before
+the first decoder call. A 60-minute, 16 kHz mono float32 recording accounts for
+about 220 MiB per buffer. This is a reduction in live allocations during
+decoding. Both buffers are still allocated during preprocessing.
+
+A test with injected VAD and decoder adapters first failed with the original
+buffer still allocated at decoder entry. It passed after the change and
+preserved the returned transcript. Existing VAD, attribution and cancellation
+tests also passed. The first full CTest run timed out in the translation suite.
+Two timing-sensitive translation tests then failed to start inference before
+their short request deadlines on a separate run. The final full run passed all
+17 entries without changes to translation code or tests.
+
+A network-denied, 600-second synthetic float PCM probe exercised the file
+entry point with a fixed VAD interval, FFmpeg process substitute, injected
+decoder and speaker analysis disabled. Both binaries returned the same text
+and duration under memory pressure level 1.
+
+| Measurement | Baseline | Candidate |
+| --- | ---: | ---: |
+| RSS at decoder entry | 101,236,736 bytes | 97,239,040 bytes |
+| Sampled peak process-tree RSS | 100,155,392 bytes | 87,097,344 bytes |
+
+The buffer held 38,400,000 bytes. The observed process RSS difference at decoder
+entry was 3,997,696 bytes, which is smaller than the released allocation. Peak
+sampling also covers preprocessing and may miss short-lived allocations.
+Long-session memory and latency with real models remain unverified.
+
+Three network-denied attempts to start a paired run on 75.48 seconds of public
+ASCEND audio with Whisper Metal and speaker analysis stopped when macOS memory
+pressure reached level 2. All three stopped on the baseline before decoder
+entry, at 2.07, 1.02 and 1.04 seconds. They produced no paired transcript or
+end-to-end peak RSS result.
+
+Scripts, probe inputs, resource records and failed run logs are retained under
+`.cache/evaluation/file-audio-release-20261217/`. The probe source SHA-256 is
+`0e0bb6b361a6fcc2f5a7e459114b1edca48831c0e42861f514e6c0c50c8b2183`
+and synthetic input SHA-256 is
+`01a9373969f180f4ee8328634db22ac14712e133dfcc0af5483634b883735293`.

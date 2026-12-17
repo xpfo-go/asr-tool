@@ -39,6 +39,19 @@ public:
     }
 };
 
+class TrackingDetector final : public SpeechDetector {
+public:
+    explicit TrackingDetector(const std::vector<float>*& original) : original_(original) {}
+    std::vector<TimeRange> detect(const std::vector<float>& samples, float,
+                                  const CancellationCheck&) override {
+        if (++calls_ == 2) original_ = &samples;
+        return {{0, 1000}};
+    }
+private:
+    const std::vector<float>*& original_;
+    int calls_ = 0;
+};
+
 class Decoder final : public SpeechDecoder {
 public:
     explicit Decoder(bool repetitive = false, std::optional<double> original = std::nullopt,
@@ -52,6 +65,9 @@ public:
                               const DecodingSettings&, int, const std::string&,
                               const CancellationCheck& cancelled) override {
         ++calls;
+        if (original_audio_to_release &&
+            (!*original_audio_to_release || (*original_audio_to_release)->capacity() != 0))
+            throw std::runtime_error("Original audio must be released before file decoding");
         if (cancel_during_decode) {
             *cancel_during_decode = true;
             check_cancelled(cancelled);
@@ -89,6 +105,7 @@ public:
     bool throw_retry = false;
     bool cancel_retry = false;
     bool* cancel_during_decode = nullptr;
+    const std::vector<float>** original_audio_to_release = nullptr;
     int invalid_utf8_call = 0;
     int invalid_timing_call = 0;
     int collapsed_tail_call = 0;
@@ -178,6 +195,16 @@ int main(int argc, char** argv) {
     TemporaryDirectory directory(std::filesystem::temp_directory_path());
     const auto audio = directory.path() / "transcriber.wav";
     write_fixture(audio);
+    {
+        const std::vector<float>* original_audio = nullptr;
+        auto decoder = std::make_unique<Decoder>();
+        decoder->original_audio_to_release = &original_audio;
+        Transcriber file("fake", "auto", "", Backend::CPU, false,
+                         std::make_unique<TrackingDetector>(original_audio), std::move(decoder));
+        const auto result = file.transcribe(audio);
+        if (!result.success || result.full_text != "hello")
+            throw std::runtime_error("File decoding must release original audio and preserve its result");
+    }
     Transcriber with_diarizer("fake", "auto", "", Backend::CPU, true,
                               std::make_unique<Detector>(), std::make_unique<Decoder>(),
                               std::make_unique<Diarizer>());
