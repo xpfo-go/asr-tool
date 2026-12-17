@@ -39,6 +39,12 @@ class FileTasks:
         if task_id not in self.task_ids:
             raise ToolError("Unknown or unauthorized task ID.")
 
+    def recording(self, recording_id: str) -> Path:
+        path = self.recordings.get(recording_id)
+        if path is None or not path.is_file() or path.resolve() != path:
+            raise ToolError("Unknown or unavailable authorized recording ID.")
+        return path
+
     async def call(self, operation: str, task_id: str, *options: str) -> bytes:
         self.authorized(task_id)
         process = await asyncio.create_subprocess_exec(

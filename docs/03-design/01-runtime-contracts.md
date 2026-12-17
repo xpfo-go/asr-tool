@@ -65,6 +65,7 @@ asr-tool task retry TASK_ID
 2. 用 `file_task_status` 查询状态和窗口进度，成功后用 `read_file_task` 读取段落和原音引用。也可用同一个 ID 在 CLI 查询或取稿。
 3. 用 `cancel_file_task` 取消任务。终态或控制器退出后遗留的排队任务可用 `retry_file_task` 重新执行，沿用原任务的语言、术语提示及说话人选项，返回一个关联原任务的新 ID。
 4. 用 `read_file_task_subtitles` 从已完成任务读取字幕。提供 `task_id` 和可选的 `format`。默认返回 SRT，传 `"vtt"` 返回 WebVTT。响应的 `content` 可直接保存为字幕文件。
+5. 用 `read_file_task_audio` 读取某个段落的原音。传入 `task_id`、`read_file_task` 返回的段落 ID `paragraph_id`，以及 `list_recordings` 返回的 `recording_id`。会话需通过 `--audio` 授权对应的原录音。工具核对指纹后返回 MCP 音频内容，类型为 `audio/wav`。
 
 `--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。控制器异常退出且工作进程已释放任务锁后，状态查询报告 `failed` 和 `interrupted`。查询本身不修改任务库，取消或重试时写入恢复状态。已发布的稿件留在本机任务库。 [适配器](../../adapters/mcp/file_tasks.py)
 

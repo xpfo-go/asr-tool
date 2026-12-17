@@ -4,21 +4,28 @@
 # ///
 
 import argparse
+import asyncio
+import base64
+from contextlib import suppress
 import hashlib
 import math
 import os
 from pathlib import Path
+import signal
+import sys
+import tempfile
 from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import AudioContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from file_tasks import FileTasks, TASK_ID, TaskStatus
 
 
 PAGE_SIZE = 20
+EXTRACT_PARAGRAPH = Path(__file__).resolve().parents[2] / "scripts" / "extract-paragraph.py"
 
 
 class Recording(BaseModel):
@@ -113,6 +120,31 @@ def transcript_page(document_id: str, transcript: Transcript, start: int) -> Tra
                           paragraphs=transcript.paragraphs[start:end],
                           next_paragraph=end if end < len(transcript.paragraphs) else None)
 
+async def paragraph_audio(raw: bytes, recording: Path, paragraph_id: int) -> AudioContent:
+    with tempfile.TemporaryDirectory(prefix="asr-paragraph-") as directory:
+        work = Path(directory)
+        transcript, excerpt = work / "transcript.json", work / "excerpt.wav"
+        transcript.write_bytes(raw)
+        worker = await asyncio.create_subprocess_exec(
+            sys.executable, EXTRACT_PARAGRAPH, transcript, recording, str(paragraph_id), excerpt,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, start_new_session=True,
+        )
+        try:
+            _, error = await asyncio.wait_for(worker.communicate(), timeout=60)
+        except asyncio.TimeoutError as timeout:
+            raise ToolError("Excerpt extraction timed out.") from timeout
+        finally:
+            if worker.returncode is None:
+                # The extractor may be waiting on FFmpeg or FFprobe.
+                with suppress(ProcessLookupError):
+                    os.killpg(worker.pid, signal.SIGKILL)
+                await worker.wait()
+        if worker.returncode:
+            diagnostic = error.decode(errors="replace").strip().removeprefix("extract-paragraph: ")
+            raise ToolError(diagnostic or "Could not extract the paragraph.")
+        return AudioContent(type="audio", mimeType="audio/wav",
+                            data=base64.b64encode(excerpt.read_bytes()).decode("ascii"))
+
 
 def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations):
     write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
@@ -128,15 +160,20 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
             recording_id: str, speakers: bool = True, prompt: str = "", language: str = "auto"
         ) -> TaskStatus:
             """Start transcription. Supply terminology or a known language code such as en or zh when needed."""
-            path = tasks.recordings.get(recording_id)
-            if path is None or not path.is_file() or path.resolve() != path:
-                raise ToolError("Unknown or unavailable authorized recording ID.")
+            path = tasks.recording(recording_id)
             options = ["-p", prompt] if prompt else []
             if not speakers:
                 options.append("--no-speakers")
             if language != "auto":
                 options.extend(["-l", language])
             return await tasks.start("run", str(path), *options)
+
+        @server.tool(annotations=read_only, structured_output=False)
+        async def read_file_task_audio(task_id: str, recording_id: str, paragraph_id: int) -> list[AudioContent]:
+            """Read the verified original audio for one paragraph of a completed task."""
+            recording = tasks.recording(recording_id)
+            transcript = await tasks.call("result", task_id)
+            return [await paragraph_audio(transcript, recording, paragraph_id)]
 
     @server.tool(annotations=read_only)
     async def file_task_status(task_id: str) -> TaskStatus:

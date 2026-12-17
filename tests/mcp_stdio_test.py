@@ -1,12 +1,16 @@
 import asyncio
+import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -96,6 +100,59 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.structuredContent, {
                     "format": "vtt", "content": "WEBVTT\n\n00:00:00.125 --> 00:00:00.750\nTest\n\n"
                 })
+
+    async def test_file_task_audio_returns_only_the_authorized_paragraph(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            original = work / "会议录音.wav"
+            with wave.open(str(original), "wb") as recording:
+                recording.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                for sample in (500, 1500, 2500):
+                    recording.writeframes(struct.pack("<h", sample) * 16000)
+            task_id = "a" * 32
+            document = {
+                "duration": 3,
+                "source": {"sha256": hashlib.sha256(original.read_bytes()).hexdigest()},
+                "paragraphs": [{"id": 0, "start_ms": 1250, "end_ms": 2250, "speaker": None,
+                                "timing": "estimated", "overlap": False, "text": "Test"}],
+            }
+            worker = work / "worker.py"
+            worker.write_text(
+                "#!/usr/bin/python3\n"
+                "import sys\n"
+                f"assert sys.argv[1:] == ['task', 'result', {task_id!r}]\n"
+                f"print({json.dumps(document)!r})\n"
+            )
+            worker.chmod(0o700)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(SERVER), "--asr", str(worker), "--task", task_id, "--audio", str(original)
+            ])
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                name = "read_file_task_audio"
+                arguments = {"task_id": task_id, "recording_id": "1", "paragraph_id": 0}
+                result = await client.call_tool(name, arguments)
+                self.assertFalse(result.isError, result.content)
+                self.assertEqual(len(result.content), 1)
+                part = result.content[0]
+                self.assertEqual((part.type, part.mimeType), ("audio", "audio/wav"))
+                with wave.open(io.BytesIO(base64.b64decode(part.data)), "rb") as excerpt:
+                    expected = struct.pack("<h", 1500) * 12000 + struct.pack("<h", 2500) * 4000
+                    self.assertEqual((excerpt.getframerate(), excerpt.getnframes()), (16000, 16000))
+                    self.assertEqual(excerpt.readframes(16000), expected)
+                for invalid, message in (
+                    (dict(arguments, task_id="b" * 32), "unauthorized task ID"),
+                    (dict(arguments, recording_id="2"), "authorized recording ID"),
+                    (dict(arguments, paragraph_id=10), "supplied ID"),
+                ):
+                    failure = await client.call_tool(name, invalid)
+                    self.assertTrue(failure.isError)
+                    self.assertIn(message, failure.content[0].text)
+                with original.open("ab") as recording:
+                    recording.write(b"changed")
+                mismatch = await client.call_tool(name, arguments)
+                self.assertTrue(mismatch.isError)
+                self.assertIn("fingerprint does not match", mismatch.content[0].text)
 
     async def test_file_task_reports_closed_stdout_and_stops_worker(self):
         with tempfile.TemporaryDirectory() as directory:

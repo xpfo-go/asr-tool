@@ -178,3 +178,5 @@ macOS 文件流程已接入只读 PCM 映射，供两次 VAD 和说话人处理�
 文件任务的工作进程被强制结束后，控制器可清理该任务的中间 WAV。禁网故障注入已复现和验证，原音保留，取消状态可查。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-强制取消清理中间-wav)
 
 已完成的文件任务可通过 CLI 和 MCP 导出 SRT、WebVTT。禁网复用真实转写稿验证了跨入口字节一致性及字幕时间。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-已完成任务的字幕交付)
+
+Agent 可通过 MCP 直接取得已完成任务的段落原音。禁网验证中，返回 WAV 与 CLI 截取产物和原录音对应采样一致。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-mcp-文件任务原音)
