@@ -4458,3 +4458,37 @@ replay log SHA-256 is
 `bc4c4373784046c549b4283d06b297d83fd5c63d19524d3b8b2548e31f16a6e4`
 and the corrupt model probe SHA-256 is
 `f1937049a745466c2466e275f216d1f4ed9a5c42a51425f23eec73db5ba324a4`.
+
+### Encoder Flash Attention with DTW (2026-12-17)
+
+Whisper 1.8.3 disables DTW when its global Flash Attention flag is active.
+An isolated build at upstream revision
+`2eeeba56e9edd762b4b38467bab96c2517163158` selected the existing Flash
+Attention branch only in the Metal encoder graph. The decoder and DTW path
+used the original attention implementation. Model weights were the same
+large-v3-turbo Q8 in both builds.
+
+The paired initialization probe completed with networking denied and host
+memory pressure level 1. Both builds allocated the DTW head masks. The
+encoder compute buffer reported by Whisper fell from 216.15 MB to 67.31 MB.
+The convolution, cross-attention and decoder buffer sizes were identical.
+Sampled process-tree peak RSS changed from 1,083,015,168 to 1,065,025,536
+bytes. These were single initialization runs. The scheduled graph buffer
+size and sampled process RSS use different accounting. The initial probe
+attempt stopped at the host guard before loading.
+
+Two attempts on the 3.936-second public CoVoST recording with speakers
+enabled stopped at host pressure level 2. The first stopped after
+initialization at 10.30 seconds with sampled peak RSS 1,091,944,448 bytes.
+The second stopped during model loading at 2.19 seconds with sampled peak
+RSS 602,161,152 bytes. Neither generated a transcript. Accuracy,
+timestamps, speaker attribution and end-to-end performance still require
+paired inference evidence before considering this change for production.
+
+Build, replay and initialization scripts, the one-line source diff and logs
+are retained in `.cache/evaluation/whisper-encoder-flash-dtw-20261217/`.
+The patch SHA-256 is
+`8077a58540354404ba555bb1fc1fe846d1da5dfedf65ee55266e3d100099c9d7`.
+The baseline and candidate initialization resource files have SHA-256
+`61868b860c7f28027f844d216115fd500c140132598155ad646f9f34262855fa`
+and `ec4f63f12f0f2885a5866e97d1cf2a42703afdaec2417c0155a7ea62aaa30130`.
