@@ -5263,3 +5263,45 @@ a diagnostic and produced no scores. All 80 evaluation tests passed,
 including replaced-transcript and mismatched-source cases. The original
 report, transcript and new scores are under
 `.cache/evaluation/speaker-thread-screen-20261217/cli-validated-delivery/`.
+
+### Single-speaker paragraph DER bound on two far-field meetings (2026-12-17)
+
+An offline diagnostic reused the delivered R8001 and R8007 development
+transcripts and their human timelines. It leaves text and paragraph
+boundaries fixed. For each non-overlapping paragraph, it computes the
+reference time shared with each speaker and the time outside all reference
+speech. It assigns the speaker with the largest overlap when that overlap
+exceeds the false-alarm time, and leaves the paragraph unlabeled otherwise.
+The sum of those improvements gives the exact minimum DER for these fixed
+intervals and one label per paragraph. The normal overlap-inclusive,
+zero-collar scorer independently reproduced the calculation.
+
+| Meeting | Delivered DER | Best single label at existing boundaries | Lower bound with perfect boundaries and one active speaker |
+| --- | ---: | ---: | ---: |
+| R8001_M8004_MS801 | 63.87% | 37.43% | 27.21% |
+| R8007_M8010_MS803 | 79.84% | 49.18% | 43.97% |
+
+The last column divides the speaker time lost when only one speaker can be
+represented at each instant by the total annotated speaker time. Both lower
+bounds exceed the 20% difficult-meeting target. The final draft needs
+independently supported, overlapping utterances on these recordings.
+Separate model comparisons should measure the text and attribution of each
+recovered speaker, including three-way overlap and insertions on single-speaker
+controls. The oracle uses the reference directly, so its results are a
+diagnostic and do not measure candidate model accuracy.
+
+The R8007 input lasted 30 minutes 56.32 seconds. Its Turbo Q5, five-beam,
+4/6-thread speaker configuration delivered 689 paragraphs in 789.58 seconds
+with no system sleep. Paragraph CER was 8,037/14,697 (54.68%), and raw diarization
+DER was 41.36%. The two transcript/reference identities and the full DER
+breakdown are in `.cache/evaluation/paragraph-attribution-bound-20261217/report.json`
+(SHA-256 `7fcca65d2670686efc17cff307bffe9a60d08864c990516081376ec2b841c029`).
+The diagnostic source is `probe.py` in the same directory. R8007 delivery
+and scoring reports are under
+`.cache/evaluation/beam3-embedding6-20261217/meeting-beam5-embedding6/`.
+
+The local port 7890 proxy reached ModelScope but returned HTTP 404 for the
+queried Nemotron-3-Diarization repository. Hugging Face and GitHub codeload
+each failed at the TLS handshake through that proxy. The retained Nemotron
+reports contain aggregate scores without the predicted turns, so they cannot
+supply the alternative timeline for this diagnostic.

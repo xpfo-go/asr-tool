@@ -139,8 +139,8 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 
 ## 下一轮顺序
 
-1. 冻结代表性会议音频与人工参考稿。用当前候选测正文、时间和发言归属，作为新引擎的对照。
-2. 用同一份多人会议稿核对发言归属、时间范围与段落回听。
+1. 用冻结会议和人工参考核对当前候选的正文、时间和发言归属。远场两场开发录音的单说话人时间线 DER 下界为 27.21% 和 43.97%，均超过 20% 目标。下一组实验检验重叠语音分离能否恢复各发言者的文字，并检查单人区段的插入错误及完整交付耗时。 [诊断记录](EVALUATION.md#single-speaker-paragraph-der-bound-on-two-far-field-meetings-2026-12-17)
+2. 用同一份多人会议稿核对发言归属、时间范围与段落回听，并使用独立录音验证候选。
 3. 用真实麦克风验证听写和本地纠错，再做实时双语字幕。对照首段、定稿、质量和故障回退指标。
 
 [产品目标](01-requirements/02-product-goals.md) · [目标架构](02-architecture/03-target-architecture.md) · [验收标准](04-testing/01-acceptance-criteria.md) · [Benchmark](04-testing/04-benchmark.md) · [现有实现重构方案](02-architecture/02-refactoring-plan.md)
