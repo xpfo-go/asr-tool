@@ -5207,6 +5207,10 @@ The file-delivery benchmark now reports both continuous monotonic time and
 awake time on macOS. A difference of at least one second invalidates the
 delivery-limit verdict while retaining any completed transcript. A test with
 57 seconds of simulated sleep verified elapsed times and the missing verdict.
+The full evaluation suite passed 79 tests. A real 58.46-second replay with
+the new harness produced byte-identical JSON and no reported sleep. The first
+paragraph reference extracted 155,200 samples from the original 16 kHz audio,
+matching the published 1,630–11,330 ms interval.
 
 Sources, identities, speaker timelines and CLI reports are under
 `.cache/evaluation/speaker-thread-screen-20261217/`.
