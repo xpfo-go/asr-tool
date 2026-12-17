@@ -4842,7 +4842,37 @@ under different observed pressure. The result proves exact JSON parity on these
 two inputs. Broader paired verification, repeated timing and stale-cache and
 cancellation checks are needed for product integration. This experiment
 reuses only the encode done for language detection. The completed hour-long
-baseline still incurred 98 first-pass retries and 29 subsequent review windows.
+baseline incurred 98 retries in total, comprising 69 immediate retries and 29
+deferred review windows.
 
 The build script, source diffs, timings and both pairs of transcripts are in
 `.cache/evaluation/whisper-reuse-encoder-20261217/`.
+
+Six additional network-denied file tasks compared the same binaries. The run
+order alternated by input. The new set includes near-field English, mixed
+speech, a held-out ASCEND recording and a Mandarin prefix with explicit
+language selection.
+
+| Input and language request | Baseline | Reuse |
+| --- | ---: | ---: |
+| English CoVoST 2 clip 681, auto | 3.20 s | 2.02 s |
+| English CoVoST 2 clip 563, explicit English | 1.50 s | 2.05 s |
+| ASCEND spk12 session 1, auto | 13.58 s | 10.26 s |
+| ASCEND spk20 session 1, auto | 14.73 s | 10.58 s |
+| ASCEND spk17 session 1, auto | 18.52 s | 14.06 s |
+| AliMeeting prefix, explicit Mandarin | 36.26 s | 32.00 s |
+
+All eight pairs, including the initial screen, delivered byte-identical JSON.
+The explicit-language paths do not reuse the encoding. Their timing spread
+shows the variation of single-run comparisons on this host. The three added
+ASCEND auto-language pairs observed pressure level 2 throughout.
+
+An additional real-model probe reused one Whisper context and one PCM buffer
+for mixed and English recordings. It interleaved automatic and explicit
+language selection with three cancellations, at the checkpoints after
+Mel computation, after language detection, and at the first encoder handoff.
+All cancellations propagated. Recorded text, language, confidence and token
+timings agreed exactly after cancellation and buffer replacement. Both probe
+outputs have SHA-256 `c31f2d30ffc49a00b01ef24c7eae4345a03a1dda0dfcd232f8f0b90f76a5c80a`.
+The runner and logs are `pair-expanded.py`, `context-probe.cpp`,
+`context-baseline.txt` and `context-reuse.txt` in the same experiment directory.
