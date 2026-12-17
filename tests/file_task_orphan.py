@@ -1,5 +1,7 @@
-"""Check task recovery after the native controller is killed during conversion."""
+"""Check forced cancellation and controller recovery during file conversion."""
 
+from contextlib import suppress
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,64 @@ import subprocess
 import sys
 import tempfile
 import time
+
+
+def verify_forced_cancellation(binary, recording):
+    original_hash = hashlib.sha256(recording.read_bytes()).digest()
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        scratch = work / "system-temp"
+        scratch.mkdir()
+        tasks = work / "tasks"
+        marker = work / "conversion"
+        shim = work / "ffmpeg"
+        shim.write_text('''#!/bin/sh
+if [ "$1" = "-version" ]; then echo 'ffmpeg version test'; exit 0; fi
+for output do :; done
+printf 'partial PCM\n' > "$output"
+printf '%s\n%s\n' "$$" "$output" > "$ASR_TEST_CONVERSION"
+exec /bin/sleep 30
+''')
+        shim.chmod(0o700)
+        env = dict(os.environ, ASR_TASK_DIRECTORY=str(tasks), TMPDIR=str(scratch),
+                   ASR_TEST_CONVERSION=str(marker), PATH=f"{work}:{os.environ['PATH']}")
+        command = [str(binary), "task"]
+        controller = subprocess.Popen(command + ["run", str(recording), "--no-speakers"],
+                                      env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      text=True)
+        worker_group = None
+        try:
+            assert select.select([controller.stdout], [], [], 10)[0], "missing task ID"
+            task_id = json.loads(controller.stdout.readline())["id"]
+            deadline = time.monotonic() + 15
+            while not marker.exists() or len(marker.read_text().splitlines()) != 2:
+                assert controller.poll() is None and time.monotonic() < deadline, "conversion did not start"
+                time.sleep(.05)
+            child, output = marker.read_text().splitlines()
+            worker_group = os.getpgid(int(child))
+            assert worker_group != os.getpgrp()
+            # An unresponsive worker cannot run its own PCM cleanup.
+            os.kill(worker_group, signal.SIGSTOP)
+            assert Path(output).read_text() == "partial PCM\n"
+            cancellation = subprocess.run(command + ["cancel", task_id], env=env,
+                                          capture_output=True, text=True, timeout=5, check=True)
+            assert json.loads(cancellation.stdout)["state"] == "cancelled"
+            terminal, _ = controller.communicate(timeout=8)
+            assert controller.returncode == 130 and json.loads(terminal)["state"] == "cancelled"
+            result = subprocess.run(command + ["result", task_id], env=env, capture_output=True,
+                                    timeout=5)
+            assert result.returncode != 0 and not result.stdout
+            assert not list(tasks.glob(".asr-tool-*")), "task staging survived cancellation"
+            assert not list(scratch.iterdir()), "worker PCM survived outside task staging"
+            assert hashlib.sha256(recording.read_bytes()).digest() == original_hash
+            print("Forced cancellation removed the partial conversion and preserved the original recording")
+        finally:
+            if worker_group is not None and controller.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(worker_group, signal.SIGKILL)
+            if controller.poll() is None:
+                controller.kill()
+                controller.wait()
 
 
 def verify(binary, recording, cancel_before_retry):
@@ -126,5 +186,6 @@ exec /bin/sleep 30
 
 if __name__ == "__main__":
     binary, recording = (Path(argument).resolve(strict=True) for argument in sys.argv[1:])
+    verify_forced_cancellation(binary, recording)
     verify(binary, recording, cancel_before_retry=False)
     verify(binary, recording, cancel_before_retry=True)

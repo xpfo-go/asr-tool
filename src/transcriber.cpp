@@ -174,9 +174,10 @@ bool Transcriber::prepare_decoder() {
 
 TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_path,
                                              const CancellationCheck& cancelled,
-                                             const TranscriptionProgressSink& progress) {
+                                             const TranscriptionProgressSink& progress,
+                                             const std::filesystem::path& scratch_directory) {
     try {
-        auto result = transcribe_impl({}, &audio_path, cancelled, progress);
+        auto result = transcribe_impl({}, &audio_path, cancelled, progress, scratch_directory);
         result.decoding_settings.volume_normalization = true;
         return result;
     } catch (const OperationCancelled&) {
@@ -194,17 +195,18 @@ TranscriptionResult Transcriber::transcribe_samples(const std::vector<float>& sa
                                                     const CancellationCheck& cancelled) {
     // Live review already compares against the streaming result. Extra decoding
     // here would perturb the sampler used by the next live utterance.
-    return transcribe_impl(samples, nullptr, cancelled, {});
+    return transcribe_impl(samples, nullptr, cancelled, {}, {});
 }
 
 TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_samples,
                                                  const std::filesystem::path* audio_path,
                                                  const CancellationCheck& cancelled,
-                                                 const TranscriptionProgressSink& progress) {
+                                                 const TranscriptionProgressSink& progress,
+                                                 const std::filesystem::path& scratch_directory) {
     check_cancelled(cancelled);
     const bool offline = audio_path != nullptr;
     std::optional<AudioReader> normalized;
-    if (offline) normalized.emplace(*audio_path, true, cancelled);
+    if (offline) normalized.emplace(*audio_path, true, cancelled, scratch_directory);
     const size_t sample_count = offline ? normalized->sample_count() : live_samples.size();
     TranscriptionResult result;
     result.model_name = impl_->model_path.stem().string();
@@ -249,7 +251,7 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
             const auto mapping = normalized->map_samples(cancelled);
             if (!detect(read_pcm(*normalized, mapping))) return result;
         }
-        AudioReader original(*audio_path, false, cancelled);
+        AudioReader original(*audio_path, false, cancelled, scratch_directory);
         if (original.sample_count() != sample_count) {
             error_message_ = "Audio normalization changed the recording duration";
             return {};

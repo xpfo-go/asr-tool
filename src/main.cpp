@@ -577,10 +577,16 @@ int main(int argc, char* argv[]) try {
     }
 #endif
     TranscriptionProgressSink progress;
+    std::filesystem::path scratch_directory;
 #ifdef __APPLE__
-    if (task_parent != 0 && task_parent == getppid()) progress = asr::tasks::task_progress_sink(output_path);
+    if (task_parent != 0 && task_parent == getppid()) {
+        progress = asr::tasks::task_progress_sink(output_path);
+        // Keep worker PCM under the controller's staging directory so a
+        // forced cancellation can remove it even if the worker cannot unwind.
+        if (progress) scratch_directory = std::filesystem::path(output_path).parent_path();
+    }
 #endif
-    TranscriptionResult result = transcriber.transcribe(input_path, cancelled, progress);
+    TranscriptionResult result = transcriber.transcribe(input_path, cancelled, progress, scratch_directory);
     if (!transcriber.is_ready()) {
         (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
                       transcriber.error_message().c_str());

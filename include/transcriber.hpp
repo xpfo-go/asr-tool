@@ -23,7 +23,8 @@ public:
 
     TranscriptionResult transcribe(const std::filesystem::path& audio_path,
                                    const CancellationCheck& cancelled = {},
-                                   const TranscriptionProgressSink& progress = {});
+                                   const TranscriptionProgressSink& progress = {},
+                                   const std::filesystem::path& scratch_directory = {});
     TranscriptionResult transcribe_samples(const std::vector<float>& samples,
                                            const CancellationCheck& cancelled = {});
 
@@ -37,7 +38,8 @@ private:
     TranscriptionResult transcribe_impl(const std::vector<float>& live_samples,
                                        const std::filesystem::path* audio_path,
                                        const CancellationCheck& cancelled,
-                                       const TranscriptionProgressSink& progress);
+                                       const TranscriptionProgressSink& progress,
+                                       const std::filesystem::path& scratch_directory);
     struct Impl;
     std::unique_ptr<Impl> impl_;
     bool ready_ = false;

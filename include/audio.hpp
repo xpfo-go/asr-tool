@@ -36,7 +36,8 @@ public:
     };
 
     explicit AudioReader(const std::filesystem::path& path, bool normalize_volume = false,
-                         const CancellationCheck& cancelled = {});
+                         const CancellationCheck& cancelled = {},
+                         const std::filesystem::path& scratch_directory = {});
     ~AudioReader();
 
     // 禁用拷贝，允许移动

@@ -160,7 +160,10 @@ int run_ffmpeg(const std::filesystem::path& input_path, const std::filesystem::p
 // --- AudioReader::Impl (PIMPL) ---
 
 struct AudioReader::Impl {
-    TemporaryDirectory temp_directory{std::filesystem::temp_directory_path()};
+    explicit Impl(const std::filesystem::path& scratch_directory)
+        : temp_directory(scratch_directory.empty() ? std::filesystem::temp_directory_path() : scratch_directory) {}
+
+    TemporaryDirectory temp_directory;
     std::FILE* file = nullptr;
     size_t total_samples_read = 0;
     size_t data_size = 0;
@@ -179,8 +182,8 @@ struct AudioReader::Impl {
 };
 
 AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volume,
-                         const CancellationCheck& cancelled)
-    : impl_(std::make_unique<Impl>()) {
+                         const CancellationCheck& cancelled, const std::filesystem::path& scratch_directory)
+    : impl_(std::make_unique<Impl>(scratch_directory)) {
     eof_ = false;
     total_duration_seconds_ = 0.0;
     processed_seconds_ = 0.0;

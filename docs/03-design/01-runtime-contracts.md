@@ -32,6 +32,8 @@ asr-tool task retry TASK_ID
 
 每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/tasks/file_task_command.cpp)
 
+文件任务的中间 WAV 与待发布稿件归入同一个私有暂存目录。控制器收到取消后等待工作进程退出，并在超时后结束其进程组并清理暂存目录。控制器异常退出时，下一次 `run` 或 `retry` 在取得执行锁后清理已登记的暂存目录。
+
 ### MCP 读取稿件
 
 在支持 stdio 的 MCP 客户端中，将 `command` 设为 `uv` 的绝对路径。将 `args` 设为以下数组，并替换仓库和稿件路径。
