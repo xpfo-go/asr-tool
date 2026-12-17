@@ -20,6 +20,9 @@ explicit preparation and are not included in the repository.
 | kissfft | febd4caeed32e33ad8b2e0bb5ea77542c40f18ec | BSD-3-Clause | https://github.com/mborgerding/kissfft |
 | simple-sentencepiece | v0.7 | Apache-2.0 | https://github.com/pkufool/simple-sentencepiece |
 
+Apple Silicon builds apply the language encoder reuse patch to a copy of
+Whisper's `whisper.cpp` in the CMake build directory. [Patch](../cmake/whisper-reuse-language-encoder.patch)
+
 The Pyannote export includes a LICENSE, preserved as `segmentation-LICENSE` in
 the model directory. Voice embeddings are computed locally and are not saved.
 Full license texts, copyrights, and ONNX Runtime's dependency notices are in

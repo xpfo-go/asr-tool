@@ -1,0 +1,59 @@
+--- whisper.cpp
++++ whisper.cpp
+@@ -6789,18 +6789,22 @@
+     return true;
+ }
+
+-int whisper_full_with_state(
++static int whisper_full_impl(
+         struct whisper_context * ctx,
+           struct whisper_state * state,
+     struct whisper_full_params   params,
+                    const float * samples,
+-                           int   n_samples) {
++                           int   n_samples,
++                          bool   reuse_language_encoder) {
+     // clear old results
+     auto & result_all = state->result_all;
+
+     result_all.clear();
+
+-    if (n_samples > 0) {
++    reuse_language_encoder = reuse_language_encoder && n_samples > 0 && params.offset_ms == 0 &&
++        params.audio_ctx == state->exp_n_audio_ctx && params.language && params.language[0] &&
++        strcmp(params.language, "auto") != 0 && !params.detect_language && !params.vad;
++    if (n_samples > 0 && !reuse_language_encoder) {
+         // compute log mel spectrogram
+         if (whisper_pcm_to_mel_with_state(ctx, state, samples, n_samples, params.n_threads) != 0) {
+             WHISPER_LOG_ERROR("%s: failed to compute log mel spectrogram\n", __func__);
+@@ -7017,7 +7021,10 @@
+         }
+
+         // encode audio features starting at offset seek
+-        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
++        if (reuse_language_encoder) {
++            reuse_language_encoder = false;
++            if (params.abort_callback && params.abort_callback(params.abort_callback_user_data)) return -6;
++        } else if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
+             WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
+             return -6;
+         }
+@@ -7738,6 +7745,18 @@
+     }
+
+     return 0;
++}
++
++int whisper_full_with_state(whisper_context * ctx, whisper_state * state, whisper_full_params params,
++                            const float * samples, int n_samples) {
++    return whisper_full_impl(ctx, state, params, samples, n_samples, false);
++}
++
++// Call directly after language detection for the same PCM,
++// while the first window's cross-attention cache is still available.
++extern "C" int asr_whisper_full_reuse_language_encoder(whisper_context * ctx, whisper_full_params params,
++                                                     const float * samples, int n_samples) {
++    return whisper_full_impl(ctx, ctx->state, params, samples, n_samples, true);
+ }
+
+ int whisper_full(

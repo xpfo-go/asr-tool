@@ -4876,3 +4876,10 @@ timings agreed exactly after cancellation and buffer replacement. Both probe
 outputs have SHA-256 `c31f2d30ffc49a00b01ef24c7eae4345a03a1dda0dfcd232f8f0b90f76a5c80a`.
 The runner and logs are `pair-expanded.py`, `context-probe.cpp`,
 `context-baseline.txt` and `context-reuse.txt` in the same experiment directory.
+
+The Apple Silicon build now applies the tested patch to a private CMake copy
+of the pinned Whisper translation unit. The production CLI and desktop helper
+linked successfully. A network-denied CoVoST 2 file task produced the same
+JSON as the baseline with automatic language selection. The integration tests
+cover automatic dispatch, explicit-language dispatch, and cancellation or
+failure during language preparation. [Build patch](../cmake/whisper-reuse-language-encoder.patch)

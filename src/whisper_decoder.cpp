@@ -6,6 +6,10 @@
 #include <cmath>
 #include <filesystem>
 
+#if defined(__APPLE__) && defined(__aarch64__)
+extern "C" int asr_whisper_full_reuse_language_encoder(whisper_context*, whisper_full_params, const float*, int);
+#endif
+
 namespace {
 constexpr double SAMPLE_RATE = 16000.0;
 }
@@ -99,7 +103,13 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
     };
     params.abort_callback_user_data = const_cast<CancellationCheck*>(&cancelled);
     check_cancelled(cancelled);
+#if defined(__APPLE__) && defined(__aarch64__)
+    const int status = language == "auto"
+        ? asr_whisper_full_reuse_language_encoder(ctx, params, samples, count)
+        : whisper_full(ctx, params, samples, count);
+#else
     const int status = whisper_full(ctx, params, samples, count);
+#endif
     check_cancelled(cancelled);
     if (status != 0) {
         return result;

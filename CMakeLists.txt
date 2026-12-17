@@ -117,6 +117,9 @@ endif()
 
 FetchContent_MakeAvailable(whisper)
 include(cmake/sherpa.cmake)
+if(APPLE AND SHERPA_ARCHITECTURE STREQUAL "arm64")
+    include(cmake/whisper_reuse.cmake)
+endif()
 
 # ============================================================
 # 主可执行文件
@@ -301,7 +304,9 @@ if(BUILD_TESTING)
     target_include_directories(whisper_cancellation_test PRIVATE include src)
     target_compile_definitions(whisper_cancellation_test PRIVATE
         whisper_pcm_to_mel=test_whisper_pcm_to_mel
-        whisper_lang_auto_detect=test_whisper_lang_auto_detect)
+        whisper_lang_auto_detect=test_whisper_lang_auto_detect
+        whisper_full=test_whisper_full
+        asr_whisper_full_reuse_language_encoder=test_whisper_full_reuse_language_encoder)
     target_link_libraries(whisper_cancellation_test PRIVATE whisper)
     add_test(NAME whisper_cancellation COMMAND whisper_cancellation_test)
     add_executable(transcriber_decoder_test tests/transcriber_decoder_test.cpp
