@@ -4,13 +4,14 @@ import DictationCore
 
 @MainActor
 final class MeetingPlaybackWindow: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
-    private let output: FileTranscription.Output
+    private var output: FileTranscription.Output
     private var recording: MeetingRecording?
     private let playback = MeetingPlayback()
     private let status = NSTextField(wrappingLabelWithString: "")
     private var request: Task<Void, Never>?
     private var playbackEnd: NSObjectProtocol?
     private lazy var stopButton = NSButton(title: "停止播放", target: self, action: #selector(stop))
+    private lazy var exportButton = NSButton(title: "显示稿件", target: self, action: #selector(exportOrReveal))
 
     init(output: FileTranscription.Output) {
         self.output = output
@@ -18,7 +19,8 @@ final class MeetingPlaybackWindow: NSWindowController, NSWindowDelegate, NSTextV
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = output.document.recordingName ?? recording?.url.lastPathComponent ?? output.file.lastPathComponent
+        window.title = output.document.recordingName ?? recording?.url.lastPathComponent ??
+            output.file?.lastPathComponent ?? "转写稿"
         window.minSize = NSSize(width: 380, height: 240)
         window.center()
         super.init(window: window)
@@ -46,15 +48,15 @@ final class MeetingPlaybackWindow: NSWindowController, NSWindowDelegate, NSTextV
                 speaker = "说话人 " + name.replacingOccurrences(of: "speaker_", with: "") + "  "
             } else { speaker = "说话人不确定  " }
             contents.append(NSAttributedString(string: "  " + speaker + paragraph.text + "\n\n",
-                                               attributes: [.font: font, .paragraphStyle: paragraphStyle]))
+                                               attributes: [.font: font, .foregroundColor: NSColor.labelColor,
+                                                            .paragraphStyle: paragraphStyle]))
         }
         transcript.textStorage?.setAttributedString(contents)
         status.textColor = .secondaryLabelColor
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let revealButton = NSButton(title: "显示稿件", target: self, action: #selector(reveal))
         let chooseRecording = NSButton(title: "选择原录音…", target: self, action: #selector(selectRecording))
         chooseRecording.isEnabled = output.document.sourceSHA256 != nil
-        let footer = NSStackView(views: [status, NSView(), stopButton, chooseRecording, revealButton])
+        let footer = NSStackView(views: [status, NSView(), stopButton, chooseRecording, exportButton])
         footer.spacing = 10
         let content = NSStackView(views: [scroll, footer])
         content.orientation = .vertical
@@ -115,7 +117,29 @@ final class MeetingPlaybackWindow: NSWindowController, NSWindowDelegate, NSTextV
 
     func windowWillClose(_ notification: Notification) { stop() }
 
-    @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([output.file]) }
+    @objc private func exportOrReveal() {
+        if let file = output.file {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            return
+        }
+        guard let window else { return }
+        let picker = NSOpenPanel()
+        picker.title = "选择稿件保存位置"
+        picker.prompt = "保存"
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.canCreateDirectories = true
+        picker.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let folder = picker.url else { return }
+            do {
+                try self.output.export(to: folder)
+                self.exportButton.title = "显示稿件"
+                self.status.stringValue = self.output.textExportFailed ? "已保存 JSON，纯文本保存失败" : "稿件已保存"
+            } catch {
+                self.status.stringValue = "保存失败，请选择其他文件夹"
+            }
+        }
+    }
 
     @objc private func selectRecording() {
         guard let sha256 = output.document.sourceSHA256 else { return }
@@ -141,7 +165,9 @@ final class MeetingPlaybackWindow: NSWindowController, NSWindowDelegate, NSTextV
 
     private func resetStatus() {
         stopButton.isEnabled = false
-        if output.textExportFailed { status.stringValue = "JSON 稿件已保存，纯文本导出失败" }
+        exportButton.title = output.file == nil ? "保存稿件…" : "显示稿件"
+        if output.file == nil { status.stringValue = "稿件尚未保存" }
+        else if output.textExportFailed { status.stringValue = "JSON 稿件已保存，纯文本导出失败" }
         else if output.document.paragraphs.isEmpty { status.stringValue = "未检测到语音" }
         else if output.document.sourceSHA256 == nil { status.stringValue = "此稿件没有原音指纹" }
         else if recording == nil { status.stringValue = "选择原录音后可回听" }

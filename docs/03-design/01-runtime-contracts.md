@@ -82,6 +82,8 @@ python3 scripts/extract-paragraph.py meeting.json meeting.wav 0 excerpt.wav
 | 引擎 stderr → App | 当前持续排空并丢弃。异常以事件、进程退出或前台超时向 App 报告，排障时应保留可复核且不含转写正文的错误类型 |
 | App → bundled CLI | 桌面用 `task run --progress` 传文件和术语，读取同一任务的进度和终态。进程成功退出且终态为 `succeeded` 后，按任务 ID 读取原稿。失败终态的 `error_code` 用于提示故障原因和恢复操作。Swift 检查段落 ID 和源区间。可选纠错只修改导出稿正文，任务库保留 ASR 原稿 |
 
+录音目录无法保存 JSON 时，桌面仍打开稿件和原音时间戳。在稿件窗口点「保存稿件…」可选择其他文件夹，直接导出当前稿件，无需重新识别。JSON 和纯文本都以排他方式选用文件名。导出到不同目录后，如再次打开稿件时原音不在同一目录，可通过「选择原录音…」按 SHA-256 核对。
+
 设计提到版本化 JSONL。当前桌面命令、状态与文本事件没有显式协议版本，事件也未携带跨运行的会话 ID。Swift 用进程 generation 屏蔽旧进程事件，用 session ID 与 utterance generation 屏蔽旧纠错。现阶段将 helper 与 App 作为同一构建产物验证。需要演进事件字段时，先补一轮进程契约测试，再决定是否增加版本或会话标识。 [进程实现](../../src/desktop_service.cpp) · [Swift 解码](../../macos/Sources/ASRDictation/EngineService.swift)
 
 ## 文字保护与输出副作用

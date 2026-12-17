@@ -621,7 +621,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                     if let textFile = output.textFile {
                         print("File replay: \(textFile.path); correction fallback: \(output.correctionFallback)")
                     }
-                    print("Meeting archive: \(output.file.path)")
+                    if let file = output.file { print("Meeting archive: \(file.path)") }
+                    else { print("Meeting archive not saved") }
                 }
             case .failure(let error):
                 let status = error is CancellationError ? "已取消" :

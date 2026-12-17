@@ -59,13 +59,23 @@ final class FileTranscription {
     }
 
     struct Output {
-        let file: URL
+        var file: URL?
         let document: MeetingDocument
         let recording: MeetingRecording?
         let correctionFallback: Bool
-        let textFile: URL?
-        let textExportFailed: Bool
+        var textFile: URL?
+        var textExportFailed: Bool
         let taskID: String?
+
+        mutating func export(to directory: URL) throws {
+            guard let recording else { throw MeetingPlaybackError.audioUnavailable }
+            let name = recording.url.lastPathComponent
+            let archive = try document.archiveData(recordingName: name, correctionFallback: correctionFallback)
+            let destination = directory.appendingPathComponent(name)
+            file = try MeetingExport.saveArchive(archive, beside: destination)
+            textFile = try? MeetingExport.save(document.text, beside: destination)
+            textExportFailed = textFile == nil
+        }
 
         static func open(_ file: URL) throws -> Self {
             let document = try MeetingDocument(data: Data(contentsOf: file))
@@ -138,13 +148,11 @@ final class FileTranscription {
                     }
                 }
                 try Task.checkCancellation()
-                let archiveData = try document.archiveData(recordingName: file.lastPathComponent,
-                                                           correctionFallback: networkFailed)
-                let archive = try MeetingExport.saveArchive(archiveData, beside: file)
-                let textFile = try? MeetingExport.save(document.text, beside: file)
-                completion?(.success(Output(file: archive, document: document, recording: recording,
-                                            correctionFallback: networkFailed, textFile: textFile,
-                                            textExportFailed: textFile == nil, taskID: published.id)))
+                var output = Output(file: nil, document: document, recording: recording,
+                                    correctionFallback: networkFailed, textFile: nil,
+                                    textExportFailed: false, taskID: published.id)
+                try? output.export(to: file.deletingLastPathComponent())
+                completion?(.success(output))
             } catch { completion?(.failure(error)) }
         }
     }

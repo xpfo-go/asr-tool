@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CryptoKit
 import Foundation
@@ -6,6 +7,29 @@ import DictationCore
 @testable import ASRDictation
 
 final class MeetingPlaybackTests: XCTestCase {
+    @MainActor
+    func testUnsavedTranscriptRemainsReadableInMeetingWindow() throws {
+        let document = try MeetingDocument(data: Data("""
+        {"duration":2,"paragraphs":[
+          {"id":0,"start_ms":500,"end_ms":900,"overlap":false,"timing":"estimated","text":"Sample"}
+        ]}
+        """.utf8))
+        let output = FileTranscription.Output(file: nil, document: document, recording: nil,
+            correctionFallback: false, textFile: nil, textExportFailed: false, taskID: nil)
+        let controller = MeetingPlaybackWindow(output: output)
+        let content = try XCTUnwrap(controller.window?.contentView as? NSStackView)
+        let scroll = try XCTUnwrap(content.arrangedSubviews.first as? NSScrollView)
+        let view = try XCTUnwrap(scroll.documentView as? NSTextView)
+        let body = view.string as NSString
+        let index = body.range(of: "Sample").location
+        guard index != NSNotFound else { return XCTFail("Expected the transcript body") }
+        XCTAssertEqual(view.textStorage?.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor,
+                       .labelColor)
+        let footer = try XCTUnwrap(content.arrangedSubviews.last as? NSStackView)
+        XCTAssertTrue(footer.arrangedSubviews.compactMap { $0 as? NSButton }
+            .contains { $0.title == "保存稿件…" && $0.isEnabled })
+    }
+
     func testSourceRejectsReplacementAtSamePath() async throws {
         let file = try makeRecording()
         let source = try await MeetingRecording.capture(file)
