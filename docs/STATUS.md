@@ -208,3 +208,5 @@ Apple Silicon 的文件转写已接入同窗重试的编码复用。60 分钟拼
 沿用两处编码复用后，Flash Attention 在七条混说录音上减少 306 处字符错误，首轮累计少用 3.61 秒，但延迟复核使完整交付累计慢 2.73 秒。单线程 Silero 在 60 分钟原始 PCM 的单次检测中约快 0.9 秒，六次检测的 632 个区间一致。当前继续用完整会议验证解码策略。 [编码器实验](EVALUATION.md#encoder-flash-attention-with-both-reuse-paths-2026-12-17) · [VAD 实验](EVALUATION.md#silero-cpu-thread-count-on-one-hour-of-pcm-2026-12-17)
 
 26 分钟真实远场会议上，Flash Attention 与三束重试合用将交付用时从 280.82 秒降至 240.97 秒，CER 从 54.79% 降至 54.65%，最终稿 DER 从 63.79% 升至 64.63%。原始说话人 DER 为 35.16%，稿件漏标说话人时间占比超过 60%。两个候选均未达到困难会议质量目标。 [会议配对](EVALUATION.md#flash-attention-and-three-beam-retry-on-a-complete-meeting-2026-12-17)
+
+混元 HY-MT1.5 1.8B Q4 完成十条双向短句的本机禁网筛查。首条含模型加载耗时 2.215 秒，余下九条请求中位 0.343 秒。原预算例句的金额、币种和未批准状态得到保留，车辆载重句仍遗漏术语含义。模型采用限制地域的许可，目前用于本机研究。实时音频链路和长会验收待测。 [模型研究](EVALUATION.md#hy-mt15-18b-bilingual-translation-screen-2026-12-17)

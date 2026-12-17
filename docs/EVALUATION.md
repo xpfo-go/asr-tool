@@ -5089,3 +5089,34 @@ The input SHA-256 is `7312be8c5c34e2cfc5b53812010449023a8c5648565e1908080d481216
 The candidate SHA-256 is `a915fadf828af753530477337f84d46fb9d0bb6ddf57a4273af8e14f1533850f`.
 See `meeting.py` and the two `ali-R8001_M8004_MS801-full-dev-meeting-*-summary.json`
 files in `.cache/evaluation/retry-policy-20261217/`.
+
+### HY-MT1.5-1.8B bilingual translation screen (2026-12-17)
+
+The official Q4_K_M GGUF was downloaded from ModelScope through the local
+port 7890 proxy. Its 1,133,080,512 bytes matched the published SHA-256
+`4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7`.
+Hugging Face failed at TLS negotiation through the same proxy. The local
+Ollama 0.11.8 runtime imported the GGUF and loaded all 33 layers onto Metal.
+Inference was isolated to loopback, with external outbound networking denied.
+
+The ten previously used bilingual controls contained five items in each
+direction. The probe used the model card's Chinese translation prompt, the
+GGUF chat delimiters and the recommended sampling settings. Each input ran
+once with a recorded seed. The first request, including model loading, took
+2.215 s. The following nine requests took 0.220–0.374 s with a 0.343 s median.
+Every response ended at a stop token. Sampled peak process-tree RSS was
+1,314,390,016 B and macOS memory pressure stayed at level 2 at the recorded
+checks.
+
+The budget sentence preserved five and six million yuan and pending approval.
+The delivery date, order-quantity instruction, weekday contrast and explicit
+dollar values survived. The vehicle-load sentence lost the empty versus loaded
+distinction in its reference. The translation of “per unit” specified “每个产品”.
+The timings cover text requests. A paced audio replay with concurrent ASR and
+translation, and the representative long-meeting quality benchmark, are still
+required. The Tencent HY Community License restricts use and redistribution
+by territory. This checkpoint is retained for local model research.
+
+The model card, license, prompts, results and resource logs are under
+`.cache/evaluation/hunyuan-translation-20261217/`.
+[Official weights](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)
