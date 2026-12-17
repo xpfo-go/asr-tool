@@ -124,32 +124,21 @@ final class FileTranscription {
                 defer { try? resultHandle.close() }
                 let status = try await execute(binary, arguments: ["task", "result", published.id], output: resultHandle)
                 guard status == 0 else { throw CocoaError(.fileReadUnknown) }
-                var document = try MeetingDocument(data: Data(contentsOf: source))
+                let document = try MeetingDocument(data: Data(contentsOf: source))
                 guard let sha256 = document.sourceSHA256 else { throw MeetingPlaybackError.audioUnavailable }
                 let recording = MeetingRecording(url: file, sha256: sha256)
-                var networkFailed = false
+                var corrected = (document: document, fallback: document.correctionFallback)
                 if let configuration {
-                    var offset = 0
-                    while offset < document.paragraphs.count {
-                        try Task.checkCancellation()
-                        var end = offset, characters = 0
-                        while end < document.paragraphs.count && (end == offset || characters + document.paragraphs[end].text.count <= 4500) {
-                            characters += document.paragraphs[end].text.count
-                            end += 1
-                        }
-                        progress?("正在轻度校对 \(end)/\(document.paragraphs.count) 段")
-                        do {
-                            let corrected = try await CorrectionClient().correctMeeting(Array(document.paragraphs[offset..<end]),
-                                terms: terms, configuration: configuration)
-                            document.paragraphs.replaceSubrange(offset..<end, with: corrected)
-                        } catch is CancellationError { throw CancellationError() }
-                        catch { networkFailed = true }
-                        offset = end
-                    }
+                    let client = CorrectionClient()
+                    corrected = try await document.corrected(using: { paragraphs in
+                        try await client.correctMeeting(paragraphs, terms: terms, configuration: configuration)
+                    }, progress: { end in
+                        self.progress?("正在轻度校对 \(end)/\(document.paragraphs.count) 段")
+                    })
                 }
                 try Task.checkCancellation()
-                var output = Output(file: nil, document: document, recording: recording,
-                                    correctionFallback: networkFailed, textFile: nil,
+                var output = Output(file: nil, document: corrected.document, recording: recording,
+                                    correctionFallback: corrected.fallback, textFile: nil,
                                     textExportFailed: false, taskID: published.id)
                 try? output.export(to: file.deletingLastPathComponent())
                 completion?(.success(output))

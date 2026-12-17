@@ -56,6 +56,8 @@
 
 用 `read_file_task` 选取一段已完成任务的原音引用，再用 `read_file_task_audio` 取 WAV。将解码后的 PCM 与 CLI 截取结果以及原音的对应采样比较。另验证未授权任务、未授权录音、不存在的段落和指纹不符。
 
+给同一任务分别调用 `read_file_task` 和 `correct_file_task`。核对原稿读取无需模型调用，校对稿的段落 ID、说话人和引用一致，故障批次保留原文及回退标记。语料准确率按本地纠错基准另行计分。
+
 macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/mcp_file_tasks.py /path/asr-tool /path/jfk.wav`，核对 MCP 提交、术语提示和说话人选项在重试后保留、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
 
 ### 桌面任务反馈

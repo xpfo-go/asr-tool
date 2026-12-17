@@ -146,7 +146,8 @@ async def paragraph_audio(raw: bytes, recording: Path, paragraph_id: int) -> Aud
                             data=base64.b64encode(excerpt.read_bytes()).decode("ascii"))
 
 
-def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations):
+def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations,
+                   correction_helper: Path | None):
     write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
     if tasks.recordings:
         @server.tool(annotations=read_only)
@@ -207,6 +208,31 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         raw = await tasks.call("result", task_id, "-f", format)
         return SubtitleDocument(format=format, content=raw.decode("utf-8"))
 
+    if correction_helper:
+        @server.tool(annotations=read_only)
+        async def correct_file_task(task_id: str) -> Transcript:
+            """Return a separate draft with optional local text correction. Use read_file_task for the raw result."""
+            raw = await tasks.call("result", task_id)
+            process = await asyncio.create_subprocess_exec(
+                correction_helper, "--correct-transcript", stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+            try:
+                output, _ = await asyncio.wait_for(process.communicate(raw), timeout=120)
+            except asyncio.TimeoutError as error:
+                raise ToolError("Local correction timed out. The original is available via read_file_task.") from error
+            finally:
+                if process.returncode is None:
+                    with suppress(ProcessLookupError):
+                        process.kill()
+                    await process.wait()
+            if process.returncode:
+                raise ToolError("Local correction failed. The original is available via read_file_task.")
+            try:
+                return Transcript.model_validate_json(output)
+            except ValidationError as error:
+                raise ToolError("Local correction returned an invalid transcript.") from error
+
 
 def main():
     parser = argparse.ArgumentParser(description="Share authorized ASR transcripts and file tasks over MCP stdio.")
@@ -214,6 +240,7 @@ def main():
     parser.add_argument("--asr", type=Path, help="path to the macOS asr-tool executable for tasks")
     parser.add_argument("--audio", type=Path, action="append", default=[], help="authorize a recording for submission")
     parser.add_argument("--task", action="append", default=[], help="authorize an existing task and its retries")
+    parser.add_argument("--correction-helper", type=Path, help="path to the macOS ASRDictation executable for local correction")
     args = parser.parse_args()
     if not (args.transcript or args.audio or args.task):
         parser.error("Supply a transcript, authorized recording, or task ID.")
@@ -226,6 +253,11 @@ def main():
         if not all(TASK_ID.fullmatch(task_id) for task_id in args.task):
             parser.error("--task requires a native file task ID.")
         tasks = FileTasks(args.asr.resolve(), list(dict.fromkeys(path.resolve() for path in args.audio)), args.task)
+    correction_helper = args.correction_helper
+    if correction_helper is not None:
+        if tasks is None or not correction_helper.is_file() or not os.access(correction_helper, os.X_OK):
+            parser.error("--correction-helper requires file tasks and an executable ASRDictation binary.")
+        correction_helper = correction_helper.resolve()
     documents: dict[str, tuple[TranscriptEntry, Transcript]] = {}
     for path in args.transcript:
         try:
@@ -266,7 +298,7 @@ def main():
         return transcript_page(document_id, transcript, start)
 
     if tasks:
-        add_task_tools(server, tasks, read_only)
+        add_task_tools(server, tasks, read_only, correction_helper)
     server.run(transport="stdio")
 
 

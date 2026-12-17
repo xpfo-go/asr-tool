@@ -20,6 +20,54 @@ SERVER = Path(__file__).resolve().parents[1] / "adapters/mcp/server.py"
 
 
 class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
+    async def test_completed_task_can_be_corrected_explicitly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            task_id = "a" * 32
+            marker = work / "called"
+            document = {"duration": 1, "source": {"sha256": "e" * 64}, "paragraphs": [
+                {"id": 0, "start_ms": 0, "end_ms": 1000, "speaker": None,
+                 "overlap": False, "timing": "estimated", "text": "明天开会"}
+            ]}
+            native, helper = work / "asr-tool", work / "ASRDictation"
+            native.write_text(
+                "#!/usr/bin/python3\n"
+                "import sys\n"
+                f"assert sys.argv[1:] == ['task', 'result', {task_id!r}]\n"
+                f"print({json.dumps(document)!r})\n"
+            )
+            helper.write_text(
+                "#!/usr/bin/python3\n"
+                "import json, sys\n"
+                "assert sys.argv[1:] == ['--correct-transcript']\n"
+                f"open({str(marker)!r}, 'a').write('called\\n')\n"
+                "document = json.load(sys.stdin)\n"
+                "document['paragraphs'][0]['text'] += '。'\n"
+                "print(json.dumps(document))\n"
+            )
+            for binary in (native, helper):
+                binary.chmod(0o700)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(SERVER), "--asr", str(native), "--task", task_id, "--correction-helper", str(helper)
+            ])
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                raw = await client.call_tool("read_file_task", {"task_id": task_id})
+                self.assertFalse(raw.isError)
+                denied = await client.call_tool("correct_file_task", {"task_id": "b" * 32})
+                self.assertTrue(denied.isError)
+                self.assertFalse(marker.exists())
+                result = await client.call_tool("correct_file_task", {"task_id": task_id})
+                self.assertFalse(result.isError, result.content)
+                self.assertEqual(result.structuredContent["paragraphs"], [
+                    dict(document["paragraphs"][0], text="明天开会。")
+                ])
+                self.assertEqual(result.structuredContent["source"]["sha256"], "e" * 64)
+                self.assertFalse(result.structuredContent["correction_fallback"])
+                again = await client.call_tool("read_file_task", {"task_id": task_id})
+                self.assertEqual(raw.structuredContent, again.structuredContent)
+                self.assertEqual(marker.read_text(), "called\n")
+
     async def test_file_task_forwards_terminology_speakers_and_language(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

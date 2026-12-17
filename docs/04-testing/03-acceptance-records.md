@@ -679,3 +679,9 @@ CTest 18 项、MCP stdio 8 项通过，覆盖说话人标签、重叠、WebVTT �
 AGT-01 和 MTG-02 的取音操作在禁网环境通过实际原生 CLI、MCP stdio 与 FFmpeg 验证。将已生成的 S1 公开稿件载入隔离任务库，使用 `read_file_task` 取得第 0 段引用，再以独立授权的录音 ID 调用 `read_file_task_audio`。返回的 WAV 与 CLI 截取产物逐字节一致，330–10,360 毫秒的 160,480 个采样亦与原录音逐样本一致。WAV SHA-256 为 `af898da50092b88054f2e9f9d1ada29079a8ca8c079526da9da54d950e7f9a59`。
 
 9 项 MCP stdio 和 7 项裁剪回归通过。授权及指纹失败时不返回音频。复现脚本和日志在 `.cache/evaluation/mcp-paragraph-audio-20261217/`。这次复用了已生成的稿件。真实多人会议的归属准确率和用户在客户端的播放操作仍待验收。
+
+### 2026-12-17 Agent 本机纠错开关
+
+AGT-01 的纠错开关使用实际 Whisper Q5 生成的 CoVoST 2 第 681 条稿件验证。通过隔离任务库、真实原生 CLI、MCP stdio 和 Swift 校对程序执行原稿读取、显式校对和服务失败回退。测试进程只允许本机回环通信。模拟 Ollama 的 HTTP 200 响应使结尾标点生效，HTTP 503 使该批次保留原文并设置 `correction_fallback`。原稿读取未调用服务。段落 ID、毫秒范围、说话人、重叠标记和原音指纹一致，任务库中的原始稿件逐字节一致。
+
+Swift 54 项、MCP stdio 10 项通过。回归覆盖授权、停用、回退和稿件身份。真实 Qwen3 0.6B 的回放在模型加载后 2.10 秒触发本机内存压力保护，未返回校对稿。脚本及日志在 `.cache/evaluation/agent-local-correction-20261217/`。实际纠错收益与长稿耗时仍待计分。

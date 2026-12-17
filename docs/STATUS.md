@@ -180,3 +180,5 @@ macOS 文件流程已接入只读 PCM 映射，供两次 VAD 和说话人处理�
 已完成的文件任务可通过 CLI 和 MCP 导出 SRT、WebVTT。禁网复用真实转写稿验证了跨入口字节一致性及字幕时间。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-已完成任务的字幕交付)
 
 Agent 可通过 MCP 直接取得已完成任务的段落原音。禁网验证中，返回 WAV 与 CLI 截取产物和原录音对应采样一致。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-mcp-文件任务原音)
+
+Agent 可对已完成任务显式发起本机纠错并取得独立校对稿。真实 Swift 与模拟本机服务的成功和故障回退已验证。真实模型加载触发本机内存压力保护，纠错收益与长稿耗时待测。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-agent-本机纠错开关)

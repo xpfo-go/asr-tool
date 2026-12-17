@@ -108,8 +108,47 @@ public struct MeetingDocument {
         }
     }
 
-    public func archiveData(recordingName: String, correctionFallback: Bool) throws -> Data {
-        guard Self.isRecordingName(recordingName), let sourceSHA256, let duration,
+    public func corrected(
+        using correct: (([MeetingParagraph]) async throws -> [MeetingParagraph])?,
+        progress: (Int) -> Void = { _ in }
+    ) async throws -> (document: Self, fallback: Bool) {
+        guard let correct else { return (self, correctionFallback) }
+        var document = self
+        var fallback = correctionFallback
+        var offset = 0
+        while offset < paragraphs.count {
+            try Task.checkCancellation()
+            var end = offset
+            var characters = 0
+            while end < paragraphs.count &&
+                (end == offset || characters + paragraphs[end].text.count <= 4500) {
+                characters += paragraphs[end].text.count
+                end += 1
+            }
+            progress(end)
+            do {
+                let edits = try await correct(Array(paragraphs[offset..<end]))
+                guard edits.map(\.id) == paragraphs[offset..<end].map(\.id) else {
+                    throw CorrectionError.invalidResponse
+                }
+                for (index, edit) in zip(offset..<end, edits) {
+                    document.paragraphs[index].text = edit.text
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                fallback = true
+            }
+            offset = end
+        }
+        try Task.checkCancellation()
+        return (document, fallback)
+    }
+
+    public func archiveData(recordingName: String? = nil, correctionFallback: Bool) throws -> Data {
+        let recordingName = recordingName ?? self.recordingName
+        guard recordingName.map(Self.isRecordingName) ?? true, let sourceSHA256, let duration,
               duration.isFinite, duration >= 0 else { throw CocoaError(.fileWriteInvalidFileName) }
         let published = try paragraphs.enumerated().map { index, paragraph in
             guard let start = Int64(exactly: (paragraph.start * 1_000).rounded()),

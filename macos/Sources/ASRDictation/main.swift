@@ -3,6 +3,31 @@ import DictationCore
 
 if let path = argument("--check-shortcut") {
     MainActor.assumeIsolated { checkShortcut(to: path) }
+} else if CommandLine.arguments.dropFirst() == ["--correct-transcript"] {
+    Task {
+        do {
+            let input = FileHandle.standardInput.readDataToEndOfFile()
+            let document = try MeetingDocument(data: input)
+            guard document.sourceSHA256 != nil else { throw CorrectionError.invalidResponse }
+            let model = ProcessInfo.processInfo.environment["ASR_LOCAL_CORRECTION_MODEL"]
+                ?? UserDefaults.standard.string(forKey: "localCorrectionModel")
+                ?? CorrectionConfiguration.localModel
+            guard let configuration = try CorrectionMode.local.configuration(localModel: model, codex: {
+                throw ConfigurationError.unavailable
+            }) else { throw ConfigurationError.unavailable }
+            let client = CorrectionClient()
+            let result = try await document.corrected(using: { paragraphs in
+                try await client.correctMeeting(paragraphs, terms: "", configuration: configuration)
+            })
+            let output = try result.document.archiveData(correctionFallback: result.fallback)
+            try FileHandle.standardOutput.write(contentsOf: output)
+            exit(0)
+        } catch {
+            fputs("Could not correct transcript: \(error.localizedDescription)\n", stderr)
+            exit(1)
+        }
+    }
+    dispatchMain()
 } else if CommandLine.arguments.contains("--check-service") {
     Task {
         do {

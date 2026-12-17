@@ -18,6 +18,40 @@ private final class StubTransport: URLProtocol {
 }
 
 final class CorrectionClientTests: XCTestCase {
+    func testMeetingCorrectionCanBeDisabledAndFallsBackOnFailure() async throws {
+        let digest = String(repeating: "a", count: 64)
+        let source = """
+        {"duration":3,"source":{"sha256":"\(digest)"},"speakers_available":true,"paragraphs":[
+        {"id":0,"start_ms":100,"end_ms":800,"speaker":"speaker_1","overlap":false,"timing":"estimated","text":"明天开会"},
+        {"id":1,"start_ms":1000,"end_ms":2200,"speaker":"speaker_2","overlap":true,"timing":"approximate","text":"不要付500元"}
+        ]}
+        """
+        let original = try MeetingDocument(data: Data(source.utf8))
+        var requests = 0
+        let disabled = try await original.corrected(using: nil) { _ in requests += 1 }
+        XCTAssertEqual(disabled.document.text, original.text)
+        XCTAssertFalse(disabled.fallback)
+        XCTAssertEqual(requests, 0)
+        let failed = try await original.corrected(using: { _ in
+            throw CorrectionError.invalidResponse
+        })
+        XCTAssertTrue(failed.fallback)
+        XCTAssertEqual(failed.document.text, original.text)
+        let revised = try await original.corrected(using: { paragraphs in
+            var edited = paragraphs
+            edited[0].text += "。"
+            return edited
+        })
+        let archive = try revised.document.archiveData(correctionFallback: revised.fallback)
+        let decoded = try MeetingDocument(data: archive)
+        XCTAssertEqual(decoded.sourceSHA256, digest)
+        XCTAssertEqual(decoded.paragraphs.map(\.speaker), ["speaker_1", "speaker_2"])
+        XCTAssertEqual(decoded.paragraphs.map(\.end), [0.8, 2.2])
+        XCTAssertEqual(decoded.paragraphs[0].text, "明天开会。")
+        XCTAssertEqual(original.paragraphs[0].text, "明天开会")
+        XCTAssertFalse(decoded.correctionFallback)
+    }
+
     private func client() -> CorrectionClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubTransport.self]
