@@ -4972,3 +4972,46 @@ The candidate SHA-256 is `5d8517e14bac88e90bcd807416084c9718cb63249b7e06d1ff8c71
 The transcript SHA-256 is `ae091c40a02c63f72978e45fe5dfb38af4439145bf03e211c99779e54a6475c0`.
 See `replay-hour.py`, `speaker.log`, `speaker-summary.json` and
 `speaker-result.json` in the experiment directory.
+
+#### Follow-up with accepted reviews
+
+The same three binaries replayed spk17 session 1, spk7 session 2 and spk20
+session 2 offline. Each variant ran once per recording with memory pressure
+level 2. The figures below combine both screens across six recordings.
+The acceptance-tagged spk17 recording was used for this diagnostic, so this
+comparison cannot serve as independent release evidence.
+
+| Policy | Combined wall time | Inside retry calls | Paragraph CER | English WER |
+| --- | ---: | ---: | ---: | ---: |
+| Existing five beams | 68.69 s | 15.80 s | 727/2,075 | 174/294 |
+| Three beams | 60.53 s | 13.47 s | 709/2,075 | 166/294 |
+| Five beams without deferred review | 56.55 s | 1.73 s | 724/2,075 | 173/294 |
+
+On spk17 session 1 the existing accepted edit crossed annotation boundaries.
+At whole-recording level both candidates reduced paragraph character errors
+from 123 to 120 and English word errors from 30 to 29. On spk7 session 2,
+three beams accepted a review that reduced errors in its scored interval from
+47 to 33. Whole-recording character errors went from 174 to 159, English word
+errors from 52 to 45 and paragraph DER from 16.85% to 16.20%. Skipping deferred
+review matched the five-beam baseline on that recording. The three configurations
+scored identically on spk20 session 2. The next three-beam comparison needs
+multiple annotated meetings and longer inputs before a default change.
+
+#### Whisper temperature fallback step
+
+Three ASCEND development recordings from the initial screen were replayed
+offline with a 0.2 step, a 0.4 step and temperature increases disabled. All
+used five-beam retry and the current encoder reuse. The order was rotated
+and each combination ran once with observed memory pressure level 2.
+
+| Temperature step | Combined wall time | First pass | Inside retry calls |
+| --- | ---: | ---: | ---: |
+| Existing 0.2 | 29.19 s | 15.45 s | 5.66 s |
+| 0.4 | 30.01 s | 15.44 s | 5.77 s |
+| No increase | 29.52 s | 15.07 s | 5.66 s |
+
+Paragraphs and accepted corrections matched the baseline per recording.
+Paragraph CER was 353/1,072 and English WER was 82/168 for each policy.
+These results leave the 0.2 default in place. The experiment directory
+contains `paired-followup.py`, `build-temperature.py`, `temperature.py`,
+and the results and logs named by recording and policy.

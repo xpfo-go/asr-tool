@@ -201,6 +201,6 @@ Apple Silicon 默认构建已接入 Whisper 自动语言识别的首窗编码复
 
 Apple Silicon 的文件转写已接入同窗重试的编码复用。60 分钟拼接录音中的 69 次首轮重试均命中复用，完整交付从 580.96 秒降到 525.88 秒，稿件逐字节一致。距 360 秒目标仍差 165.88 秒。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-同窗重试编码复用的-60-分钟配对) · [实验记录](EVALUATION.md#reusing-whisper-encoding-for-immediate-retries-2026-12-17)
 
-三条 ASCEND 开发录音的三束重试与跳过延迟复核实验均交付相同段落。基线对这三条录音没有采纳重试结果，历史长录音基线则采纳了 3 次首轮重试和 2 次延迟复核。默认策略保留，后续对照覆盖有实际改动的样本。 [实验记录](EVALUATION.md#file-retry-policy-timing-and-quality-screen-2026-12-17)
+六条 ASCEND 标注录音上，三束重试比五束少 18 处整稿字符错误和 8 处英文词错误，累计交付用时从 68.69 秒降至 60.53 秒。跳过延迟复核会失去一处有效纠错。另测的两种温度回退策略未观察到提速。默认策略待整场会议配对验证。 [实验记录](EVALUATION.md#follow-up-with-accepted-reviews) · [温度实验](EVALUATION.md#whisper-temperature-fallback-step)
 
 同策略的 60 分钟分阶段回放用时 503.29 秒，稿件逐字节一致。扣去 87.04 秒重试调用仍超过 360 秒目标 56.25 秒，首轮解码和预处理仍是交付时限的优化重点。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟文件转写分阶段计时)
