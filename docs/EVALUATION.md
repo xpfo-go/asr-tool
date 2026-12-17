@@ -4817,3 +4817,32 @@ moved from 21.153% to 21.186%. Decoder text and timing differed, so this is a
 candidate for broader paired quality and timing verification. It is currently
 an evaluation build. The build patch, transcripts, and scores are under
 `.cache/evaluation/native-acceleration-20261217/`.
+
+### Reusing Whisper's language-detection encoding (2026-12-17)
+
+During automatic language selection, Whisper computes the log-Mel features,
+encodes the first window and decodes the language token. The adapter then calls
+the full transcription API, which normally computes those features again and
+encodes at the same offset. The isolated prototype reuses the current features
+and cross-attention cache for that first window. It still passes PCM to the
+full decoder for token timing, checks cancellation, and encodes subsequent
+offsets through the ordinary path. Explicit language selection continues to
+use the existing full call. Both builds used the same pinned Whisper source,
+Turbo Q5 weights, four-thread speaker models and DTW settings.
+
+| Offline file task | Baseline | Reuse | Delivered JSON |
+| --- | ---: | ---: | --- |
+| ASCEND mixed, 75.48 s | 16.87 s | 11.70 s | Byte-identical |
+| AliMeeting prefix, 180 s | 40.51 s | 38.45 s | Byte-identical |
+
+Observed pressure levels were 1 and 2 for the ASCEND baseline, and 2 for the
+ASCEND candidate and both AliMeeting runs. The observed time reductions were
+31% and 5%. These are single pairs, and the ASCEND baseline and candidate ran
+under different observed pressure. The result proves exact JSON parity on these
+two inputs. Broader paired verification, repeated timing and stale-cache and
+cancellation checks are needed for product integration. This experiment
+reuses only the encode done for language detection. The completed hour-long
+baseline still incurred 98 first-pass retries and 29 subsequent review windows.
+
+The build script, source diffs, timings and both pairs of transcripts are in
+`.cache/evaluation/whisper-reuse-encoder-20261217/`.

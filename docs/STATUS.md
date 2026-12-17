@@ -194,3 +194,7 @@ AGT-01 十项开发回放中，七项取得实测证据，术语识别、真实�
 桌面、CLI、MCP 已共享实际说话人分析进度。75.48 秒公开录音的真实模型回放处理 16 个说话人分析块和 4 个转写窗口并交稿。60 分钟拼接录音的旧候选回放在 486.48 秒取消时完成 86/167 个转写窗口，超过 360 秒目标。本轮验证长录音真实进度和取消，完整交付仍待提速后验证。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟真实模型回放)
 
 Apple Silicon 的默认说话人分析改为 4 线程。26 分钟 AliMeeting 的说话人分析从 73.20 秒降到 52.92 秒，461 个区间与标签一致，DER 为 35.20%。75.48 秒 ASCEND 的新旧交付 JSON 一致。Whisper 编码器 Flash Attention 的两条真实短录音开发对照提速 13%–15%，转写和时间戳有变化，仍在实验。 [说话人分析](EVALUATION.md#apple-silicon-speaker-analysis-threads-2026-12-17) · [编码器对照](EVALUATION.md#encoder-only-flash-attention-paired-q5-screen-2026-12-17)
+
+4 线程候选在禁网环境完整交付 60 分钟 ASCEND 拼接录音，耗时 748.31 秒，超出 360 秒目标 388.31 秒。产出 929 段并保留原音引用。167 个转写窗口有 98 个首次重试和 29 个后续复核，转写耗时仍需压缩。 [交付记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟拼接录音完整交付)
+
+Whisper 自动判定语言后复用首窗编码的实验，在 75.48 秒 ASCEND 和 180 秒 AliMeeting 上与基线交付的 JSON 逐字节一致。单次配对耗时分别为 16.87 → 11.70 秒和 40.51 → 38.45 秒，系统压力有波动。该路径仍在开发评测。 [实验记录](EVALUATION.md#reusing-whispers-language-detection-encoding-2026-12-17)
