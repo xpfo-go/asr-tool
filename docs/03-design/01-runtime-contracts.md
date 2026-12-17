@@ -64,37 +64,13 @@ asr-tool task retry TASK_ID
 
 ### 按段落截取原音
 
-以下命令用 Python 3 和 FFmpeg 核对并截取时间轴从零开始的单音轨录音。参数依次为 JSON 稿件、调用方有权读取的原录音、段落 ID 和新 WAV 路径。
+用稿件、获准读取的原录音和段落 ID 导出 WAV。命令依赖 Python 3、FFmpeg 和 FFprobe。输入须为一条从零开始的音轨。
 
 ```bash
-python3 - meeting.json meeting.wav 0 excerpt.wav <<'PY'
-import hashlib
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-document, audio, paragraph_id, destination = sys.argv[1:]
-result = json.loads(Path(document).read_text(encoding="utf-8"))
-expected = result.get("source", {}).get("sha256")
-with Path(audio).open("rb") as stream:
-    digest = hashlib.sha256()
-    for block in iter(lambda: stream.read(1048576), b""):
-        digest.update(block)
-if digest.hexdigest() != expected:
-    raise SystemExit("原录音校验失败")
-paragraph = next((p for p in result["paragraphs"] if p["id"] == int(paragraph_id)), None)
-if paragraph is None:
-    raise SystemExit("段落不存在")
-start = paragraph["start_ms"]
-end = paragraph["end_ms"]
-if not 0 <= start < end <= round(result["duration"] * 1000):
-    raise SystemExit("原音区间无效")
-subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-protocol_whitelist", "file,pipe",
-                "-ss", f"{start / 1000:.3f}", "-i", audio,
-                "-t", f"{(end - start) / 1000:.3f}", "-vn", "-f", "wav", destination], check=True)
-PY
+python3 scripts/extract-paragraph.py meeting.json meeting.wav 0 excerpt.wav
 ```
+
+工具核对原音 SHA-256 和段落区间，输出 16 kHz 单声道 PCM WAV。目标文件须为新路径。指纹不符、区间无效或原音不足时返回错误。 [实现](../../scripts/extract-paragraph.py)
 
 ## Swift 与桌面引擎
 

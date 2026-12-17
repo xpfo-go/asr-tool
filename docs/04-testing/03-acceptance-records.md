@@ -625,3 +625,9 @@ M2 Pro 本机完整构建和 CTest 16 项通过。模型管理测试覆盖并发
 分析和复核输出要求时间为音频范围内的有限非空区间，置信度有限，说话人标签与原标签不小于 -1。允许重叠，按开始时间稳定排序。无效分析结果保留文字并告警，无效或空的复核结果保留原始归属并告警。模拟适配器覆盖 NaN、无穷值、负时间、空区间、越界、非法标签、无效置信度、乱序和空复核，测试先失败后通过。
 
 本机完整构建及 16 项 CTest 通过。禁网使用默认模型重跑 75.48 秒 ASCEND 开发录音，完整 JSON 与上一版逐字段一致。CLI SHA-256 为 `e0b94678398b7a7eccf6dbc6506a1ef0bfcdefb69ebcf50b1b2c01a2d38718a7`，结果 SHA-256 为 `45f25a7937d5b44e4bce6411aea5ad0eb099b58b2a9ac14dc70978c1ba2126b7`，记录位于 `.cache/evaluation/speaker-contract-final/`。完整 R8001 回归两次因 macOS 内存压力升至 2 而被评测器中止，第二次运行至 12/68 个转写窗口，日志分别位于 `.cache/evaluation/speaker-contract-r8001-full-dev/` 和 `.cache/evaluation/speaker-contract-r8001-retry-full-dev/`。长会议的本轮结果尚未取得，真实替代模型及其跨会议表现仍待验证。
+
+### 2026-12-17 段落原音导出
+
+MTG-02 和 AGT-01 的原音导出子项使用现有 S1 公开稿件验证。禁网 MCP stdio 会话通过 `list_transcripts` 和 `read_transcript` 取得第 0 段及原音 SHA-256。新仓库命令按该段落导出 330–10,360 毫秒，WAV 的 160,480 个 PCM 采样与原录音逐样本一致。WAV SHA-256 为 `af898da50092b88054f2e9f9d1ada29079a8ca8c079526da9da54d950e7f9a59`。脚本和日志保存在 `.cache/evaluation/agent-paragraph-excerpt-20261217/`。
+
+运行 `python3 tests/test_extract_paragraph.py` 可复测。七项用例使用真实 FFmpeg，覆盖采样一致性、指纹不匹配、已有输出、原音时长不足、段落 ID 重复、空区间和多音轨。本次使用已生成的 S1 稿件，未重新运行 ASR 或评价归属准确率。 [使用命令](../03-design/01-runtime-contracts.md#按段落截取原音)

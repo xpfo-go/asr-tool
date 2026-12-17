@@ -21,7 +21,7 @@ macOS 听写应用可从源码构建。按住右 Option 说话，松手结束。
 - 模型准备需要 `curl` 和 `tar`。构建 Core ML 对照版本时，准备编码器另需 `unzip`。
 - `ffmpeg` 安装：macOS `brew install ffmpeg`，Linux `sudo apt install ffmpeg`，Windows `choco install ffmpeg`
 
-可通过 MCP 把指定稿件和段落引用交给 Agent。macOS 上还可提交经授权的录音，并用同一任务 ID 在 MCP 和 CLI 查询、取消、重试或取稿。MCP 需要 `uv`。 [读取稿件](docs/03-design/01-runtime-contracts.md#mcp-读取稿件) · [文件任务](docs/03-design/01-runtime-contracts.md#mcp-文件任务)
+可通过 MCP 把指定稿件和段落引用交给 Agent。macOS 上还可提交经授权的录音，并用同一任务 ID 在 MCP 和 CLI 查询、取消、重试或取稿。MCP 需要 `uv`。 [读取稿件](docs/03-design/01-runtime-contracts.md#mcp-读取稿件) · [文件任务](docs/03-design/01-runtime-contracts.md#mcp-文件任务) · [导出段落原音](docs/03-design/01-runtime-contracts.md#按段落截取原音)
 
 ---
 
