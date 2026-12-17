@@ -5171,3 +5171,33 @@ Time inside retry calls rose from 9.99 to 10.76 s. Each pair delivered
 byte-identical JSON, and observed memory pressure stayed at level 1. The
 measured candidate did not improve delivery time. The source, `serial-beam.py`
 and raw results are under `.cache/evaluation/retry-policy-20261217/`.
+
+### ERes2Net embedding thread count on M2 Pro (2026-12-17)
+
+The offline CPU diarization probe compared four and six threads per stage on
+a 180-second AliMeeting prefix. Pyannote and ERes2Net use separate thread
+settings. Each configuration ran twice in mirrored order. Median speaker
+analysis time was 6.09 s at 4/4 threads, 6.10 s at 6/4, 5.45 s at 4/6, and
+5.40 s at 6/6. The 4/6 configuration then ran once against 4/4 on each of two
+complete annotated development meetings, with opposite execution orders.
+
+| Recording | 4/4 analysis | 4/6 analysis | Turns in each run | Refined DER |
+| --- | ---: | ---: | ---: | ---: |
+| R8001_M8004_MS801 | 50.10 s | 45.33 s | 461 | 35.20% |
+| R8007_M8010_MS803 | 43.58 s | 40.79 s | 649 | 41.36% |
+
+The two full pairs agreed on every raw and refined speaker ID, original
+speaker ID and time boundary. The largest absolute confidence difference
+was 1.35e-7. Peak sampled process-tree RSS was below 472 MB for both full
+pairs. System memory pressure was level 1 at each sampled boundary.
+
+In the public file-task CLI, changing only embedding threads from four to
+six produced byte-identical JSON on the 58.46-second mixed-language ASCEND
+recording and the 180-second AliMeeting prefix. Full delivery took 9.16 s
+and 9.37 s for the ASCEND pair, and 30.45 s and 30.67 s for the AliMeeting
+pair. These short pairs did not show a reduction in end-to-end latency.
+The six-thread configuration remains an evaluation candidate. The two-hour
+file-task replay measures complete delivery on the previous development input.
+
+Sources, identities, speaker timelines and CLI reports are under
+`.cache/evaluation/speaker-thread-screen-20261217/`.
