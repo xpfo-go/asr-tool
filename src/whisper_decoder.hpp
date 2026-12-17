@@ -25,8 +25,15 @@ public:
                         const PromptContext& prompt, const DecodingSettings& settings,
                         int beam_size, const std::string& previous_language,
                         const CancellationCheck& cancelled) override;
+    DecodeResult retry_current_window(const float* samples, int count, const std::string& language,
+                                      const PromptContext& prompt, const DecodingSettings& settings,
+                                      const CancellationCheck& cancelled) override;
 
 private:
+    DecodeResult decode_window(const float* samples, int count, const std::string& language,
+                               const PromptContext& prompt, const DecodingSettings& settings,
+                               int beam_size, const std::string& previous_language,
+                               const CancellationCheck& cancelled, bool retry_current);
     std::vector<int32_t> tokenize(const std::string& text) const;
     whisper_context* ctx_ = nullptr;
 };

@@ -1,6 +1,14 @@
 --- whisper.cpp
 +++ whisper.cpp
-@@ -6789,18 +6789,22 @@
+@@ -918,6 +918,7 @@
+     std::vector<float> aheads_cross_QKs_data;
+
+     // [EXPERIMENTAL] speed-up techniques
++    int32_t asr_last_full_seek = -1;
+     int32_t exp_n_audio_ctx = 0; // 0 - use default
+
+     whisper_vad_context * vad_context = nullptr;
+@@ -6789,18 +6790,23 @@
      return true;
  }
 
@@ -22,11 +30,20 @@
 +    reuse_language_encoder = reuse_language_encoder && n_samples > 0 && params.offset_ms == 0 &&
 +        params.audio_ctx == state->exp_n_audio_ctx && params.language && params.language[0] &&
 +        strcmp(params.language, "auto") != 0 && !params.detect_language && !params.vad;
++    state->asr_last_full_seek = -1;
 +    if (n_samples > 0 && !reuse_language_encoder) {
          // compute log mel spectrogram
          if (whisper_pcm_to_mel_with_state(ctx, state, samples, n_samples, params.n_threads) != 0) {
              WHISPER_LOG_ERROR("%s: failed to compute log mel spectrogram\n", __func__);
-@@ -7017,7 +7021,10 @@
+@@ -6995,6 +7001,7 @@
+     std::vector<std::vector<beam_candidate>> bc_per_dec(n_decoders);
+     std::vector<beam_candidate> beam_candidates;
+
++    int last_seek = -1;
+     // main loop
+     while (true) {
+         if (params.progress_callback) {
+@@ -7017,10 +7024,15 @@
          }
 
          // encode audio features starting at offset seek
@@ -38,9 +55,16 @@
              WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
              return -6;
          }
-@@ -7738,6 +7745,18 @@
++
++        last_seek = seek;
+
+         // if there is a very short audio segment left to process, we remove any past prompt since it tends
+         // to confuse the decoder and often make it repeat or hallucinate stuff
+@@ -7737,7 +7749,26 @@
+         }
      }
 
++    state->asr_last_full_seek = last_seek;
      return 0;
 +}
 +
@@ -54,6 +78,12 @@
 +extern "C" int asr_whisper_full_reuse_language_encoder(whisper_context * ctx, whisper_full_params params,
 +                                                     const float * samples, int n_samples) {
 +    return whisper_full_impl(ctx, ctx->state, params, samples, n_samples, true);
++}
++
++// Call directly after a successful full decode of the same immutable PCM.
++extern "C" int asr_whisper_full_retry_current_window(whisper_context * ctx, whisper_full_params params,
++                                                    const float * samples, int n_samples) {
++    return whisper_full_impl(ctx, ctx->state, params, samples, n_samples, ctx->state->asr_last_full_seek == 0);
  }
 
  int whisper_full(

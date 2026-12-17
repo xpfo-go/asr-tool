@@ -13,6 +13,7 @@ int detection_calls = 0;
 int detection_status = -1;
 int full_calls = 0;
 int reuse_calls = 0;
+int retry_calls = 0;
 }
 
 extern "C" int test_whisper_pcm_to_mel(whisper_context*, const float*, int, int) {
@@ -35,6 +36,15 @@ extern "C" int test_whisper_full(whisper_context*, whisper_full_params, const fl
 extern "C" int test_whisper_full_reuse_language_encoder(whisper_context*, whisper_full_params,
                                                         const float*, int) {
     ++reuse_calls;
+    return -6;
+}
+
+extern "C" int test_whisper_full_retry_current_window(whisper_context*, whisper_full_params params,
+                                                     const float*, int) {
+    ++retry_calls;
+    if (params.strategy != WHISPER_SAMPLING_BEAM_SEARCH || params.beam_search.beam_size != 5)
+        throw std::runtime_error("A same-window retry must use the configured beam search");
+    cancelled = true;
     return -6;
 }
 
@@ -103,4 +113,15 @@ int main() {
     if (reuse_calls != previous_reuse_calls || full_calls != previous_full_calls + 1 ||
         detection_calls != previous_detection_calls)
         throw std::runtime_error("Explicit language selection must use the regular transcription path");
+
+#if defined(__APPLE__) && defined(__aarch64__)
+    bool retry_cancelled = false;
+    try {
+        (void)decoder.retry_current_window(&sample, 1, "en", {}, {}, [] { return cancelled; });
+    } catch (const OperationCancelled&) {
+        retry_cancelled = true;
+    }
+    if (!retry_cancelled || retry_calls != 1 || full_calls != previous_full_calls + 1)
+        throw std::runtime_error("Cancellation must propagate from the Apple Silicon retry path");
+#endif
 }

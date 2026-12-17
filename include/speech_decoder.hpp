@@ -36,4 +36,11 @@ public:
                                       const SpeechPromptContext& prompt, const DecodingSettings& settings,
                                       int beam_size, const std::string& previous_language,
                                       const CancellationCheck& cancelled) = 0;
+
+    // Valid directly after a successful decode of the same immutable samples.
+    virtual SpeechDecodeResult retry_current_window(const float* samples, int count, const std::string& language,
+                                                     const SpeechPromptContext& prompt, const DecodingSettings& settings,
+                                                     const CancellationCheck& cancelled) {
+        return decode(samples, count, language, prompt, settings, settings.retry_beam_size, {}, cancelled);
+    }
 };

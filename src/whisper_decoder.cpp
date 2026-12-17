@@ -8,6 +8,7 @@
 
 #if defined(__APPLE__) && defined(__aarch64__)
 extern "C" int asr_whisper_full_reuse_language_encoder(whisper_context*, whisper_full_params, const float*, int);
+extern "C" int asr_whisper_full_retry_current_window(whisper_context*, whisper_full_params, const float*, int);
 #endif
 
 namespace {
@@ -58,6 +59,19 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
                              const PromptContext& prompt, const DecodingSettings& settings,
                              int beam_size, const std::string& previous_language,
                              const CancellationCheck& cancelled) {
+    return decode_window(samples, count, language, prompt, settings, beam_size, previous_language, cancelled, false);
+}
+
+DecodeResult Decoder::retry_current_window(const float* samples, int count, const std::string& language,
+                                           const PromptContext& prompt, const DecodingSettings& settings,
+                                           const CancellationCheck& cancelled) {
+    return decode_window(samples, count, language, prompt, settings, settings.retry_beam_size, {}, cancelled, true);
+}
+
+DecodeResult Decoder::decode_window(const float* samples, int count, const std::string& language,
+                                    const PromptContext& prompt, const DecodingSettings& settings,
+                                    int beam_size, const std::string& previous_language,
+                                    const CancellationCheck& cancelled, [[maybe_unused]] bool retry_current) {
     auto* ctx = ctx_;
     check_cancelled(cancelled);
     DecodeResult result;
@@ -104,9 +118,10 @@ DecodeResult Decoder::decode(const float* samples, int count, const std::string&
     params.abort_callback_user_data = const_cast<CancellationCheck*>(&cancelled);
     check_cancelled(cancelled);
 #if defined(__APPLE__) && defined(__aarch64__)
-    const int status = language == "auto"
-        ? asr_whisper_full_reuse_language_encoder(ctx, params, samples, count)
-        : whisper_full(ctx, params, samples, count);
+    auto decode_full = whisper_full;
+    if (language == "auto") decode_full = asr_whisper_full_reuse_language_encoder;
+    else if (retry_current) decode_full = asr_whisper_full_retry_current_window;
+    const int status = decode_full(ctx, params, samples, count);
 #else
     const int status = whisper_full(ctx, params, samples, count);
 #endif

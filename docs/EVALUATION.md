@@ -4909,5 +4909,9 @@ reuse path on the short clip and a fresh encode after the longer clip moved
 past offset zero. Both probe outputs were byte-identical with SHA-256
 `6b11ada7b2b4e511abad6c37929297391aae991c14e6d55f4461495818ec879c`.
 
-These changes are in a local evaluation build. Source diffs, raw outputs and
-reproduction scripts are under `.cache/evaluation/whisper-reuse-retry-20261217/`.
+The Apple Silicon file decoder now uses this path for an immediate retry of
+the same window. A failed initial decode, deferred review, and live decode
+retain their existing dispatch. A normal CLI build reproduced the ASCEND
+spk12 session 1 baseline byte for byte with external networking disabled.
+The source diffs, raw outputs and reproduction scripts are under
+`.cache/evaluation/whisper-reuse-retry-20261217/`.

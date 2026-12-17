@@ -351,15 +351,18 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         normalized->read_range_into(begin, end - begin, window_samples, cancelled);
         return {window_samples.data(), count};
     };
+    enum class RetryMode { SameWindow, Fresh, Recover };
     const auto retry_decode = [&](const float* data, int count, const std::string& language,
                                   const SpeechPromptContext& prompt, const DecodingSettings& settings,
-                                  bool has_original) {
+                                  RetryMode mode) {
         try {
+            if (mode == RetryMode::SameWindow)
+                return impl_->decoder->retry_current_window(data, count, language, prompt, settings, cancelled);
             return impl_->decoder->decode(data, count, language, prompt, settings,
                                           settings.retry_beam_size, {}, cancelled);
         } catch (const std::runtime_error& error) {
             check_cancelled(cancelled);
-            if (!has_original) throw;
+            if (mode == RetryMode::Recover) throw;
             result.warnings.push_back(std::string("片段重试失败，保留原稿: ") + error.what());
             return DecodeResult{};
         }
@@ -394,9 +397,11 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
         if (review) {
             ++result.retried_windows;
+            auto retry_mode = RetryMode::Recover;
+            if (decoded.success) retry_mode = offline ? RetryMode::SameWindow : RetryMode::Fresh;
             auto retry = retry_decode(audio, count,
                                       decoded.success ? decoded.language : impl_->language,
-                                      prompt, settings, decoded.success);
+                                      prompt, settings, retry_mode);
             const bool consistent = has_consistent_text(retry) &&
                 normalize_decoder_timing(retry, window.audio.end_ms - window.audio.start_ms);
             const auto guard = !consistent ? "inconsistent_decode" :
@@ -463,7 +468,7 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
             const auto [audio, count] = load_window(window.audio);
             const auto& settings = impl_->decoding_settings;
             auto retry = retry_decode(audio, count,
-                                      decoded.language, saved.prompt, settings, true);
+                                      decoded.language, saved.prompt, settings, RetryMode::Fresh);
             const bool consistent = has_consistent_text(retry) &&
                 normalize_decoder_timing(retry, window.audio.end_ms - window.audio.start_ms);
             const auto guard = consistent ? correction_rejection_reason(decoded.text, retry.text)

@@ -115,6 +115,13 @@ public:
         return result;
     }
     int calls = 0;
+    int same_window_retries = 0;
+    SpeechDecodeResult retry_current_window(const float* samples, int count, const std::string& language,
+                                           const SpeechPromptContext& prompt, const DecodingSettings& settings,
+                                           const CancellationCheck& cancelled) override {
+        ++same_window_retries;
+        return decode(samples, count, language, prompt, settings, settings.retry_beam_size, {}, cancelled);
+    }
     bool fail_first = false;
     bool weak_tokens = false;
     bool throw_retry = false;
@@ -428,21 +435,24 @@ int main(int argc, char** argv) {
         throw std::runtime_error("A retry exception must preserve and flag the original transcript");
 
     auto cancelled_decoder = std::make_unique<Decoder>(true, .5, .9);
+    auto* cancelled_observed = cancelled_decoder.get();
     cancelled_decoder->cancel_retry = true;
     Transcriber cancelled("fake", "auto", "", Backend::CPU, false,
                           std::make_unique<Detector>(), std::move(cancelled_decoder));
     bool cancellation_propagated = false;
     try { (void)cancelled.transcribe(audio); }
     catch (const OperationCancelled&) { cancellation_propagated = true; }
-    if (!cancellation_propagated) throw std::runtime_error("Cancellation must propagate during retry");
+    if (!cancellation_propagated || cancelled_observed->same_window_retries != 1)
+        throw std::runtime_error("Cancellation must propagate during an immediate same-window retry");
 
     auto local_throwing = std::make_unique<Decoder>(false, .9, .99);
+    auto* local_observed = local_throwing.get();
     local_throwing->weak_tokens = true;
     local_throwing->throw_retry = true;
     Transcriber local_retry_error("fake", "auto", "", Backend::CPU, false,
                                   std::make_unique<Detector>(), std::move(local_throwing));
     const auto local_fallback = local_retry_error.transcribe(audio);
-    if (!local_fallback.success || local_fallback.full_text != "hello" ||
+    if (local_observed->same_window_retries != 0 || !local_fallback.success || local_fallback.full_text != "hello" ||
         local_fallback.local_retry_windows != 1 || local_fallback.decoding_reviews.size() != 1 ||
         local_fallback.decoding_reviews[0].rejection_reasons != std::vector<std::string>{"decode_failed"} ||
         local_fallback.segments.size() != 1 || !local_fallback.segments[0].needs_review ||
@@ -452,12 +462,14 @@ int main(int argc, char** argv) {
         throw std::runtime_error("A local retry exception must preserve and flag the original transcript");
 
     auto failed_throwing = std::make_unique<Decoder>();
+    auto* failed_observed = failed_throwing.get();
     failed_throwing->fail_first = true;
     failed_throwing->throw_retry = true;
     Transcriber failed_retry("fake", "auto", "", Backend::CPU, false,
                              std::make_unique<Detector>(), std::move(failed_throwing));
     const auto failed_result = failed_retry.transcribe(audio);
-    if (failed_result.success || failed_retry.error_message().find("decoder unavailable") == std::string::npos)
+    if (failed_observed->same_window_retries != 0 || failed_result.success ||
+        failed_retry.error_message().find("decoder unavailable") == std::string::npos)
         throw std::runtime_error("A retry exception without an original must fail the transcription");
 
     auto no_original = std::make_unique<Decoder>(false, std::nullopt, .9, 2);
@@ -519,6 +531,7 @@ int main(int argc, char** argv) {
                                       std::make_unique<Detector>(), std::move(retry_decoder));
         const auto retried = retry_transcriber.transcribe_samples(std::vector<float>(16000));
         if (!retried.success || retried.full_text != "hello" || retry_observed->calls != 2 ||
+            retry_observed->same_window_retries != 0 ||
             retried.decoding_reviews.size() != 1 || retried.decoding_reviews[0].selected ||
             retried.decoding_reviews[0].original_score != scores.first ||
             retried.decoding_reviews[0].candidate_score != scores.second)

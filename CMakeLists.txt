@@ -306,6 +306,7 @@ if(BUILD_TESTING)
         whisper_pcm_to_mel=test_whisper_pcm_to_mel
         whisper_lang_auto_detect=test_whisper_lang_auto_detect
         whisper_full=test_whisper_full
+        asr_whisper_full_retry_current_window=test_whisper_full_retry_current_window
         asr_whisper_full_reuse_language_encoder=test_whisper_full_reuse_language_encoder)
     target_link_libraries(whisper_cancellation_test PRIVATE whisper)
     add_test(NAME whisper_cancellation COMMAND whisper_cancellation_test)
