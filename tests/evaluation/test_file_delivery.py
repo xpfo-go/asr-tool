@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import wave
 
 from file_delivery import measure_file_delivery
@@ -87,6 +88,16 @@ class FileDeliveryTest(unittest.TestCase):
         report = self.measure("duration-boundary.wav")
         self.assertEqual(report["input_duration_seconds"], 3600.4)
         self.assertEqual(report["delivery_limit_seconds"], 360)
+
+    def test_suspend_during_delivery_keeps_the_draft_and_invalidates_timing_verdict(self):
+        with mock.patch("file_delivery.time.clock_gettime", side_effect=[10, 100, 14, 161]):
+            report = self.measure("meeting.wav")
+
+        self.assertEqual(report["delivery_seconds"], 61)
+        self.assertEqual(report["awake_delivery_seconds"], 4)
+        self.assertEqual(report["suspended_seconds"], 57)
+        self.assertIsNone(report["within_delivery_limit"])
+        self.assertTrue((self.output / "transcript.json").is_file())
 
     def test_rejects_corrupt_clis_result_despite_succeeded_status(self):
         with self.assertRaises(UnicodeDecodeError):

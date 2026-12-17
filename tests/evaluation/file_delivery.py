@@ -71,7 +71,8 @@ def measure_file_delivery(binary, audio, output):
     pressure_before = memory_pressure_level()
     log_path = output / "run.log"
     with log_path.open("w") as log:
-        started = time.monotonic()
+        awake_started = time.clock_gettime(time.CLOCK_UPTIME_RAW)
+        started = time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
         resources = run_measured(command + ["run", str(audio), "--progress"], log,
                                  timeout=1800, max_rss_bytes=8 * 1024**3)
     events = [json.loads(line) for line in log_path.read_bytes().splitlines()
@@ -86,7 +87,10 @@ def measure_file_delivery(binary, audio, output):
     (output / "transcript.json").write_bytes(raw)
     transcript = json.loads(raw.decode("utf-8", errors="strict"), parse_constant=reject_json_constant)
     validate_transcript(transcript, audio_hash, input_duration)
-    delivery_seconds = time.monotonic() - started
+    awake_delivery_seconds = time.clock_gettime(time.CLOCK_UPTIME_RAW) - awake_started
+    delivery_seconds = time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - started
+    # On macOS the monotonic raw clock includes system sleep and uptime excludes it.
+    suspended_seconds = max(0.0, delivery_seconds - awake_delivery_seconds)
 
     if sha256(binary) != binary_hash or sha256(audio) != audio_hash:
         raise ValueError("The binary or recording changed during measurement")
@@ -103,8 +107,10 @@ def measure_file_delivery(binary, audio, output):
         "duration_seconds": transcript["duration"],
         "paragraph_count": len(transcript["paragraphs"]),
         "delivery_seconds": delivery_seconds,
+        "awake_delivery_seconds": awake_delivery_seconds,
+        "suspended_seconds": suspended_seconds,
         "delivery_limit_seconds": limit,
-        "within_delivery_limit": None if limit is None else delivery_seconds <= limit,
+        "within_delivery_limit": delivery_seconds <= limit if limit and suspended_seconds < 1 else None,
         "realtime_factor": delivery_seconds / input_duration,
         "memory_pressure_before": pressure_before,
         "memory_pressure_after": memory_pressure_level(),
