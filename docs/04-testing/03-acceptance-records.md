@@ -764,3 +764,9 @@ Apple Silicon 上的 Whisper 自动语言识别复用首窗编码。原生测试
 文件解码成功后若立即重试同一音频窗口，Apple Silicon 上的 Whisper 会在原编码仍可用时复用编码。未成功解码、延迟复核和编码偏移变化时重新准备所需的输入。原生回归先复现没有调用同窗重试的问题，再验证重试时的取消和故障行为。18 项 CTest 通过，桌面辅助进程构建成功。
 
 正常 CLI 禁网重跑 ASCEND `spk12` 第 1 场混说录音。交付 JSON 与基线逐字节一致。CLI SHA-256 为 `489cea273c76b30695a06bdfcf499ba6f587123eba8acf8ba76b7d9d4719f050`，稿件为 `d7a0cbdde785f6748bb16a95db6838fb6dafd95fd04c0ad90aa1ecc2c34e3e7a`。短回放和构建与长录音实验有时间重叠。 [实验记录](../EVALUATION.md#reusing-whisper-encoding-for-immediate-retries-2026-12-17)
+
+### 2026-12-17 同窗重试编码复用的 60 分钟配对
+
+使用同一份 60 分钟 ASCEND 拼接录音、Whisper Turbo Q5 和四线程说话人分析进行禁网回放。实验候选完整交付耗时 525.88 秒，前一轮仅复用语言检测编码时为 580.96 秒，实测减少 55.07 秒。距 360 秒目标仍差 165.88 秒。69 次首轮重试均复用编码，29 次延迟复核仍单独解码。交付 JSON 逐字节一致，含 929 个段落和 661 个说话人区间。两轮采样到的内存压力均为 1 至 2 级，本轮与产品构建和短文件验证重叠。
+
+实验候选 SHA-256 为 `f62687c1b0b38c87478aadb4c2cda3e3cf951ba6df22c3416b66841daa6fb069`，稿件为 `ae091c40a02c63f72978e45fe5dfb38af4439145bf03e211c99779e54a6475c0`。运行日志、稿件、资源采样和 `hour-comparison.json` 保存在 `.cache/evaluation/whisper-reuse-retry-20261217/`。 [实验记录](../EVALUATION.md#reusing-whisper-encoding-for-immediate-retries-2026-12-17)
