@@ -206,7 +206,10 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
     check_cancelled(cancelled);
     const bool offline = audio_path != nullptr;
     std::optional<AudioReader> normalized;
-    if (offline) normalized.emplace(*audio_path, true, cancelled, scratch_directory);
+    if (offline) {
+        if (progress) progress({TranscriptionPhase::Preparing, 0, 1});
+        normalized.emplace(*audio_path, true, cancelled, scratch_directory);
+    }
     const size_t sample_count = offline ? normalized->sample_count() : live_samples.size();
     TranscriptionResult result;
     result.model_name = impl_->model_path.stem().string();

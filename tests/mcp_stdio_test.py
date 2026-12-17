@@ -101,20 +101,26 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
             worker = Path(directory) / "worker.py"
             worker.write_text(
                 "#!/usr/bin/python3\n"
-                "import json\n"
-                "print(json.dumps({'id': 'a' * 32, 'state': 'running', 'attempt': 1,"
-                " 'progress': {'phase': 'reviewing', 'completed': 1, 'total': 3}}))\n"
+                "import json, sys\n"
+                "counts = {'a': ('preparing', 0, 1), 'b': ('reviewing', 1, 3)}\n"
+                "phase, completed, total = counts[sys.argv[3][0]]\n"
+                "print(json.dumps({'id': sys.argv[3], 'state': 'running', 'attempt': 1,"
+                " 'progress': {'phase': phase, 'completed': completed, 'total': total}}))\n"
             )
             worker.chmod(0o700)
             params = StdioServerParameters(command=sys.executable, args=[
-                str(SERVER), "--asr", str(worker), "--task", "a" * 32
+                str(SERVER), "--asr", str(worker), "--task", "a" * 32, "--task", "b" * 32
             ])
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
-                result = await client.call_tool("file_task_status", {"task_id": "a" * 32})
-                self.assertFalse(result.isError)
-                self.assertEqual(result.structuredContent["progress"],
-                                 {"phase": "reviewing", "completed": 1, "total": 3})
+                for task_id, expected in (
+                    ("a" * 32, {"phase": "preparing", "completed": 0, "total": 1}),
+                    ("b" * 32, {"phase": "reviewing", "completed": 1, "total": 3}),
+                ):
+                    with self.subTest(phase=expected["phase"]):
+                        result = await client.call_tool("file_task_status", {"task_id": task_id})
+                        self.assertFalse(result.isError, result.content)
+                        self.assertEqual(result.structuredContent["progress"], expected)
 
     async def test_subtitles_are_read_only_and_require_an_authorized_task(self):
         with tempfile.TemporaryDirectory() as directory:

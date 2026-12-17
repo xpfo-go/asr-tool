@@ -130,7 +130,12 @@ const char* state_name(FileTaskState state) {
 }
 
 const char* phase_name(TranscriptionPhase phase) {
-    return phase == TranscriptionPhase::Reviewing ? "reviewing" : "transcribing";
+    switch (phase) {
+        case TranscriptionPhase::Preparing: return "preparing";
+        case TranscriptionPhase::Transcribing: return "transcribing";
+        case TranscriptionPhase::Reviewing: return "reviewing";
+    }
+    throw std::logic_error("Unknown transcription phase");
 }
 
 std::optional<TranscriptionProgress> read_progress(const std::filesystem::path& staging) {
@@ -139,9 +144,12 @@ std::optional<TranscriptionProgress> read_progress(const std::filesystem::path& 
     long long completed = 0, total = 0;
     if (!(snapshot >> phase >> completed >> total) || completed < 0 || total < 1 || completed > total)
         return std::nullopt;
-    if (phase != "transcribing" && phase != "reviewing") return std::nullopt;
-    return TranscriptionProgress{phase == "reviewing" ? TranscriptionPhase::Reviewing : TranscriptionPhase::Transcribing,
-                                 static_cast<std::size_t>(completed), static_cast<std::size_t>(total)};
+    TranscriptionPhase parsed_phase;
+    if (phase == "preparing") parsed_phase = TranscriptionPhase::Preparing;
+    else if (phase == "transcribing") parsed_phase = TranscriptionPhase::Transcribing;
+    else if (phase == "reviewing") parsed_phase = TranscriptionPhase::Reviewing;
+    else return std::nullopt;
+    return TranscriptionProgress{parsed_phase, static_cast<std::size_t>(completed), static_cast<std::size_t>(total)};
 }
 
 std::optional<TranscriptionProgress> read_task_progress(FileTaskStore& store,

@@ -3,6 +3,7 @@ import DictationCore
 
 struct FileTaskProgress: Decodable {
     enum Phase: String, Decodable {
+        case preparing
         case transcribing
         case reviewing
     }
@@ -14,6 +15,8 @@ struct FileTaskProgress: Decodable {
     var message: String? {
         guard total > 0, completed >= 0, completed <= total else { return nil }
         switch phase {
+        case .preparing:
+            return "正在准备录音"
         case .transcribing:
             let percent = Int((Double(completed) / Double(total) * 100).rounded(.down))
             return "正在转写录音 \(percent)%"

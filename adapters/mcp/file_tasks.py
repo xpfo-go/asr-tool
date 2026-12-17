@@ -14,7 +14,7 @@ TASK_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
 class TaskProgress(BaseModel):
-    phase: Literal["transcribing", "reviewing"]
+    phase: Literal["preparing", "transcribing", "reviewing"]
     completed: int = Field(ge=0)
     total: int = Field(gt=0)
 
