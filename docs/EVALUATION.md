@@ -4944,3 +4944,31 @@ pressure ranged from 1 to 2, and each combination ran once.
 
 The build, paired runner, accepted-edit audit and raw results are under
 `.cache/evaluation/retry-policy-20261217/`.
+
+#### Full-hour timing breakdown
+
+The instrumented build retained the existing five-beam policy and processed
+the same 60-minute ASCEND concatenation offline. It delivered the same JSON
+byte for byte as the previous 525.88 s replay. The new wall-clock observation
+was 503.29 s with memory pressure at levels 1 and 2. The difference between
+the two runs reflects run-to-run variation under the same decoding policy.
+
+| Stage | Wall time |
+| --- | ---: |
+| Preparation and other overhead outside the two passes | 142.99 s |
+| First pass, excluding immediate retry calls | 273.19 s |
+| 69 immediate retry calls | 38.21 s |
+| Deferred review phase, including 29 retry calls | 48.90 s |
+| Submit to complete draft | 503.29 s |
+
+The first row is the difference between total wall time and the two timed
+passes. It includes FFmpeg, VAD, speaker analysis, model loading, output and
+task overhead. Silero reported 8.18 and 16.41 s for the two VAD passes.
+The measured time inside all retry calls was 87.04 s. Subtracting that from
+this run leaves 416.25 s, 56.25 s above the six-minute target. The next work
+needs to reduce first-pass decoding or preparation time as well as retry cost.
+
+The candidate SHA-256 is `5d8517e14bac88e90bcd807416084c9718cb63249b7e06d1ff8c718386249180`.
+The transcript SHA-256 is `ae091c40a02c63f72978e45fe5dfb38af4439145bf03e211c99779e54a6475c0`.
+See `replay-hour.py`, `speaker.log`, `speaker-summary.json` and
+`speaker-result.json` in the experiment directory.
