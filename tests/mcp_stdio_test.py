@@ -102,20 +102,21 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
             worker.write_text(
                 "#!/usr/bin/python3\n"
                 "import json, sys\n"
-                "counts = {'a': ('preparing', 0, 1), 'b': ('reviewing', 1, 3)}\n"
+                "counts = {'a': ('preparing', 0, 1), 'b': ('reviewing', 1, 3), 'c': ('analyzing_speakers', 3, 8)}\n"
                 "phase, completed, total = counts[sys.argv[3][0]]\n"
                 "print(json.dumps({'id': sys.argv[3], 'state': 'running', 'attempt': 1,"
                 " 'progress': {'phase': phase, 'completed': completed, 'total': total}}))\n"
             )
             worker.chmod(0o700)
             params = StdioServerParameters(command=sys.executable, args=[
-                str(SERVER), "--asr", str(worker), "--task", "a" * 32, "--task", "b" * 32
+                str(SERVER), "--asr", str(worker), "--task", "a" * 32, "--task", "b" * 32, "--task", "c" * 32
             ])
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 for task_id, expected in (
                     ("a" * 32, {"phase": "preparing", "completed": 0, "total": 1}),
                     ("b" * 32, {"phase": "reviewing", "completed": 1, "total": 3}),
+                    ("c" * 32, {"phase": "analyzing_speakers", "completed": 3, "total": 8}),
                 ):
                     with self.subTest(phase=expected["phase"]):
                         result = await client.call_tool("file_task_status", {"task_id": task_id})

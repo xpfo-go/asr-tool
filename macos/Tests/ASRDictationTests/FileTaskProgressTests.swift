@@ -7,6 +7,7 @@ final class FileTaskProgressTests: XCTestCase {
     }
 
     func testFormatsWindowProgress() {
+        XCTAssertEqual(FileTaskProgress(phase: .analyzingSpeakers, completed: 3, total: 8).message, "正在分析说话人 37%")
         XCTAssertEqual(FileTaskProgress(phase: .transcribing, completed: 3, total: 12).message, "正在转写录音 25%")
         XCTAssertEqual(FileTaskProgress(phase: .transcribing, completed: 4, total: 4).message, "正在转写录音 100%")
         XCTAssertEqual(FileTaskProgress(phase: .reviewing, completed: 2, total: 11).message, "正在复核录音 2/11")

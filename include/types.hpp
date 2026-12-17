@@ -60,7 +60,7 @@ struct DecodingSettings {
     std::string requested_language;
 };
 
-enum class TranscriptionPhase { Transcribing, Reviewing, Preparing };
+enum class TranscriptionPhase { Transcribing, Reviewing, Preparing, AnalyzingSpeakers };
 
 struct TranscriptionProgress {
     TranscriptionPhase phase;

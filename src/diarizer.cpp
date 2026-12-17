@@ -14,12 +14,28 @@
 
 namespace {
 
-int32_t report_progress(int32_t done, int32_t total, void* data) {
-    auto& last = *static_cast<int*>(data);
-    const int percent = total > 0 ? done * 100 / total : 0;
-    if (percent >= last + 10) {
+struct ProgressReport {
+    const SpeakerProgressSink& sink;
+    int last_logged = -10;
+    int last_published = -1;
+    std::exception_ptr error{};
+};
+
+int32_t report_progress(int32_t done, int32_t total, void* data) noexcept {
+    if (total <= 0 || done < 0 || done > total) return 0;
+    auto& report = *static_cast<ProgressReport*>(data);
+    const auto percent = static_cast<int>(static_cast<int64_t>(done) * 100 / total);
+    if (percent >= report.last_logged + 10) {
         (void)fprintf(stderr, "[INFO] 说话人分析: %d%%\n", percent);
-        last = percent;
+        report.last_logged = percent;
+    }
+    if (report.sink && !report.error && percent > report.last_published) {
+        try {
+            report.sink(static_cast<std::size_t>(done), static_cast<std::size_t>(total));
+            report.last_published = percent;
+        } catch (...) {
+            report.error = std::current_exception();
+        }
     }
     return 0;
 }
@@ -28,7 +44,8 @@ int32_t report_progress(int32_t done, int32_t total, void* data) {
 
 std::vector<SpeakerTurn> diarize(PcmView samples,
                                 const std::filesystem::path& model_dir,
-                                std::string& error, std::string& model_name) try {
+                                std::string& error, std::string& model_name,
+                                const SpeakerProgressSink& progress) try {
     error.clear();
     model_name.clear();
     const std::string segmentation = (model_dir / "segmentation.onnx").string();
@@ -73,13 +90,14 @@ std::vector<SpeakerTurn> diarize(PcmView samples,
         error = "说话人模型初始化失败或采样率不兼容";
         return {};
     }
-    int last = -10;
+    ProgressReport report{progress};
     using Result = std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationResult,
                                   decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroyResult)>;
     Result result(SherpaOnnxOfflineSpeakerDiarizationProcessWithCallback(
                       sd.get(), samples.data(), static_cast<int32_t>(samples.size()),
-                      report_progress, &last),
+                      report_progress, &report),
                   SherpaOnnxOfflineSpeakerDiarizationDestroyResult);
+    if (report.error) std::rethrow_exception(report.error);
     if (!result) {
         error = "说话人分析失败";
         return {};

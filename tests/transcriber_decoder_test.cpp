@@ -139,12 +139,17 @@ public:
                       std::optional<float> expected_sample = std::nullopt)
         : fail_refine_(fail_refine), fail_analyze_(fail_analyze), expected_sample_(expected_sample) {}
     std::vector<SpeakerTurn> analyze(PcmView samples, std::string& warning,
-                                     std::string& model_name) override {
+                                     std::string& model_name, const SpeakerProgressSink& progress) override {
         if (samples.size() != 16000 || (expected_sample_ && samples.data()[0] != *expected_sample_))
             throw std::runtime_error("Wrong speaker input");
         if (fail_analyze_) throw std::runtime_error("analysis failed");
         model_name = "test-speaker-model";
         warning = "test speaker warning";
+        if (progress) {
+            progress(0, 0);
+            progress(9, 8);
+            progress(3, 8);
+        }
         return {{0, 1000, 0, 0.9}};
     }
     void refine(PcmView samples, std::vector<SpeakerTurn>& turns, std::string&) override {
@@ -164,7 +169,7 @@ public:
     InvalidDiarizer(SpeakerTurn invalid, bool during_refinement)
         : invalid_(invalid), during_refinement_(during_refinement) {}
     std::vector<SpeakerTurn> analyze(PcmView, std::string&,
-                                     std::string& model_name) override {
+                                     std::string& model_name, const SpeakerProgressSink&) override {
         model_name = "invalid-model";
         return {during_refinement_ ? SpeakerTurn{0, 1000, 0, 0.9} : invalid_};
     }
@@ -180,7 +185,7 @@ class UnsortedDiarizer final : public SpeakerDiarizer {
 public:
     explicit UnsortedDiarizer(bool& received_ordered) : received_ordered_(received_ordered) {}
     std::vector<SpeakerTurn> analyze(PcmView, std::string&,
-                                     std::string&) override {
+                                     std::string&, const SpeakerProgressSink&) override {
         return {{500, 1000, 1}, {0, 500, 0}};
     }
     void refine(PcmView, std::vector<SpeakerTurn>& turns, std::string&) override {
@@ -193,7 +198,7 @@ private:
 
 class EmptyRefinementDiarizer final : public SpeakerDiarizer {
 public:
-    std::vector<SpeakerTurn> analyze(PcmView, std::string&, std::string&) override {
+    std::vector<SpeakerTurn> analyze(PcmView, std::string&, std::string&, const SpeakerProgressSink&) override {
         return {{0, 1000, 0}};
     }
     void refine(PcmView, std::vector<SpeakerTurn>& turns, std::string&) override {
@@ -251,6 +256,18 @@ int main(int argc, char** argv) {
         diarized.segments[0].speaker != 1 ||
         std::find(diarized.warnings.begin(), diarized.warnings.end(), "test speaker warning") == diarized.warnings.end())
         throw std::runtime_error("Injected speaker model must drive attribution and preserve warnings");
+    std::vector<TranscriptionProgress> speaker_progress;
+    const auto speaker_file = with_diarizer.transcribe(audio, {}, [&](const auto& update) {
+        speaker_progress.push_back(update);
+    });
+    const auto speaker_phase = std::find_if(speaker_progress.begin(), speaker_progress.end(), [](const auto& update) {
+        return update.phase == TranscriptionPhase::AnalyzingSpeakers;
+    });
+    if (!speaker_file.success || speaker_phase == speaker_progress.end() ||
+        speaker_phase == speaker_progress.begin() || speaker_progress.front().phase != TranscriptionPhase::Preparing ||
+        speaker_phase->completed != 3 || speaker_phase->total != 8 ||
+        speaker_progress.back().phase != TranscriptionPhase::Transcribing)
+        throw std::runtime_error("File progress must report actual speaker counts before decoding");
     Transcriber failed_refinement("fake", "auto", "", Backend::CPU, true,
                                  std::make_unique<Detector>(), std::make_unique<Decoder>(),
                                  std::make_unique<Diarizer>(true));

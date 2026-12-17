@@ -78,8 +78,8 @@ public:
     explicit NativeSpeakerDiarizer(std::filesystem::path model_dir) : model_dir_(std::move(model_dir)) {}
 
     std::vector<SpeakerTurn> analyze(PcmView samples, std::string& warning,
-                                     std::string& model_name) override {
-        return diarize(samples, model_dir_, warning, model_name);
+                                     std::string& model_name, const SpeakerProgressSink& progress) override {
+        return diarize(samples, model_dir_, warning, model_name, progress);
     }
 
     void refine(PcmView samples, std::vector<SpeakerTurn>& turns,
@@ -280,8 +280,13 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
     std::vector<SpeakerTurn> turns;
     if (impl_->speakers) {
         std::string error;
+        SpeakerProgressSink speaker_progress;
+        if (progress) speaker_progress = [&](std::size_t completed, std::size_t total) {
+            if (total > 0 && completed <= total)
+                progress({TranscriptionPhase::AnalyzingSpeakers, completed, total});
+        };
         try {
-            turns = impl_->diarizer->analyze(samples, error, result.speaker_model);
+            turns = impl_->diarizer->analyze(samples, error, result.speaker_model, speaker_progress);
             if (!valid_speaker_turns(turns, result.duration_seconds * 1000.0)) {
                 throw std::runtime_error("Invalid speaker analysis output");
             }

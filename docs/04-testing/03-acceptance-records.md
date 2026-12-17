@@ -722,3 +722,9 @@ COR-01、COR-02 的候选注入先复现四种金额单位变化和英文星期�
 AGT-01 通过真实 MCP、Swift 和 Ollama 处理 CoVoST 2 第 681 条已有原稿。开启 Metal Flash Attention 与 Q8 KV 缓存后，本机压力 2 级时校对调用在 0.906 秒返回，未回退。参考的 11 个英文词仍全部匹配，原稿字节、原音指纹和段落引用一致。MCP 关闭纠错时可直接读取同一原稿。单条录音验证用户路径和保留原稿行为。
 
 COR-01 与 COR-02 的固定 12 段 ASCEND 对照使用相同模型和缓存设置。听写候选全部含推理标记并被拒绝，会议响应校验失败后交付原稿。混合 CER 维持 10.59%，纠错收益为 0%，低于 20% 目标。听写请求中位 0.624 秒，最大 0.700 秒。会议单批耗时 3.090 秒。实际松键时延、长会议纠错耗时及正式误改率仍需测试。 [模型研究](../EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
+
+### 2026-12-17 说话人分析进度
+
+在禁网环境使用 75.48 秒公开 ASCEND 录音、真实 Silero VAD、Pyannote、ERes2Net 和 Whisper Turbo Q5。CLI 进度流从 `preparing` 进入 `analyzing_speakers`，观察到 1/16 至 16/16 个块，随后转写 4/4 个窗口并交付稿件。MCP 在运行中查询到 1/16，完成后查询到 `succeeded`，终态没有进度。原音指纹一致，稿件有说话人归属。短回放与长录音转写有时间重叠，结果用于验证状态、稿件和归属字段。
+
+原生、Swift、MCP 对新增阶段的测试先失败再通过。CTest 18 项、Swift 55 项、MCP stdio 10 项通过。Swift 用例覆盖桌面「正在分析说话人」和对应百分比。候选 SHA-256 为 `355bb39935e2dbb3b3d01c226525bc032078201c326a23687f3b69d1db764870`。脚本、事件和稿件保存在 `.cache/evaluation/long-model-progress-20261217/`。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)

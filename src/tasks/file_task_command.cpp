@@ -132,6 +132,7 @@ const char* state_name(FileTaskState state) {
 const char* phase_name(TranscriptionPhase phase) {
     switch (phase) {
         case TranscriptionPhase::Preparing: return "preparing";
+        case TranscriptionPhase::AnalyzingSpeakers: return "analyzing_speakers";
         case TranscriptionPhase::Transcribing: return "transcribing";
         case TranscriptionPhase::Reviewing: return "reviewing";
     }
@@ -146,6 +147,7 @@ std::optional<TranscriptionProgress> read_progress(const std::filesystem::path& 
         return std::nullopt;
     TranscriptionPhase parsed_phase;
     if (phase == "preparing") parsed_phase = TranscriptionPhase::Preparing;
+    else if (phase == "analyzing_speakers") parsed_phase = TranscriptionPhase::AnalyzingSpeakers;
     else if (phase == "transcribing") parsed_phase = TranscriptionPhase::Transcribing;
     else if (phase == "reviewing") parsed_phase = TranscriptionPhase::Reviewing;
     else return std::nullopt;

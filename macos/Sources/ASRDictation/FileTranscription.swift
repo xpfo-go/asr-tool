@@ -4,6 +4,7 @@ import DictationCore
 struct FileTaskProgress: Decodable {
     enum Phase: String, Decodable {
         case preparing
+        case analyzingSpeakers = "analyzing_speakers"
         case transcribing
         case reviewing
     }
@@ -17,9 +18,10 @@ struct FileTaskProgress: Decodable {
         switch phase {
         case .preparing:
             return "正在准备录音"
-        case .transcribing:
+        case .analyzingSpeakers, .transcribing:
             let percent = Int((Double(completed) / Double(total) * 100).rounded(.down))
-            return "正在转写录音 \(percent)%"
+            let label = phase == .analyzingSpeakers ? "正在分析说话人" : "正在转写录音"
+            return "\(label) \(percent)%"
         case .reviewing:
             return "正在复核录音 \(completed)/\(total)"
         }

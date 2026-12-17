@@ -31,7 +31,7 @@ asr-tool task retry TASK_ID
 
 `run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。`run --progress` 在首尾快照之间输出采样到的运行进度，供桌面和其他实时消费者读取。
 
-运行中的状态可附带 `progress`。`phase` 为 `preparing` 时，正在转换音频、检测语音、分析说话人或初始化解码器，`completed` 和 `total` 固定为 0 和 1。桌面只显示阶段名称。`phase` 为 `transcribing` 或 `reviewing` 时，两字段分别是当前阶段已完成窗口数和总窗口数。终态只用 `state` 表示结果。
+运行中的状态可附带 `progress`。`phase` 为 `preparing` 时，正在转换音频、检测语音或初始化模型，`completed` 和 `total` 固定为 0 和 1，桌面只显示阶段名称。说话人分析适配器提供块计数时，`phase` 为 `analyzing_speakers`，两字段分别是已处理块数和分析总块数。`phase` 为 `transcribing` 或 `reviewing` 时，两字段分别是当前阶段已完成窗口数和总窗口数。准备阶段和各阶段的计数按实际观察更新。终态只用 `state` 表示结果。
 
 任务入口复用 `-p` 术语提示、`-l` 指定语言和 `--no-speakers`。已知录音语言时可用 `-l en` 或 `-l zh`，默认自动识别。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹、沿用选项并产生新 ID。控制器退出后遗留的 `queued` 任务也可显式重试，取得执行锁且原音指纹匹配后，旧任务转为 `cancelled` 并创建关联的新尝试。创建失败时旧任务仍可重试。
 
