@@ -5352,3 +5352,79 @@ pair uses a development recording and supplies no independent acceptance
 result. The build script, reports and JSON are in
 `.cache/evaluation/beam3-embedding6-20261217/`. The paired scoring report
 SHA-256 is `0abc7d78000fe3b4902a748660de38e7e299e9de35c40f9edd926bad6d91cf83`.
+
+The three-beam candidate then processed the 60-minute ASCEND concatenation
+with audio SHA-256 `95bb756bded5f20233f5ea07f5b8fd82cb1bb9c37b4e7f1cd19747c5ef88c9dd`.
+The task delivered 928 paragraphs in 781.93 seconds with no measured sleep,
+above the 360-second limit. Peak sampled process-tree RSS was 1,162,625,024
+bytes. The earlier 503.29-second result used the same recording in a separate
+session with a five-beam build, a different speaker-thread count and different
+host conditions. The two figures serve as separate performance observations.
+A controlled full-hour pair remains necessary to quantify the beam change on
+this workload. See `hour-beam3-embedding6/report.json` beside the meeting pair.
+
+### Real-model translation queue saturation check (2026-12-17)
+
+A network-denied probe used two existing English ASR events and the local
+OPUS English-to-Chinese model. The same worker held its ready message until
+both events had reached a queue limited to one pending slot. The baseline
+reported overflow on the final source and translated the earlier candidate.
+The current scheduler reported overflow on the displaced candidate and
+produced the final translation for the second source in 0.277 seconds from
+receipt. Both runs kept both source events available. The events were fed
+directly and model readiness was controlled. The timing covers queue admission
+and inference under this setup. The probe and outputs are under
+`.cache/evaluation/translation-final-queue-20261217/`.
+
+### SepFormer WSJ0-3Mix on short far-field Mandarin clips (2026-12-17)
+
+The ModelScope mirror for `speechbrain/sepformer-wsj03mix` identified the
+model as Apache-2.0 and published SHA-256 fingerprints. The local 7890 proxy
+downloaded the three checkpoint files and the supplied example. All matched
+their recorded fingerprints. The 113,371,626-byte mask network matched
+`7c11786f74723c8e7021f6c9769057724c5e6833d1ed0f09fc935adfcb8a0078`.
+The offline probe used SpeechBrain 1.0.3 with PyTorch and torchaudio 2.6.0.
+It instantiated the published geometry and loaded checkpoint tensors only.
+
+The official example and three frozen AliMeeting clips produced three finite,
+length-preserving 8 kHz outputs each. Separation on four CPU threads took
+0.79–4.43 seconds per clip after a 0.14-second load. Each separated track was
+peak-normalized before applying the same Whisper Turbo Q5 build to mixture
+and track audio. The reference-permuted character scores include false
+insertions on extra tracks.
+
+| Clip | Three-way overlap | Mixture errors | Separated errors |
+| --- | ---: | ---: | ---: |
+| R8001, 1.97 s | 0.13 s | 12/12 | 13/12 |
+| R8007, 11.93 s | 0.83 s | 77/105 | 79/105 |
+| R8007 single-speaker control, 8.59 s | 0 s | 3/51 | 84/51 |
+
+The tested English-mixture checkpoint regressed on all three clips and was
+kept outside the product. This small development screen uses complete
+reference utterances to select excerpts and permits the scorer to choose the
+speaker permutation. The scripts, pinned checksums and outputs are under
+`.cache/evaluation/sepformer-three-speaker-20261217/`. The manifest and score
+SHA-256 values are `40d7920229ca5a9a022ec0e8d1ac614dcd2daec5bfe3d6994761f5775d846c5a`
+and `4cfc98fc403720570c5c75713e79db5eb644975e971f8f14dc1375e4b34b9342`.
+[Model card](https://modelscope.cn/models/speechbrain/sepformer-wsj03mix)
+
+### Linking separated tracks to meeting speakers (2026-12-17)
+
+The six earlier MossFormer2 clips were replayed from their saved tracks.
+The probe took up to four nearby predicted single-speaker intervals per
+label from the full-recording diarization, outside the test clip. It
+compared track and anchor embeddings with ERes2Net and assigned tracks to
+distinct predicted labels active in the clip. The full meeting reference
+was used only to map anonymous labels for scoring.
+
+The three overlap cases scored 47/40, 4/30 and 12/25 character errors,
+respectively. In the first case the predicted labels available for assignment
+omitted a reference speaker, and one track was assigned to a different
+speaker. Total errors were 63/95, versus 29/95 when the scorer could choose
+the best permutation for each isolated clip. Single-speaker clips were
+forced through the same two-track comparison as diagnostic controls. At
+most one track received a label in each control. Unmatched track text still
+counts as insertions. The results do not support using this linking rule
+without stronger evidence. The scripts, score and timing inputs are under
+`.cache/evaluation/separation-speaker-link-20261217/`. Report SHA-256 is
+`9be44ce178f732ead5100d4908fb946d0635c434e9e0c3ff190e376e814fd372`.
