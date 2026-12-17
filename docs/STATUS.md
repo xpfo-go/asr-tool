@@ -157,7 +157,7 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 
 Whisper 编码器单独启用 Flash Attention 的配对初始化探针保留了 DTW 状态，编码器工作缓冲由 216.15 MB 降至 67.31 MB。两次短语音回放均触发内存压力保护，准确率与时间戳效果待测。 [研究记录](EVALUATION.md#encoder-flash-attention-with-dtw-2026-12-17)
 
-从本机 Whisper Turbo Q8 生成的 Q5 实验权重由 874 MB 降至 574 MB，张量结构校验和 Metal 初始化通过。公开短录音回放仍因内存压力中止，识别率和交付性能待配对验证。 [研究记录](EVALUATION.md#local-whisper-turbo-q8-to-q5-conversion-2026-12-17)
+从本机 Whisper Turbo Q8 生成的 Q5 实验权重由 874 MB 降至 574 MB，张量结构校验和 Metal 初始化通过。接入 PCM 映射后，Q5 在一条 3.936 秒公开英文录音上完整出稿，全部 11 个参考词识别正确。Q8 同条回放和 Q5 另一条回放均触发内存压力保护，完整配对和会议交付待测。 [权重转换](EVALUATION.md#local-whisper-turbo-q8-to-q5-conversion-2026-12-17) · [回放记录](EVALUATION.md#whisper-turbo-q5-after-mapped-preprocessing-2026-12-17)
 
 段落原音可用单条仓库命令导出。禁网 MCP stdio 读取 S1 段落引用后，导出的 160,480 个 PCM 采样与原录音对应区间一致。七项真实 FFmpeg 测试通过。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-段落原音导出)
 

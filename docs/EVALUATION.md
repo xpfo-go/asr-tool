@@ -4637,3 +4637,35 @@ The aligned, unaligned, truncated and cancelled WAV cases and both file
 preprocessing paths are covered by the native tests. All 17 CTest entries
 passed, and the VAD evaluation adapter built. Logs, summaries, and paired
 build and run scripts are in `.cache/evaluation/file-preprocess-integration-20261217/`.
+
+### Whisper Turbo Q5 after mapped preprocessing (2026-12-17)
+
+The macOS CLI built from `f0c9873` completed the 3.936-second CoVoST 2
+development clip 681 with the locally converted Whisper Turbo Q5_0 model,
+Metal, real FFmpeg, Silero and speaker analysis enabled. The run denied
+networking and used a separate model directory with the same VAD and speaker
+weights as the Q8 comparison. Both runs explicitly requested English.
+
+Q5 completed in 10.09 s, with 784.3 MB sampled peak process-tree RSS and
+memory pressure level 1 throughout. It delivered one paragraph whose text
+matched all 11 words in the dataset reference. The Q8 run on the same input
+was stopped at pressure level 2 after 2.05 s, with 1,079.7 MB sampled peak
+RSS and no transcript. A Q5 run on CoVoST clip 563 was stopped at pressure
+level 2 after 2.10 s, with 754.1 MB sampled peak RSS. The ordered six-clip
+screen recorded one completion, one stopped run and four inputs skipped
+while host pressure was elevated. A combined Q5 and encoder-only Flash
+Attention candidate built, but its clip 563 attempt stopped at the
+preflight pressure check before launching inference. A subsequent attempt
+started at level 1 and initialized the 67.31 MB encoder compute buffer.
+It stopped at level 2 after 10.39 s, with 790.2 MB sampled peak RSS and no
+transcript.
+
+This establishes a successful short-file run with Q5 on the mapped
+pipeline. Paired recognition accuracy, sustained performance and full
+meeting delivery remain unverified. The 10.09 s duration includes CLI
+startup, model initialization, both VAD passes and export.
+
+Replay scripts, source checksums, logs and the scored transcript are under
+`.cache/evaluation/whisper-q5-mapped-replay-20261217/`,
+`.cache/evaluation/whisper-q8-mapped-replay-20261217/` and
+`.cache/evaluation/whisper-q5-encoder-flash-mapped-20261217/`.
