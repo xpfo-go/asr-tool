@@ -4422,3 +4422,39 @@ The replay scripts, complete synthetic probe results and interrupted logs
 are in `.cache/evaluation/file-pcm-buffer-reuse-20261217/`. The synthetic
 input SHA-256 is
 `01a9373969f180f4ee8328634db22ac14712e133dfcc0af5483634b883735293`.
+
+### File Whisper load order on macOS (2026-12-17)
+
+File tasks now initialize Whisper after both VAD passes, speaker analysis
+and refinement, and closing the temporary PCM readers. Startup still checks
+model availability. If Whisper rejects the model during initialization, the
+CLI reports model error 3. Realtime CLI, desktop helper, and replay benchmark
+explicitly preload their reviewer before audio starts.
+
+A test with an unavailable Whisper model first failed because eager loading
+prevented the two VAD calls. It passed with the new order, and all 17 CTest
+entries passed. The desktop helper built successfully. A network-denied
+probe used a real VAD and a correctly sized, deliberately invalid Whisper
+file. The file CLI completed both VAD passes before reporting the corrupt
+weights, exited 3 and published no transcript. Realtime CLI exited 3
+without emitting a session. The desktop helper exited 1 and emitted its
+error event before readiness.
+
+The 75.48-second ASCEND replay with speaker analysis reached both real VAD
+passes, speaker processing, and Whisper Metal initialization in that order.
+The guard stopped the run after 7.23 seconds at host pressure level 2, with
+sampled peak process-tree RSS of 1,129,447,424 bytes. The last completed
+phase was Whisper initialization. A 3.936-second CoVoST replay with speaker
+analysis disabled also reached Whisper initialization, then stopped after
+1.01 seconds at pressure level 2. These attempts yielded no complete
+transcript or end-to-end performance comparison. The model's own startup
+still requires substantial headroom. An attempted lower-precision model
+screen could not retrieve an upstream manifest through the available
+network routes and did not produce inference results.
+
+The scripts and logs are retained in
+`.cache/evaluation/file-whisper-init-order-20261217/`. The 75.48-second
+replay log SHA-256 is
+`bc4c4373784046c549b4283d06b297d83fd5c63d19524d3b8b2548e31f16a6e4`
+and the corrupt model probe SHA-256 is
+`f1937049a745466c2466e275f216d1f4ed9a5c42a51425f23eec73db5ba324a4`.

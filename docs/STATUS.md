@@ -152,3 +152,5 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 文件转写在语音活动检测和说话人处理后、开始解码前释放原始 PCM，每小时录音可少保留约 220 MiB 音频缓冲。受控测试验证了释放时机及输出，完整 CTest 17 项通过。真实 Whisper 成对回放在基线阶段因内存压力中止，长会整链收益待测。 [研究记录](EVALUATION.md#file-pcm-lifetime-before-decoding-2026-12-17)
 
 文件转写的两次语音活动检测及说话人处理已复用同一全长 PCM 缓冲。10 分钟合成探针的采样进程树峰值由 98.3 MB 降至 65.7 MB，完整 CTest 17 项通过。解码前增加一次临时 WAV 顺序读取，两份临时 WAV 短暂并存。真实 Whisper 回放在模型初始化和首轮检测阶段触发本机内存压力保护，整链收益仍待确认。 [研究记录](EVALUATION.md#shared-file-pcm-buffer-for-preprocessing-2026-12-17)
+
+文件任务在完成语音活动检测和说话人处理后再加载 Whisper。损坏模型的 CLI 退出码和桌面服务错误事件已验证，完整 CTest 17 项通过。75.48 秒真实录音跑完预处理，随后在 Whisper 初始化后触发内存压力保护，未取得完整稿件。 [研究记录](EVALUATION.md#file-whisper-load-order-on-macos-2026-12-17)

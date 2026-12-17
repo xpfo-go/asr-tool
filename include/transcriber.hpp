@@ -26,6 +26,9 @@ public:
     TranscriptionResult transcribe_samples(const std::vector<float>& samples,
                                            const CancellationCheck& cancelled = {});
 
+    // Realtime callers preload the decoder before admitting audio. File tasks
+    // initialize it after preprocessing has released its working buffers.
+    bool prepare_decoder();
     bool is_ready() const { return ready_; }
     std::string error_message() const { return error_message_; }
 

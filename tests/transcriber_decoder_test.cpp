@@ -39,6 +39,18 @@ public:
     }
 };
 
+class CountingDetector final : public SpeechDetector {
+public:
+    explicit CountingDetector(int& calls) : calls_(calls) {}
+    std::vector<TimeRange> detect(const std::vector<float>&, float,
+                                  const CancellationCheck&) override {
+        ++calls_;
+        return {{0, 1000}};
+    }
+private:
+    int& calls_;
+};
+
 class TrackingDetector final : public SpeechDetector {
 public:
     explicit TrackingDetector(const float*& storage) : storage_(storage) {}
@@ -219,6 +231,16 @@ int main(int argc, char** argv) {
         if (!result.success || result.full_text != "hello" || result.speaker_turns.size() != 1 ||
             result.speaker_turns[0].speaker != 1)
             throw std::runtime_error("Dual VAD, speaker processing and decoding must receive the right PCM");
+    }
+    {
+        int vad_calls = 0;
+        Transcriber missing_decoder((directory.path() / "missing-model.bin").string(),
+                                    "auto", "", Backend::CPU, false,
+                                    std::make_unique<CountingDetector>(vad_calls));
+        const auto result = missing_decoder.transcribe(audio);
+        if (result.success || vad_calls != 2 || missing_decoder.is_ready() ||
+            missing_decoder.error_message().find("missing-model.bin") == std::string::npos)
+            throw std::runtime_error("Missing decoder model must fail after both file VAD passes");
     }
     Transcriber with_diarizer("fake", "auto", "", Backend::CPU, true,
                               std::make_unique<Detector>(), std::make_unique<Decoder>(),

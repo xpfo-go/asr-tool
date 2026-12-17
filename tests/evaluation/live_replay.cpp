@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
         using Clock = std::chrono::steady_clock;
         const auto loading = Clock::now();
         Transcriber transcriber(get_default_model_path(model_dir).string(), "auto", prompt, detect_backend(), false);
-        if (!transcriber.is_ready()) throw std::runtime_error(transcriber.error_message());
+        if (!transcriber.prepare_decoder()) throw std::runtime_error(transcriber.error_message());
         auto review = [&](const std::vector<float>& audio) {
             const auto result = transcriber.transcribe_samples(audio);
             if (!result.success) throw std::runtime_error(transcriber.error_message());

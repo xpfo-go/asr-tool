@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
         }
         const auto model = get_default_model_path(model_dir);
         Transcriber reviewer(model.string(), "auto", prompt, detect_backend(), false);
-        if (!reviewer.is_ready()) throw std::runtime_error(reviewer.error_message());
+        if (!reviewer.prepare_decoder()) throw std::runtime_error(reviewer.error_message());
         const StreamingModel streaming_model(model.parent_path() / STREAMING_MODEL_DIRECTORY, prompt);
         Commands commands;
         // This thread owns stdin and ends on QUIT/EOF; the UI always closes its pipe.

@@ -120,6 +120,7 @@ struct Transcriber::Impl {
     std::string prompt;
     std::filesystem::path model_path;
     bool speakers = true;
+    Backend backend = Backend::CPU;
     DecodingSettings decoding_settings;
 };
 
@@ -133,6 +134,7 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
     impl_->prompt = prompt;
     impl_->model_path = model_path;
     impl_->speakers = speakers;
+    impl_->backend = backend;
     if (speakers) {
         impl_->diarizer = diarizer ? std::move(diarizer)
                                    : std::make_unique<NativeSpeakerDiarizer>(impl_->model_path.parent_path());
@@ -154,16 +156,21 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
         error_message_ = "本地 VAD 模型缺失或损坏，请运行 asr-tool --prepare-models";
         return;
     }
-    impl_->decoder = decoder ? std::move(decoder)
-                             : std::make_unique<whisper_decoder::Decoder>(model_path, backend, speakers);
-    if (!impl_->decoder->is_ready()) {
-        error_message_ = "无法加载模型: " + model_path;
-        return;
-    }
-    ready_ = true;
+    impl_->decoder = std::move(decoder);
+    ready_ = !impl_->decoder || impl_->decoder->is_ready();
+    if (!ready_) error_message_ = "无法加载模型: " + model_path;
 }
 
 Transcriber::~Transcriber() = default;
+
+bool Transcriber::prepare_decoder() {
+    if (!ready_ || impl_->decoder) return ready_;
+    impl_->decoder = std::make_unique<whisper_decoder::Decoder>(
+        impl_->model_path.string(), impl_->backend, impl_->speakers);
+    ready_ = impl_->decoder->is_ready();
+    if (!ready_) error_message_ = "无法加载模型: " + impl_->model_path.string();
+    return ready_;
+}
 
 TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_path,
                                              const CancellationCheck& cancelled) {
@@ -239,8 +246,11 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
     }
     check_cancelled(cancelled);
     if (spans.empty()) {
-        result.success = true;
-        result.warnings.push_back("未检测到语音");
+        normalized.reset();
+        std::vector<float>().swap(file_samples);
+        result.success = prepare_decoder();
+        check_cancelled(cancelled);
+        if (result.success) result.warnings.push_back("未检测到语音");
         return result;
     }
     std::vector<SpeakerTurn> turns;
@@ -299,6 +309,10 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         normalized->read_all_into(file_samples, cancelled);
         normalized.reset();
     }
+    check_cancelled(cancelled);
+    const bool decoder_ready = prepare_decoder();
+    check_cancelled(cancelled);
+    if (!decoder_ready) return result;
     result.language = impl_->language;
     (void)fprintf(stderr, "[INFO] 转写语言: %s（保留原语言）\n", impl_->language.c_str());
     if (impl_->decoder->prompt_truncated(impl_->prompt)) {

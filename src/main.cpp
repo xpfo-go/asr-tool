@@ -159,7 +159,7 @@ int run_live(const std::string& output_path, const std::string& language,
     }
 
     Transcriber reviewer(model_path.string(), language, prompt, backend, false);
-    if (!reviewer.is_ready()) {
+    if (!reviewer.prepare_decoder()) {
         (void)fprintf(stderr, "[ERROR] 复核模型初始化失败: %s\n",
                       reviewer.error_message().c_str());
         return 3;
@@ -577,6 +577,11 @@ int main(int argc, char* argv[]) try {
     }
 #endif
     TranscriptionResult result = transcriber.transcribe(input_path, cancelled);
+    if (!transcriber.is_ready()) {
+        (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
+                      transcriber.error_message().c_str());
+        return 3;
+    }
     if (!result.success) {
         (void)fprintf(stderr, "[ERROR] 转写失败: %s\n", transcriber.error_message().c_str());
         return 4;
