@@ -4557,3 +4557,46 @@ test checks normalized PCM for both decode passes and original PCM for
 speaker processing. All 17 CTest entries passed. Build and measurement
 scripts, input SHA-256 values, per-window hashes and resource records are in
 `.cache/evaluation/file-decode-window-io-20261217/`.
+
+### Memory-mapped PCM for Silero preprocessing (2026-12-17)
+
+The file pipeline still supplies whole-recording PCM to the VAD and speaker
+adapters. An isolated macOS probe passed read-only, file-backed PCM to Silero
+through the same Whisper VAD C API used by the production adapter. The heap
+baseline copied the identical temporary WAV samples into a float vector.
+Both paths used two CPU threads, threshold 0.5 and the current segmentation
+parameters. Whisper revision was `2eeeba56e9edd762b4b38467bab96c2517163158`.
+
+FFmpeg repeated the same 75.48-second public ASCEND development clip to
+15 and 60 minutes at 16 kHz mono float32. The 15-minute comparison ran in
+heap, mapped, mapped, heap order. The 60-minute comparison ran once per path,
+starting with the mapped file. All runs denied networking. The host reported
+memory pressure level 2 at each start and finish. The sampled process-tree
+RSS caps were 192 MiB and 360 MiB.
+
+| Audio | Storage | Physical footprint after VAD | Sampled peak RSS | Elapsed |
+| --- | --- | ---: | ---: | ---: |
+| 15 min | Heap | 80.8–81.5 MB | 102.7–103.5 MB | 3.46–5.23 s |
+| 15 min | Mapped | 23.4–24.3 MB | 84.5–84.8 MB | 5.15–5.20 s |
+| 60 min | Heap | 255.0 MB | 276.8 MB | 8.73 s |
+| 60 min | Mapped | 24.0 MB | 275.7 MB | 8.27 s |
+
+The physical footprint is the task's `TASK_VM_INFO.phys_footprint` after
+VAD. Peak RSS is the process-tree sample recorded every 50 ms. On the
+60-minute recording the file-backed pages still counted toward RSS while
+the physical footprint fell by 231.0 MB. The paired VAD outputs matched
+exactly, with 158 speech intervals for 15 minutes and 632 for 60 minutes.
+The timing range covers a small set of runs under variable host load.
+
+The probe covered one VAD pass on already converted WAV data. The complete
+dual-pass pipeline, speaker assignment, ASR and 60-minute product delivery
+time remain to be measured. Production integration must handle valid WAV
+data offsets that are not float-aligned. FFmpeg files with different comment
+lengths placed PCM at offsets 102, 104 and 106. The buffered reader
+successfully handled offset 102.
+
+Source, build and measurement scripts, logs and WAV fixtures are under
+`.cache/evaluation/file-preprocess-mapped-20261217/`. The 15- and 60-minute
+WAV SHA-256 values are
+`51a041947df34a5ec5e4618eeed11a3f49329c15c1caa723653a2e6356d087da` and
+`95bb756bded5f20233f5ea07f5b8fd82cb1bb9c37b4e7f1cd19747c5ef88c9dd`.
