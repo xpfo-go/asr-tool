@@ -36,3 +36,16 @@
 既有评测工具和数据可以用于 CLI 开发回归。目标态听写、Agent、纠错与双语实机结果按本页新口径记录。 [历史公开评测及命令](../EVALUATION.md) · [执行用例](02-test-cases.md)
 
 带 `paragraphs` 的候选同时报告 `paragraph_timeline`、`paragraph_cer` 和 `paragraph_wer`，分别使用交付稿的归属区间与正文。已有 `raw_diarization` 和 `attributed_timeline` 用于定位差异。归属缺失的段落按漏判计入，混说组用混合 CER 判定。
+
+### macOS 文件完整交付计时
+
+准备本机模型，在含 `tests/evaluation/requirements.txt` 依赖的 Python 环境中运行。输出目录须为新目录。
+
+```bash
+python tests/evaluation/file_delivery.py \
+  --binary /path/to/asr-tool \
+  --audio /path/to/meeting.wav \
+  --output .cache/evaluation/delivery-mtg01
+```
+
+脚本禁网提交独立文件任务，通过 `task result` 取回稿件并严格校验 UTF-8、JSON 和原音指纹后结束计时。目录保留 `run.log`、`transcript.json` 和 `report.json`。报告包含总交付时间、处理时长、资源采样和二进制指纹。稿件时长四舍五入到秒后等于 3,600 或 7,200 时，报告对应的时限结果。使用足长录音独立核对时长，拼接素材的报告用于开发性能对照。

@@ -1,0 +1,94 @@
+"""Measure offline macOS file-task delivery through the public CLI."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import time
+
+from provenance import memory_pressure_level, run_measured, sha256
+
+
+def reject_json_constant(value):
+    raise ValueError(f"Transcript contains a non-finite JSON number: {value}")
+
+
+def measure_file_delivery(binary, audio, output):
+    if sys.platform != "darwin":
+        raise ValueError("Offline file delivery benchmark requires macOS")
+    binary = binary.resolve(strict=True)
+    audio = audio.resolve(strict=True)
+    output = output.resolve()
+    binary_hash = sha256(binary)
+    audio_hash = sha256(audio)
+    output.mkdir()
+
+    command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
+               "/usr/bin/env", f"ASR_TASK_DIRECTORY={output / 'tasks'}", str(binary), "task"]
+    pressure_before = memory_pressure_level()
+    log_path = output / "run.log"
+    with log_path.open("w") as log:
+        started = time.monotonic()
+        resources = run_measured(command + ["run", str(audio), "--progress"], log,
+                                 timeout=1800, max_rss_bytes=8 * 1024**3)
+    events = [json.loads(line) for line in log_path.read_bytes().splitlines()
+              if line.startswith(b'{"id":')]
+    if not events or events[-1].get("state") != "succeeded":
+        raise ValueError("The file task did not report a complete draft")
+    task_id = events[-1].get("id", "")
+    if not re.fullmatch(r"[0-9a-f]{32}", task_id) or any(event.get("id") != task_id for event in events):
+        raise ValueError("The file task reported inconsistent task IDs")
+
+    raw = subprocess.check_output(command + ["result", task_id], timeout=30)
+    (output / "transcript.json").write_bytes(raw)
+    transcript = json.loads(raw.decode("utf-8", errors="strict"), parse_constant=reject_json_constant)
+    if transcript["source"]["sha256"] != audio_hash:
+        raise ValueError("Transcript source does not match the submitted recording")
+    paragraphs = transcript["paragraphs"]
+    if not isinstance(paragraphs, list) or not any(paragraph["text"].strip() for paragraph in paragraphs):
+        raise ValueError("The completed task contains no transcript text")
+    duration = transcript["duration"]
+    if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
+        raise ValueError("The completed task has an invalid recording duration")
+    delivery_seconds = time.monotonic() - started
+
+    if sha256(binary) != binary_hash or sha256(audio) != audio_hash:
+        raise ValueError("The binary or recording changed during measurement")
+    limit = {3600: 360, 7200: 900}.get(round(duration))
+    report = {
+        "task_id": task_id,
+        "binary_sha256": binary_hash,
+        "audio_sha256": audio_hash,
+        "transcript_sha256": sha256(output / "transcript.json"),
+        "model": transcript["model"],
+        "decoding_settings": transcript["decoding_settings"],
+        "platform": platform.platform(),
+        "duration_seconds": duration,
+        "paragraph_count": len(paragraphs),
+        "delivery_seconds": delivery_seconds,
+        "delivery_limit_seconds": limit,
+        "within_delivery_limit": None if limit is None else delivery_seconds <= limit,
+        "realtime_factor": delivery_seconds / duration,
+        "memory_pressure_before": pressure_before,
+        "memory_pressure_after": memory_pressure_level(),
+        "resources": resources,
+    }
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--audio", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True, help="New output directory")
+    args = parser.parse_args()
+    print(json.dumps(measure_file_delivery(args.binary, args.audio, args.output), indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -216,3 +216,5 @@ Apple Silicon 的文件转写已接入同窗重试的编码复用。60 分钟拼
 混元模型在一条英文原速音频回放中，冷启动错过译文截止时间。预加载后，句末稿和最终稿送到翻译队列后分别用 0.813 秒和 0.208 秒出译文。首译添加了原文没有的“来解决问题”，稳定译文消除了该错误。真实麦克风和长会未验证。 [音频回放](EVALUATION.md#hunyuan-with-paced-audio-and-the-live-translation-queue)
 
 Whisper 按窗口长度缩短编码上下文，在五条混说录音上交付的 JSON 逐字段一致，累计耗时为 48.07 秒，基线为 48.01 秒。沿用默认上下文。 [上下文研究](EVALUATION.md#whisper-duration-bucketed-encoder-context-2026-12-17)
+
+120 分钟拼接录音禁网交付 1,862 段，用时 939.24 秒，超过 900 秒目标 39.24 秒。新增完整交付 Benchmark 将计时延伸至取稿和 JSON 校验。58.46 秒真实模型回放用时 8.803 秒，稿件与对照逐字节一致。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-120-分钟拼接录音完整交付) · [执行方法](04-testing/04-benchmark.md#macos-文件完整交付计时)
