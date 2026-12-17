@@ -80,7 +80,7 @@ python3 scripts/extract-paragraph.py meeting.json meeting.wav 0 excerpt.wav
 | 引擎 stdout → App | 每行一个 UTF-8 JSON 对象。`ready`、`run_start`、`capture_stopped`、`run_end`、`error` 表示进程或会话进展。转写事件复用 CLI 的 utterance 字段。候选已跑通严格 JSONL 回放。 [实测](../04-testing/03-acceptance-records.md) |
 | 桌面停录后的音频复核 | 停录后给音频复核 1 秒。到期时未完成的段落以流式原稿发出一次 `final`，原因为 `review_deadline`。引擎交付 `run_end` 后等待仍在执行的推理释放，再发下一轮 `ready` |
 | 引擎 stderr → App | 当前持续排空并丢弃。异常以事件、进程退出或前台超时向 App 报告，排障时应保留可复核且不含转写正文的错误类型 |
-| App → bundled CLI | 桌面用 `task run --progress` 传文件和术语，读取结构化进度，再按共享任务 ID 读取原稿。Swift 检查段落 ID 和源区间。可选纠错只修改导出稿正文，任务库保留 ASR 原稿 |
+| App → bundled CLI | 桌面用 `task run --progress` 传文件和术语，读取同一任务的进度和终态。进程成功退出且终态为 `succeeded` 后，按任务 ID 读取原稿。失败终态的 `error_code` 用于提示故障原因和恢复操作。Swift 检查段落 ID 和源区间。可选纠错只修改导出稿正文，任务库保留 ASR 原稿 |
 
 设计提到版本化 JSONL。当前桌面命令、状态与文本事件没有显式协议版本，事件也未携带跨运行的会话 ID。Swift 用进程 generation 屏蔽旧进程事件，用 session ID 与 utterance generation 屏蔽旧纠错。现阶段将 helper 与 App 作为同一构建产物验证。需要演进事件字段时，先补一轮进程契约测试，再决定是否增加版本或会话标识。 [进程实现](../../src/desktop_service.cpp) · [Swift 解码](../../macos/Sources/ASRDictation/EngineService.swift)
 

@@ -23,12 +23,39 @@ struct FileTaskProgress: Decodable {
     }
 }
 
+struct FileTaskFailure: LocalizedError {
+    let code: String?
+
+    var errorDescription: String? {
+        switch code {
+        case "ffmpeg_unavailable":
+            return "缺少 FFmpeg，安装后重试"
+        case "model_unavailable":
+            return "缺少转写模型，请重新打开应用"
+        case "transcription_failed":
+            return "录音转写失败，请检查文件后重试"
+        case "invalid_result_or_source_changed":
+            return "原音有变化或稿件无效，请重试"
+        case "worker_error", "interrupted":
+            return "转写中断，请重新选取录音"
+        default:
+            return "转写失败，请检查录音与本地模型"
+        }
+    }
+}
+
 @MainActor
 final class FileTranscription {
     private struct TaskStatus: Decodable {
         let id: String
         let state: String
         let progress: FileTaskProgress?
+        let errorCode: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, state, progress
+            case errorCode = "error_code"
+        }
     }
 
     struct Output {
@@ -85,7 +112,8 @@ final class FileTranscription {
                 }
                 let resultHandle = try FileHandle(forWritingTo: source)
                 defer { try? resultHandle.close() }
-                try await execute(binary, arguments: ["task", "result", published.id], output: resultHandle)
+                let status = try await execute(binary, arguments: ["task", "result", published.id], output: resultHandle)
+                guard status == 0 else { throw CocoaError(.fileReadUnknown) }
                 var document = try MeetingDocument(data: Data(contentsOf: source))
                 guard let sha256 = document.sourceSHA256 else { throw MeetingPlaybackError.audioUnavailable }
                 let recording = MeetingRecording(url: file, sha256: sha256)
@@ -141,7 +169,7 @@ final class FileTranscription {
                     self.progress?(message)
                 }
             }
-            guard !malformed, let last, last.state == "succeeded" else { throw CocoaError(.fileReadUnknown) }
+            guard !malformed, let last else { throw CocoaError(.fileReadUnknown) }
             return last
         }
         defer {
@@ -149,11 +177,17 @@ final class FileTranscription {
             try? pipe.fileHandleForWriting.close()
             try? pipe.fileHandleForReading.close()
         }
-        try await execute(binary, arguments: arguments, output: pipe)
-        return try await reader.value
+        let status = try await execute(binary, arguments: arguments, output: pipe)
+        let final = try await reader.value
+        try Task.checkCancellation()
+        if status != 0, final.state == "failed" {
+            throw FileTaskFailure(code: final.errorCode)
+        }
+        guard status == 0, final.state == "succeeded" else { throw CocoaError(.fileReadUnknown) }
+        return final
     }
 
-    private func execute(_ binary: URL, arguments: [String], output: Any) async throws {
+    private func execute(_ binary: URL, arguments: [String], output: Any) async throws -> Int32 {
         try Task.checkCancellation()
         defer { process = nil }
         let child = Process()
@@ -171,7 +205,7 @@ final class FileTranscription {
         }
         try Task.checkCancellation()
         if status == 130 { throw CancellationError() }
-        guard status == 0 else { throw CocoaError(.fileReadUnknown) }
+        return status
     }
 
     func cancel() { task?.cancel(); if process?.isRunning == true { process?.terminate() } }

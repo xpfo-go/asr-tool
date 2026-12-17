@@ -624,9 +624,15 @@ final class AppController: NSObject, NSApplicationDelegate {
                     print("Meeting archive: \(output.file.path)")
                 }
             case .failure(let error):
-                self.panel.update(text: "", status: error is CancellationError ? "已取消" : "转写失败",
-                    detail: (error as? MeetingPlaybackError)?.errorDescription ??
-                        (error is CancellationError ? "" : "请检查录音文件与本地模型"), active: false)
+                let status = error is CancellationError ? "已取消" :
+                    (error as? FileTaskFailure)?.errorDescription ?? "转写失败，请检查录音与本地模型"
+                self.panel.update(text: "", status: status,
+                    detail: (error as? MeetingPlaybackError)?.errorDescription ?? "", active: false)
+                if fileReplay {
+                    fputs("File replay: \(status)\n", stderr)
+                    if let path = self.replayOutput { snapshot(self.panel.window, to: path) }
+                    exit(error is CancellationError ? 130 : 1)
+                }
             }
             if fileReplay { self.quit() }
             else { self.launchEngine() }

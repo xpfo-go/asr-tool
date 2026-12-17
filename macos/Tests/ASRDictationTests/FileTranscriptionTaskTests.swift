@@ -93,4 +93,62 @@ while :; do /bin/sleep 0.05; done
         await fulfillment(of: [finished], timeout: 5)
         XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
     }
+
+    func testMissingModelExplainsHowToRecoverWithoutPublishing() async throws {
+        let error = try await runUnsuccessfulTask(events: """
+        {"id":"0123456789abcdef0123456789abcdef","state":"queued"}
+        {"id":"0123456789abcdef0123456789abcdef","state":"failed","error_code":"model_unavailable"}
+        """, exitCode: 4)
+
+        XCTAssertEqual(error.localizedDescription, "缺少转写模型，请重新打开应用")
+    }
+
+    func testRejectsFailureFromAnotherTask() async throws {
+        let error = try await runUnsuccessfulTask(events: """
+        {"id":"0123456789abcdef0123456789abcdef","state":"queued"}
+        {"id":"fedcba9876543210fedcba9876543210","state":"failed","error_code":"model_unavailable"}
+        """, exitCode: 4)
+
+        XCTAssertEqual((error as? CocoaError)?.code, .fileReadUnknown)
+    }
+
+    func testRejectsSuccessWhenNativeProcessFails() async throws {
+        let error = try await runUnsuccessfulTask(events: """
+        {"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}
+        """, exitCode: 4)
+
+        XCTAssertEqual((error as? CocoaError)?.code, .fileReadUnknown)
+    }
+
+    private func runUnsuccessfulTask(events: String, exitCode: Int) async throws -> Error {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (executable, recording, _) = try fixtureScript(in: directory, body: """
+        #!/bin/sh
+        if [ "$2" = result ]; then
+            touch "$(dirname "$0")/result-requested"
+            exit 1
+        fi
+        cat <<'JSON'
+        \(events)
+        JSON
+        exit \(exitCode)
+        """)
+        let finished = expectation(description: "failed task finishes without publishing")
+        let task = FileTranscription(executable: executable)
+        var failure: Error?
+        task.completion = { result in
+            switch result {
+            case .success: XCTFail("A failed task must not publish a transcript")
+            case .failure(let error): failure = error
+            }
+            finished.fulfill()
+        }
+        task.start(file: recording, terms: "", configuration: nil)
+        await fulfillment(of: [finished], timeout: 5)
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertEqual(files.sorted(), ["asr-tool", "meeting.wav"])
+        return try XCTUnwrap(failure)
+    }
 }

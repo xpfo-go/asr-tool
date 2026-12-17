@@ -649,3 +649,9 @@ UX-02 和 AGT-01 的查询子项用 75.48 秒公开 ASCEND 录音验证。禁网
 桌面通过 `task run --progress` 消费与 CLI 状态查询、MCP 相同的阶段和窗口计数。Swift 测试覆盖转写百分比、复核计数、在收到进度后取消、进度日志与标准输出隔离以及完成稿导出。完整 Swift 测试 48 项和 CTest 17 项通过。
 
 禁网原生探针使用 75.48 秒公开 ASCEND 录音、真实 FFmpeg 和 VAD、可取消解码替身。进度流先报告转写再报告复核，最后一个复核快照为 4/4，发布成功。默认 CLI 前台调用仍输出首尾两行。探针、事件和日志在 `.cache/evaluation/desktop-structured-progress-20261217/`。真实模型和桌面手动操作仍待验证。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)
+
+### 2026-12-17 桌面文件任务故障提示
+
+UX-02 的缺模型与缺 FFmpeg 子项使用 75.48 秒公开 ASCEND 录音、真实 macOS 桌面 App 和原生 CLI 验证。用 `--file-replay` 启动禁网测试包，分别指向空模型缓存和禁用 FFmpeg 执行。面板显示「缺少转写模型，请重新打开应用」和「缺少 FFmpeg，安装后重试」。CLI 查询相同任务返回 `failed` 以及对应的 `model_unavailable` 或 `ffmpeg_unavailable`。两次均无桌面导出，原音逐字节相同。缺模型任务的 CLI 取稿也失败且标准输出为空。
+
+测试先复现非零退出掩盖结构化错误，再验证一致任务 ID、失败无导出、非零退出拒绝成功事件及取消回归。Swift 51 项和 CTest 17 项通过。日志、状态和截图保存在 `.cache/evaluation/desktop-file-task-failure-20261217/`。本轮覆盖故障识别和恢复提示，实际安装后重试及不可写目录仍待验证。
