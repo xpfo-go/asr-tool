@@ -199,6 +199,10 @@ std::optional<std::string> FileTaskStore::retry(const std::string& id, const std
     )sql", {&id, &verified_source_sha256});
 }
 
+std::optional<std::string> FileTaskStore::staging_name(const std::string& id) {
+    return impl_->returning_text("SELECT name FROM file_task_staging WHERE task_id = ?1", {&id});
+}
+
 void FileTaskStore::remember_staging(const std::string& id, const std::string& name) {
     impl_->execute("INSERT INTO file_task_staging (task_id, name) VALUES (?1, ?2)", {&id, &name});
 }

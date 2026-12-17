@@ -473,7 +473,17 @@ int main(int argc, char** argv) {
         local_decoder->weak_tokens = true;
         Transcriber local("fake", "auto", "", Backend::CPU, false,
                           std::make_unique<Detector>(), std::move(local_decoder));
-        const auto local_result = local.transcribe(audio);
+        std::vector<TranscriptionProgress> progress;
+        const auto local_result = local.transcribe(audio, {}, [&](const TranscriptionProgress& item) {
+            progress.push_back(item);
+        });
+        if (progress.size() != 4 ||
+            progress[0].phase != TranscriptionPhase::Transcribing || progress[0].completed != 0 ||
+            progress[1].phase != TranscriptionPhase::Transcribing || progress[1].completed != 1 ||
+            progress[2].phase != TranscriptionPhase::Reviewing || progress[2].completed != 0 ||
+            progress[3].phase != TranscriptionPhase::Reviewing || progress[3].completed != 1 ||
+            std::any_of(progress.begin(), progress.end(), [](const auto& item) { return item.total != 1; }))
+            throw std::runtime_error("File progress must report both completed decode and review windows");
         if (!local_result.success || local_result.full_text != "hello" ||
             local_result.local_retry_windows != 1 || local_result.decoding_reviews.size() != 1 ||
             local_result.decoding_reviews[0].selected ||

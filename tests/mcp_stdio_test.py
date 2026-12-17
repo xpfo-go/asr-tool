@@ -44,6 +44,26 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                     "task", "run", str(recording.resolve()), "-p", "赛轮 SAP", "--no-speakers", "-l", "en"
                 ])
 
+    async def test_status_returns_task_progress(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "worker.py"
+            worker.write_text(
+                "#!/usr/bin/python3\n"
+                "import json\n"
+                "print(json.dumps({'id': 'a' * 32, 'state': 'running', 'attempt': 1,"
+                " 'progress': {'phase': 'reviewing', 'completed': 1, 'total': 3}}))\n"
+            )
+            worker.chmod(0o700)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(SERVER), "--asr", str(worker), "--task", "a" * 32
+            ])
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                result = await client.call_tool("file_task_status", {"task_id": "a" * 32})
+                self.assertFalse(result.isError)
+                self.assertEqual(result.structuredContent["progress"],
+                                 {"phase": "reviewing", "completed": 1, "total": 3})
+
     async def test_file_task_reports_closed_stdout_and_stops_worker(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

@@ -46,6 +46,7 @@ public:
     std::optional<std::string> result(const std::string& id);
     std::optional<std::string> retry(const std::string& id, const std::string& verified_source_sha256);
 
+    std::optional<std::string> staging_name(const std::string& id);
     void remember_staging(const std::string& id, const std::string& name);
     std::vector<std::pair<std::string, std::string>> staging();
     void forget_staging(const std::string& id);

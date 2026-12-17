@@ -576,7 +576,11 @@ int main(int argc, char* argv[]) try {
         }
     }
 #endif
-    TranscriptionResult result = transcriber.transcribe(input_path, cancelled);
+    TranscriptionProgressSink progress;
+#ifdef __APPLE__
+    if (task_parent != 0 && task_parent == getppid()) progress = asr::tasks::task_progress_sink(output_path);
+#endif
+    TranscriptionResult result = transcriber.transcribe(input_path, cancelled, progress);
     if (!transcriber.is_ready()) {
         (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
                       transcriber.error_message().c_str());

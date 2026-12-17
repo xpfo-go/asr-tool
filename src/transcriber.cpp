@@ -173,9 +173,10 @@ bool Transcriber::prepare_decoder() {
 }
 
 TranscriptionResult Transcriber::transcribe(const std::filesystem::path& audio_path,
-                                             const CancellationCheck& cancelled) {
+                                             const CancellationCheck& cancelled,
+                                             const TranscriptionProgressSink& progress) {
     try {
-        auto result = transcribe_impl({}, &audio_path, cancelled);
+        auto result = transcribe_impl({}, &audio_path, cancelled, progress);
         result.decoding_settings.volume_normalization = true;
         return result;
     } catch (const OperationCancelled&) {
@@ -193,12 +194,13 @@ TranscriptionResult Transcriber::transcribe_samples(const std::vector<float>& sa
                                                     const CancellationCheck& cancelled) {
     // Live review already compares against the streaming result. Extra decoding
     // here would perturb the sampler used by the next live utterance.
-    return transcribe_impl(samples, nullptr, cancelled);
+    return transcribe_impl(samples, nullptr, cancelled, {});
 }
 
 TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_samples,
                                                  const std::filesystem::path* audio_path,
-                                                 const CancellationCheck& cancelled) {
+                                                 const CancellationCheck& cancelled,
+                                                 const TranscriptionProgressSink& progress) {
     check_cancelled(cancelled);
     const bool offline = audio_path != nullptr;
     std::vector<float> file_samples;
@@ -331,6 +333,7 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
             return DecodeResult{};
         }
     };
+    if (progress && !windows.empty()) progress({TranscriptionPhase::Transcribing, 0, windows.size()});
     std::string history;
     std::vector<WindowResult> first_pass;
     first_pass.reserve(windows.size());
@@ -409,11 +412,16 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         (void)fprintf(stderr, "[INFO] 转写: %zu/%zu (%.0f%%)%s\n", i + 1, windows.size(),
                       window.ownership.end_ms / (result.duration_seconds * 1000.0) * 100.0,
                       review ? " [自动选优完成]" : "");
+        if (progress) progress({TranscriptionPhase::Transcribing, i + 1, windows.size()});
     }
     // Beam retries advance Whisper's shared sampler state, even when rejected.
     // Finish the initial transcript first so extra review cannot perturb later windows.
     result.segments.clear();
     result.full_text.clear();
+    const auto total_reviews = static_cast<std::size_t>(std::count_if(
+        first_pass.begin(), first_pass.end(), [](const auto& saved) { return saved.local_review; }));
+    std::size_t completed_reviews = 0;
+    if (progress && total_reviews) progress({TranscriptionPhase::Reviewing, 0, total_reviews});
     for (size_t i = 0; i < windows.size(); ++i) {
         check_cancelled(cancelled);
         auto& saved = first_pass[i];
@@ -452,6 +460,7 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
                 saved.reasons.push_back("decode_retry_failed");
             }
             (void)fprintf(stderr, "[INFO] 自动选优: %zu/%zu\n", i + 1, windows.size());
+            if (progress) progress({TranscriptionPhase::Reviewing, ++completed_reviews, total_reviews});
         }
         append_decoded_window(result, decoded.tokens, window, turns, decoded.confidence, saved.reasons);
     }

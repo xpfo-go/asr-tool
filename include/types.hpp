@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -57,6 +59,16 @@ struct DecodingSettings {
     std::string backend;
     std::string requested_language;
 };
+
+enum class TranscriptionPhase { Transcribing, Reviewing };
+
+struct TranscriptionProgress {
+    TranscriptionPhase phase;
+    std::size_t completed;
+    std::size_t total;
+};
+
+using TranscriptionProgressSink = std::function<void(const TranscriptionProgress&)>;
 
 struct TranscriptionResult {
     std::string full_text;

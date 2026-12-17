@@ -7,10 +7,16 @@ import re
 from typing import Literal
 
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 
 TASK_ID = re.compile(r"[0-9a-f]{32}\Z")
+
+
+class TaskProgress(BaseModel):
+    phase: Literal["transcribing", "reviewing"]
+    completed: int = Field(ge=0)
+    total: int = Field(gt=0)
 
 
 class TaskStatus(BaseModel):
@@ -19,6 +25,7 @@ class TaskStatus(BaseModel):
     attempt: int
     previous_id: str | None = None
     error_code: str | None = None
+    progress: TaskProgress | None = None
 
 
 class FileTasks:

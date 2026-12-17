@@ -637,3 +637,9 @@ MTG-02 和 AGT-01 的原音导出子项使用现有 S1 公开稿件验证。禁�
 AGT-01 和 AGT-02 的任务选项回归覆盖 MCP 提交和 CLI 重试。禁网使用公开 CoVoST 录音、真实 MCP stdio、原生 CLI 和临时 SQLite 任务库。MCP 提交指定英文、术语和关闭说话人分析，CLI 重试沿用三项设置。旧格式任务省略语言字段，重试使用自动识别。无效语言在任务入库前被拒绝。
 
 探针在 FFmpeg 转换阶段注入失败，以核对模型运行前的参数传递和持久化。完整 CTest 17 项、MCP stdio 6 项通过。探针不计入识别准确率。脚本和输出保存在 `.cache/evaluation/task-language-20261217/`。 [任务契约](../03-design/01-runtime-contracts.md#macos-文件任务)
+
+### 2026-12-17 CLI 和 MCP 文件任务进度
+
+UX-02 和 AGT-01 的查询子项用 75.48 秒公开 ASCEND 录音验证。禁网运行真实 FFmpeg、VAD、原生任务控制器和 MCP stdio，解码器由可取消的测试替身提供结果。MCP 和 CLI 都看到转写与复核阶段，各规划四个窗口。CLI 取消后，两端都报告 `cancelled`。MCP 重试产生新任务，CLI 可读到已发布稿件。两个终态均已清除窗口进度。
+
+完整 CTest 17 项和 MCP stdio 7 项通过。测试替身用于控制进度并触发复核，真实 Whisper 的时延与识别质量待实测。探针和日志保存在 `.cache/evaluation/task-progress-20261217/`。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)
