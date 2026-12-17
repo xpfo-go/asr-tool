@@ -192,3 +192,5 @@ AGT-01 十项开发回放中，七项取得实测证据，术语识别、真实�
 本机纠错新增币种和星期校验，听写与会议稿共用，Swift 55 项通过。Qwen3 0.6B Q4 启用 Metal Flash Attention 与 Q8 KV 缓存后，在一次真实 MCP 短稿校对中耗时 0.906 秒并保留原稿和引用。实验模板消除了 12 条听写响应中的推理标记，会议响应通过结构校验。固定 12 段混说对照的 CER 维持 10.59%，纠错收益 0%，低于 20% 目标。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-qwen3-q4-本机纠错实测) · [模型研究](EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
 
 桌面、CLI、MCP 已共享实际说话人分析进度。75.48 秒公开录音的真实模型回放处理 16 个说话人分析块和 4 个转写窗口并交稿。60 分钟拼接录音的旧候选回放在 486.48 秒取消时完成 86/167 个转写窗口，超过 360 秒目标。本轮验证长录音真实进度和取消，完整交付仍待提速后验证。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟真实模型回放)
+
+Apple Silicon 的默认说话人分析改为 4 线程。26 分钟 AliMeeting 的说话人分析从 73.20 秒降到 52.92 秒，461 个区间与标签一致，DER 为 35.20%。75.48 秒 ASCEND 的新旧交付 JSON 一致。Whisper 编码器 Flash Attention 的两条真实短录音开发对照提速 13%–15%，转写和时间戳有变化，仍在实验。 [说话人分析](EVALUATION.md#apple-silicon-speaker-analysis-threads-2026-12-17) · [编码器对照](EVALUATION.md#encoder-only-flash-attention-paired-q5-screen-2026-12-17)

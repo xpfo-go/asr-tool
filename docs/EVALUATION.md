@@ -4765,3 +4765,55 @@ maximum. In this run observed host pressure was level 1. The template resolved
 the observed formatting failure. The candidate yielded 0% error reduction on
 this control. The template and scores are in `Modelfile.prefill` and
 `control-prefill-summary.json` in the same experiment directory.
+
+### Apple Silicon speaker analysis threads (2026-12-17)
+
+On M2 Pro, 16 GB and macOS 15.4.1, a network-denied probe exercised the native
+Pyannote segmentation and ERes2Net embedding adapter and existing speaker
+refinement. The reference was AliMeeting `R8001_M8004_MS801-full-dev`, with a
+180 s prefix for screening and the full 26 min 13.85 s recording for the pair.
+The model files, clustering parameters, and refinement threads were fixed.
+
+| Input and requested backend | Segmentation and embedding | Speaker analysis | Raw and refined DER |
+| --- | --- | ---: | ---: |
+| 180 s, CPU before and after screen | 2 + 2 threads | 8.81 and 8.86 s | 63.29% |
+| 180 s, CPU | 4 + 4 threads | 5.92 s | 63.29% |
+| 180 s, CPU | 1 + 2 threads | 9.37 s | 63.29% |
+| 180 s, CoreML segmentation request | 2 + 2 threads | 9.02 s | 63.29% |
+| 180 s, CoreML embedding request | 2 + 2 threads | Stopped at 1,300,398,080 B RSS | — |
+| 26 min, CPU | 2 + 2 threads | 73.20 s | 35.20% |
+| 26 min, CPU | 4 + 4 threads | 52.92 s | 35.20% |
+
+The full 4-thread pair processed 461 turns with identical start times, end
+times and speaker IDs. The largest raw confidence difference was 1.57e-7.
+Sampled tree RSS was 423,854,080 B with two threads and 456,491,008 B with four.
+Including preparation and refinement, the probe wall time fell from 76.39 to
+56.52 s. CoreML node assignment was not inspected. The CoreML request with
+the embedding model exceeded the probe's 1,200 MiB cap.
+
+The native adapter now uses four threads for both stages on arm64 macOS. Full
+audio SHA-256 is `7312be8c5c34e2cfc5b53812010449023a8c5648565e1908080d481216710c9e`
+and reference SHA-256 is `0a9e926d680341ac3cb517b59431c29cdc8c672613bcd4ed60d38a218725bdec`.
+Probes and logs are under `.cache/evaluation/native-acceleration-20261217/`.
+
+### Encoder-only Flash Attention paired Q5 screen (2026-12-17)
+
+The earlier initialization screen's encoder-only change was applied to the
+pinned Whisper source in a local test build. Both native CLI builds used
+Whisper Turbo Q5, Pyannote and ERes2Net with two CPU threads per model, and
+acoustic DTW timing. The offline file task ran with observed memory pressure
+level 1. The AliMeeting reference included all annotated words or utterances
+ending within the 180 s prefix.
+
+| Input | Baseline / encoder Flash wall time | Baseline / encoder Flash CER |
+| --- | ---: | ---: |
+| ASCEND mixed, 75.48 s | 16.86 / 14.28 s | 146/419 (34.84%) / 142/419 (33.89%) |
+| AliMeeting prefix, 180 s | 41.27 / 35.86 s | 375/925 (40.54%) / 356/925 (38.49%) |
+
+The logged encoder compute allocation was 216.15 MB in baseline and 67.31 MB
+in the experiment. Sampled tree RSS moved from 954.4 to 1,084.0 MB on ASCEND
+and from 1,124.1 to 1,112.8 MB on AliMeeting. ASCEND delivered paragraph DER
+moved from 21.153% to 21.186%. Decoder text and timing differed, so this is a
+candidate for broader paired quality and timing verification. It is currently
+an evaluation build. The build patch, transcripts, and scores are under
+`.cache/evaluation/native-acceleration-20261217/`.

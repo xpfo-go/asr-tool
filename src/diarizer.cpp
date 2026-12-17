@@ -14,6 +14,12 @@
 
 namespace {
 
+#if defined(__APPLE__) && defined(__aarch64__)
+constexpr int kDiarizationThreads = 4;
+#else
+constexpr int kDiarizationThreads = 2;
+#endif
+
 struct ProgressReport {
     const SpeakerProgressSink& sink;
     int last_logged = -10;
@@ -66,10 +72,10 @@ std::vector<SpeakerTurn> diarize(PcmView samples,
     SherpaOnnxOfflineSpeakerDiarizationConfig config{};
     config.segmentation.pyannote.model = segmentation.c_str();
     config.segmentation.pyannote.window_shift_ratio = 0.5f;
-    config.segmentation.num_threads = 2;
+    config.segmentation.num_threads = kDiarizationThreads;
     config.segmentation.provider = "cpu";
     config.embedding.model = embedding.c_str();
-    config.embedding.num_threads = 2;
+    config.embedding.num_threads = kDiarizationThreads;
     config.embedding.provider = "cpu";
     config.clustering.num_clusters = -1;
     config.clustering.threshold = updated_embedding ? 1.05f : 0.6f;

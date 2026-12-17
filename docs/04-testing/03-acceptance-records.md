@@ -734,3 +734,7 @@ COR-01 与 COR-02 的固定 12 段 ASCEND 对照使用相同模型和缓存设�
 在 M2 Pro、16 GB 上禁网回放 60 分钟 ASCEND 拼接录音。旧候选 `5783595` 的原生 CLI 使用真实 FFmpeg、Silero、Pyannote、ERes2Net 和 Whisper Turbo Q5。MCP 在转写时查到 9/167 个窗口，在 86/167 时请求取消。运行共 486.48 秒，已超过 360 秒开发目标，未生成完整稿。CLI 返回 130，暂存目录清理，另行取稿被拒绝。MCP 取消调用 0.023 秒返回，这个时间仅涵盖状态更新。
 
 运行中观测到的系统内存压力均为 2 级。六分钟后另起短回放验证新进度阶段，两次回放有时间重叠。该开发回放定位长任务耗时和验证取消路径。正式 60 分钟和 120 分钟交付测试仍需独占测量。日志、状态和取消响应保存在 `.cache/evaluation/long-model-progress-20261217/`。 [Benchmark 口径](04-benchmark.md#计分与计时)
+
+### 2026-12-17 Apple Silicon 说话人分析提速
+
+M2 Pro 上的 26 分钟 AliMeeting 禁网对照中，Pyannote 与 ERes2Net 各使用 4 线程后，说话人分析从 73.20 秒降至 52.92 秒。461 个区间与标签一致，DER 均为 35.20%。完整 18 项 CTest 通过。使用新候选重放 75.48 秒 ASCEND 文件，输出 JSON 与 2 线程对照一致。MCP 查询到说话人进度 1/16，CLI 完成 4/4 个转写窗口后交稿，终态可查询。新候选 SHA-256 为 `e36ada498e75942ddd601c60fd3bb50fffd6af26b532bce85ad3d2d240c4a293`。 [研究记录](../EVALUATION.md#apple-silicon-speaker-analysis-threads-2026-12-17)
