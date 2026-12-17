@@ -39,7 +39,7 @@
 
 ### macOS 文件完整交付计时
 
-准备本机模型，在含 `tests/evaluation/requirements.txt` 依赖的 Python 环境中运行。输出目录须为新目录。
+准备本机模型和 FFmpeg，在含 `tests/evaluation/requirements.txt` 依赖的 Python 环境中运行。选用一个可读取时长的单音轨输入。输出目录须为新目录。
 
 ```bash
 python tests/evaluation/file_delivery.py \
@@ -48,4 +48,6 @@ python tests/evaluation/file_delivery.py \
   --output .cache/evaluation/delivery-mtg01
 ```
 
-脚本禁网提交独立文件任务，通过 `task result` 取回稿件并严格校验 UTF-8、JSON 和原音指纹后结束计时。目录保留 `run.log`、`transcript.json` 和 `report.json`。报告包含总交付时间、处理时长、资源采样和二进制指纹。稿件时长四舍五入到秒后等于 3,600 或 7,200 时，报告对应的时限结果。使用足长录音独立核对时长，拼接素材的报告用于开发性能对照。
+脚本在计时前用 `ffprobe` 读取输入音轨时长。输入时长四舍五入到秒后等于 3,600 或 7,200 时，报告对应的时限结果。脚本禁网提交独立文件任务，通过 `task result` 取回稿件，校验 UTF-8、JSON、原音指纹、段落 ID 和回听区间后结束计时。稿件和输入时长相差超过 0.5 秒时，本次测量失败。
+
+目录保留 `run.log`、`transcript.json` 和 `report.json`。报告包含总交付时间、输入与稿件时长、资源采样和二进制指纹。拼接素材的报告用于开发性能对照。用真实会议和独立人工参考验证内容完整率及回听表现。

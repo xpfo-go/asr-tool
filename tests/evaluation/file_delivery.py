@@ -13,8 +13,46 @@ import time
 from provenance import memory_pressure_level, run_measured, sha256
 
 
+OFFLINE = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
+
+
 def reject_json_constant(value):
     raise ValueError(f"Transcript contains a non-finite JSON number: {value}")
+
+
+def read_input_duration(audio):
+    metadata = json.loads(subprocess.check_output([
+        *OFFLINE, "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+        "-select_streams", "a", "-show_entries", "stream=duration", "-of", "json", str(audio),
+    ], timeout=30))
+    tracks = metadata["streams"]
+    if len(tracks) != 1:
+        raise ValueError("Expected one input audio track for delivery measurement")
+    duration = float(tracks[0].get("duration", "nan"))
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Cannot determine the input audio duration from stream metadata")
+    return duration
+
+
+def validate_transcript(transcript, audio_hash, input_duration):
+    if transcript["source"]["sha256"] != audio_hash:
+        raise ValueError("Transcript source does not match the submitted recording")
+    duration = transcript["duration"]
+    if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
+        raise ValueError("The completed task has an invalid recording duration")
+    # Container timing can differ slightly from the decoded PCM due to codec padding.
+    if abs(duration - input_duration) > 0.5:
+        raise ValueError("Transcript duration does not match the input audio")
+    paragraphs = transcript["paragraphs"]
+    if not isinstance(paragraphs, list) or not any(paragraph["text"].strip() for paragraph in paragraphs):
+        raise ValueError("The completed task contains no transcript text")
+    source_end = math.floor(duration * 1000 + 0.5)
+    for index, paragraph in enumerate(paragraphs):
+        start, end = paragraph["start_ms"], paragraph["end_ms"]
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= source_end:
+            raise ValueError(f"Invalid paragraph interval at index {index}")
+        if type(paragraph["id"]) is not int or paragraph["id"] != index:
+            raise ValueError(f"Invalid paragraph ID at index {index}")
 
 
 def measure_file_delivery(binary, audio, output):
@@ -25,9 +63,10 @@ def measure_file_delivery(binary, audio, output):
     output = output.resolve()
     binary_hash = sha256(binary)
     audio_hash = sha256(audio)
+    input_duration = read_input_duration(audio)
     output.mkdir()
 
-    command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
+    command = [*OFFLINE,
                "/usr/bin/env", f"ASR_TASK_DIRECTORY={output / 'tasks'}", str(binary), "task"]
     pressure_before = memory_pressure_level()
     log_path = output / "run.log"
@@ -46,19 +85,12 @@ def measure_file_delivery(binary, audio, output):
     raw = subprocess.check_output(command + ["result", task_id], timeout=30)
     (output / "transcript.json").write_bytes(raw)
     transcript = json.loads(raw.decode("utf-8", errors="strict"), parse_constant=reject_json_constant)
-    if transcript["source"]["sha256"] != audio_hash:
-        raise ValueError("Transcript source does not match the submitted recording")
-    paragraphs = transcript["paragraphs"]
-    if not isinstance(paragraphs, list) or not any(paragraph["text"].strip() for paragraph in paragraphs):
-        raise ValueError("The completed task contains no transcript text")
-    duration = transcript["duration"]
-    if type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0:
-        raise ValueError("The completed task has an invalid recording duration")
+    validate_transcript(transcript, audio_hash, input_duration)
     delivery_seconds = time.monotonic() - started
 
     if sha256(binary) != binary_hash or sha256(audio) != audio_hash:
         raise ValueError("The binary or recording changed during measurement")
-    limit = {3600: 360, 7200: 900}.get(round(duration))
+    limit = {3600: 360, 7200: 900}.get(round(input_duration))
     report = {
         "task_id": task_id,
         "binary_sha256": binary_hash,
@@ -67,12 +99,13 @@ def measure_file_delivery(binary, audio, output):
         "model": transcript["model"],
         "decoding_settings": transcript["decoding_settings"],
         "platform": platform.platform(),
-        "duration_seconds": duration,
-        "paragraph_count": len(paragraphs),
+        "input_duration_seconds": input_duration,
+        "duration_seconds": transcript["duration"],
+        "paragraph_count": len(transcript["paragraphs"]),
         "delivery_seconds": delivery_seconds,
         "delivery_limit_seconds": limit,
         "within_delivery_limit": None if limit is None else delivery_seconds <= limit,
-        "realtime_factor": delivery_seconds / duration,
+        "realtime_factor": delivery_seconds / input_duration,
         "memory_pressure_before": pressure_before,
         "memory_pressure_after": memory_pressure_level(),
         "resources": resources,
