@@ -5353,9 +5353,19 @@ The task delivered 928 paragraphs in 781.93 seconds with no measured sleep,
 above the 360-second limit. Peak sampled process-tree RSS was 1,162,625,024
 bytes. The earlier 503.29-second result used the same recording in a separate
 session with a five-beam build, a different speaker-thread count and different
-host conditions. The two figures serve as separate performance observations.
-A controlled full-hour pair remains necessary to quantify the beam change on
-this workload. See `hour-beam3-embedding6/report.json` beside the meeting pair.
+host conditions. See `hour-beam3-embedding6/report.json` beside the meeting pair.
+
+On December 18 the five-beam build ran the same 60-minute input with the same
+Turbo Q5 model, Metal and 4/6 speaker threads. It delivered 929 paragraphs in
+504.41 seconds, 144.41 seconds beyond the 360-second limit. The corresponding
+three-beam run took 781.93 seconds. Neither measured system sleep. Both
+reported memory pressure level 1 at the start and end. The runs were sequential
+and host activity was not controlled. The speaker timelines agree exactly.
+The draft texts and paragraphs differ, and the concatenation has no independent
+acceptance reference. One full-hour run per build cannot establish why the
+time differed. The preferred retry width remains open. See `hour-pair.json`
+(SHA-256 `871d8ee8e1291451527b01f90956725fd47a503a8634451cc725be9fa6119aa8`)
+and the individual reports under `.cache/evaluation/beam3-embedding6-20261217/`.
 
 ### Real-model translation queue saturation check (2026-12-17)
 
@@ -5422,3 +5432,17 @@ counts as insertions. The results do not support using this linking rule
 without stronger evidence. The scripts, score and timing inputs are under
 `.cache/evaluation/separation-speaker-link-20261217/`. Report SHA-256 is
 `9be44ce178f732ead5100d4908fb946d0635c434e9e0c3ff190e376e814fd372`.
+
+### Paused Qwen3-ASR MLX quantization comparison (2026-12-18)
+
+The 4-bit and 8-bit Qwen3-ASR 0.6B pair is prepared for the ASCEND mixed
+development recording and two R8007 controlled excerpts. ModelScope supplied
+the 8-bit file manifest through the local port 7890 proxy. The download and
+queued comparison were stopped before inference. The cache preserves
+267,874,304 of 1,006,229,426 model bytes in `q8/model.safetensors.part`.
+The expected complete SHA-256 is
+`b5bfe4abc1b4c6e58b633096682ec2b6297298add1527119936107d211adf0e8`.
+When work resumes, `download.sh` resumes and verifies the files. Then
+`compare.py` runs both candidates offline under the existing memory guard.
+Both scripts and the file manifest are under
+`.cache/evaluation/qwen3-asr-mlx-quant-20261218/`.

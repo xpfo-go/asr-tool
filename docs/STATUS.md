@@ -1,12 +1,12 @@
 # 当前进度
 
-2026-12-17 · CLI 已发布版本为 `v2.0.0-rc.2`。macOS 开发分支已跑通公开音频的文件交付、桌面保存和实时回放。困难会议文字与归属、长文件交付、真实麦克风、纠错收益、双语长会和 Agent 独立使用均有待验收。 [CLI 发布说明](releases/v2.0.0-rc.2.md) · [产品硬指标](01-requirements/02-product-goals.md) · [候选验收记录](04-testing/03-acceptance-records.md)
+2026-12-18 · 研究已暂停。CLI 已发布版本为 `v2.0.0-rc.2`。macOS 开发分支已跑通公开音频的文件交付、桌面保存和实时回放。困难会议文字与归属、长文件交付、真实麦克风、纠错收益、双语长会和 Agent 独立使用均有待验收。 [CLI 发布说明](releases/v2.0.0-rc.2.md) · [产品硬指标](01-requirements/02-product-goals.md) · [候选验收记录](04-testing/03-acceptance-records.md)
 
 | 工作项 | 当前进度与证据 | 尚待完成 |
 | --- | --- | --- |
 | CLI 文件转写与转写 Skill | 候选在禁网环境通过 S1 的四种输出。新构建默认 Metal，ASCEND 独立混说 7/7 组与旧 Metal 基线逐段一致，加权 CER 为 14.84%，目标 ≤10%，最差组为 53.82%。开发集 Whisper Metal 为 23.96%，Core ML 为 35.91%。VAD 0.15 开发候选为 26.79%（1704/6361），比 0.5 基线多 180 个字符错误，已拒绝。FireRed AED gap beam3 为 12.64%（804/6361）；请求 CoreML 的 FireRed 短窗口与 CPU 对照文本一致，但 RSS 和单窗耗时更高，实际 provider 分配未确认 | 改进识别率与资源表现，在开发集复现改进并用独立验收组确认收益 |
 | CLI 会议归属 | R8007 远场开发录音的三束候选成稿 CER 为 54.31%，段落归属 DER 为 79.49%。段落已有标签时，重叠标记和说话人现在会在桌面和文本导出同时显示 | 困难组目标 CER ≤15%、DER ≤20%。继续验证同时发言的文字恢复、归属及回听。 [整场对照](EVALUATION.md#three--versus-five-beam-retry-on-the-complete-r8007-meeting-2026-12-17) · [输出回归](04-testing/03-acceptance-records.md#2026-12-17-重叠发言的说话人显示) |
-| 完整交付时长 | 一小时 ASCEND 拼接回放最新用时 781.93 秒，目标为 360 秒。两小时五束开发回放为 939.24 秒，目标为 900 秒 | 同条件比较候选并测阶段耗时。用足长独立会议验收。 [一小时回放](EVALUATION.md#three--versus-five-beam-retry-on-the-complete-r8007-meeting-2026-12-17) · [两小时回放](04-testing/03-acceptance-records.md#2026-12-17-120-分钟拼接录音完整交付) |
+| 完整交付时长 | 同一小时 ASCEND 拼接输入，五束 504.41 秒，三束 781.93 秒，目标 360 秒。两小时五束开发回放为 939.24 秒，目标 900 秒 | 在稳定条件下测预处理、首轮识别和复核。用足长独立会议验收。 [一小时回放](EVALUATION.md#three--versus-five-beam-retry-on-the-complete-r8007-meeting-2026-12-17) · [两小时回放](04-testing/03-acceptance-records.md#2026-12-17-120-分钟拼接录音完整交付) |
 | CLI 麦克风实时模式 | 入口和 JSONL 已存在，有公开混合音频回放记录 | 当前候选用真实麦克风和 `Ctrl-C` 执行 `LIVE-01`。 [历史实时回放](EVALUATION.md#rc-live-replay-with-matching-review-policy) |
 | macOS 桌面 App | 桌面 JSON 可在重启后重新打开。公开音频用例已验证搬迁、Agent 截取与原音指纹 | 实测多人会议的发言归属与段落回听，继续执行真实设备听写用例。 [桌面使用](../macos/README.md) · [原音契约](03-design/01-runtime-contracts.md#按段落截取原音) |
 | Agent 与 MCP | 禁网验证 CLI 与 MCP 共用任务 ID，完成授权提交、跨入口取消、重试及取稿。既有只读稿件和原音引用回归通过 | 接入常驻引擎，验证十项 Agent 场景与真实长会议。 [MCP 任务](03-design/01-runtime-contracts.md#mcp-文件任务) |
@@ -140,9 +140,10 @@ JSON 输出在发布前拒绝超出原录音时长的段落，真实音频导出
 
 ## 下一轮顺序
 
-1. 用冻结会议和人工参考核对正文、时间和发言归属。两场开发录音的单说话人时间线 DER 下界为 27.21% 和 43.97%。三路 SepFormer 筛查增加了文字错误，MossFormer2 的声纹关联在部分片段错归。下一组候选应继续核对多路文字恢复、归属、单人区段插入和完整交付耗时。 [归属上限诊断](EVALUATION.md#single-speaker-paragraph-der-bound-on-two-far-field-meetings-2026-12-17) · [三路分离筛查](EVALUATION.md#sepformer-wsj0-3mix-on-short-far-field-mandarin-clips-2026-12-17)
-2. 用同一份多人会议稿核对发言归属、时间范围与段落回听，并使用独立录音验证候选。
-3. 用真实麦克风验证听写和本地纠错，再做实时双语字幕。对照首段、定稿、质量和故障回退指标。
+1. **文件交付。** 用同一录音和同一设备条件复测预处理、首轮解码和复核耗时，结合出稿质量缩小与 360 秒和 900 秒目标的差距。冻结候选后用两种足长独立录音验收。
+2. **会议文字与归属。** 比较已准备的 Qwen3-ASR 量化候选和现有基线。用冻结会议验证重叠发言的文字恢复、全场归属和回听。同一时刻只保留一名说话人时，两场远场开发会议的 DER 下界为 27.21% 和 43.97%。现有三路 SepFormer 筛查及 MossFormer2 声纹关联均有回归。 [量化比较交接](EVALUATION.md#paused-qwen3-asr-mlx-quantization-comparison-2026-12-18) · [归属诊断](EVALUATION.md#single-speaker-paragraph-der-bound-on-two-far-field-meetings-2026-12-17)
+3. **听写、纠错与翻译。** 用真实麦克风测 400 轮听写和 2 小时实时转写。用固定原稿测本地纠错净收益、误改和额外时延。用 60 分钟中英双向会话测首版、定稿、漏译和关键事实。
+4. **独立使用。** 让首次使用者完成选文件、出稿和回听，让 Agent 仅凭公开文档完成十项任务。覆盖成功、预期失败、取消、重试及原音定位。
 
 [产品目标](01-requirements/02-product-goals.md) · [目标架构](02-architecture/03-target-architecture.md) · [验收标准](04-testing/01-acceptance-criteria.md) · [Benchmark](04-testing/04-benchmark.md) · [现有实现重构方案](02-architecture/02-refactoring-plan.md)
 
