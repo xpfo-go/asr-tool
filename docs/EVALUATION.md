@@ -5063,3 +5063,29 @@ The result covers the original PCM and one VAD pass. The two-pass file
 pipeline and audio with different recording conditions remain unmeasured.
 Sources and paired logs are retained with `vad-threads-60m-summary.json`
 in `.cache/evaluation/retry-policy-20261217/`.
+
+### Flash Attention and three-beam retry on a complete meeting (2026-12-17)
+
+Two network-denied file tasks processed the complete 26-minute, 13.85-second
+far-field Mandarin meeting `R8001_M8004_MS801-full-dev`. The pair used the
+same Turbo Q5 model, speaker analysis, source audio and reference. The
+candidate enabled encoder-only Flash Attention and used three instead of
+five beams during retries. Memory pressure remained at level 2.
+
+| Build | Complete draft | First pass | Deferred review | Paragraph CER | Paragraph DER |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Current | 280.82 s | 133.91 s | 71.94 s | 5,871/10,715 | 63.79% |
+| Encoder Flash and three beams | 240.97 s | 105.79 s | 57.07 s | 5,856/10,715 | 64.63% |
+
+Both runs analyzed 68 windows, accepted no text corrections and scored
+35.16% raw diarization DER. The final paragraphs had 61.53% missed speaker
+time on the baseline and 62.47% on the candidate. This pair traded 0.84
+percentage points of paragraph DER for 39.85 seconds of wall time and 15
+fewer character errors. The difficult-meeting targets are CER at most 15%
+and DER at most 20%. The combined candidate stays experimental. Separate
+branches of the same probe compare the encoder and beam changes in isolation.
+
+The input SHA-256 is `7312be8c5c34e2cfc5b53812010449023a8c5648565e1908080d481216710c9e`.
+The candidate SHA-256 is `a915fadf828af753530477337f84d46fb9d0bb6ddf57a4273af8e14f1533850f`.
+See `meeting.py` and the two `ali-R8001_M8004_MS801-full-dev-meeting-*-summary.json`
+files in `.cache/evaluation/retry-policy-20261217/`.
