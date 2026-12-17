@@ -5214,3 +5214,19 @@ matching the published 1,630–11,330 ms interval.
 
 Sources, identities, speaker timelines and CLI reports are under
 `.cache/evaluation/speaker-thread-screen-20261217/`.
+
+### Final translations under queue saturation (2026-12-17)
+
+A controlled worker held a translation in flight while the queue contained a
+final source and a candidate. The previous adapter reported
+`translation_queue_full` for the next final source. The adapter now expires
+overdue entries before checking capacity and uses the oldest waiting candidate
+slot for that final source. It reports the displaced source revision and
+retains both source texts. If every waiting item is final, overflow is
+reported for the new request.
+
+The regression reproduced the wrong overload event before the change and
+verified delivery of all three final translations after it. A final revision
+of the displaced candidate also translated successfully. The live translation
+suite passed all 31 tests. This test exercises queue admission and source
+revision handling with controlled worker responses.

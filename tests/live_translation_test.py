@@ -466,6 +466,32 @@ class LiveTranslationTests(unittest.TestCase):
         self.release.set()
         self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated second' for x in xs)))
 
+    def test_full_queue_keeps_final_and_reports_displaced_candidate(self):
+        self.service.pending_limit = 2
+        self.service.accept(event(1, 'old', 'final'))
+        self.assertTrue(self.started.wait(3))
+        earlier_final = dict(event(1, 'earlier final', 'final'), utterance_id=2)
+        waiting_candidate = dict(event(1, 'waiting candidate'), utterance_id=3)
+        incoming_final = dict(event(1, 'incoming final', 'final'), utterance_id=4)
+        for source in (earlier_final, waiting_candidate, incoming_final):
+            self.service.accept(source)
+
+        errors = [x for x in self.events if x['type'] == 'translation_error']
+        self.assertEqual([(x['utterance_id'], x['source_revision'], x['reason']) for x in errors],
+                         [(3, 1, 'translation_queue_full')])
+        self.assertIn(waiting_candidate, self.events)
+        self.assertIn(incoming_final, self.events)
+        self.release.set()
+        self.assertTrue(self.wait_for(lambda xs: any(x.get('text') == 'translated incoming final' for x in xs)))
+        translations = [x for x in self.events if x['type'] == 'translation']
+        self.assertEqual([(x['utterance_id'], x['status']) for x in translations],
+                         [(1, 'final'), (2, 'final'), (4, 'final')])
+        self.service.accept(dict(event(2, 'waiting candidate', 'final'), utterance_id=3))
+        self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation' and
+                                                    x['utterance_id'] == 3 and
+                                                    x['source_revision'] == 2 and
+                                                    x['status'] == 'final' for x in xs)))
+
     def test_queue_time_counts_toward_translation_deadline(self):
         self.service.close(timeout=0)
         self.events.clear()

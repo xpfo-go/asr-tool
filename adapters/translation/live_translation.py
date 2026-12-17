@@ -304,7 +304,15 @@ class LiveTranslation:
                     self._restart_failed_worker()
                 if self.failed:
                     self._error(event, 'translation_unavailable')
-                elif len(self.pending) >= self.pending_limit:
+                    return
+                if len(self.pending) >= self.pending_limit:
+                    self._expire_pending(time.monotonic())
+                if len(self.pending) >= self.pending_limit and event['type'] == 'final':
+                    preview = next((key for key, pending in self.pending.items()
+                                    if pending['type'] != 'final'), None)
+                    if preview is not None:
+                        self._error(self.pending.pop(preview), 'translation_queue_full')
+                if len(self.pending) >= self.pending_limit:
                     self._error(event, 'translation_queue_full')
                 else:
                     self.pending[utterance] = event
