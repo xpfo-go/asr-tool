@@ -4673,3 +4673,54 @@ Replay scripts, source checksums, logs and the scored transcript are under
 `.cache/evaluation/whisper-q5-mapped-replay-20261217/`,
 `.cache/evaluation/whisper-q8-mapped-replay-20261217/` and
 `.cache/evaluation/whisper-q5-encoder-flash-mapped-20261217/`.
+
+### Mixed-language terminology control on ASCEND (2026-12-17)
+
+The AGT-01 development replay used the 48.50–64.75 s interval of
+`ascend-spk7-ses1-mixed-dev`. The interval contains one reference occurrence
+of `Hong Kong`, two of `postcard` and one of `台湾`. Match English terms
+case-insensitively and accept the traditional spelling of `台湾`. Score the
+full interval against the timed dataset annotation using the project CER and
+English WER metrics. The parent audio SHA-256 is
+`a0a9bb7e4bb1bf3abe479ddaba06084aa0d060eb8e6096a937a7e49870bf1eb6` and the
+clip SHA-256 is `e6af42014ebaaad433d8f63a2185b4489bda33e435b9631e144af8e3e01ac69c`.
+
+The network-denied CLI used Whisper Turbo Q5_0, automatic language selection
+and `--no-speakers` on M2 Pro with 16 GB. Baseline CLI SHA-256 is
+`81382e9bb2c0c8e7a08f7825b23d8bee8ebbb07f293b2f8e606d1c1a553daf4e`.
+
+| Condition | Reference term occurrences matched | CER | English WER | Wall time |
+| --- | --- | --- | --- | --- |
+| No prompt | 4/4 | 10/93 (10.75%) | 1/13 (7.69%) | 3.89 s |
+| `-p 'Hong Kong、postcard、台湾'` | Pending | Pending | Pending | Stopped after 1.03 s |
+
+The baseline peaked at 847,757,312 bytes of sampled process-tree RSS and
+pressure level 1. The prompted run reached decoder initialization before
+the evaluator stopped it at pressure level 2 with 769,261,568 bytes sampled
+RSS. The unprompted control already matched all four occurrences and still
+misrecognized other words. This clip can establish whether the hint run
+preserves these terms and affects nearby text. Measuring term recall gains
+requires a separate annotated set containing baseline misses.
+
+Logs, cropped fixture provenance and the paired runner are under
+`.cache/evaluation/agent-terminology-20261217/`. Run its `run.py` with
+`prompt` and an unused trial number to resume the same pair.
+
+### Qwen3 0.6B Q4 correction candidate (2026-12-17)
+
+The Unsloth Q4_K_M conversion of Qwen3 0.6B is 396,705,472 bytes, 38.0%
+smaller than the Q8_0 weight. The download used ModelScope through the local
+port 7890 proxy. The file revision is `6091bc857fe0dffa19c581a7ccc7def1b126ff54`
+and verified SHA-256 is
+`ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a`.
+The model card declares Apache-2.0. [Model card](https://www.modelscope.cn/models/unsloth/Qwen3-0.6B-GGUF)
+
+The guarded Ollama import and MCP measurement did not start while host
+memory pressure was at level 2. Weight size is a disk measurement. Resident
+memory, correction quality and latency remain to be measured. The model,
+Ollama configuration and replay script are under
+`.cache/evaluation/qwen06-q4-correction-20261217/`. Once pressure returns to
+level 1, run `measure.py create 1` and `measure.py integrated 1` with the
+evaluation Python. The integrated probe uses the CoVoST 2 clip 681 ASR draft
+and checks original-byte preservation and paragraph identity. The frozen
+ASCEND correction set is still required to measure net benefit.

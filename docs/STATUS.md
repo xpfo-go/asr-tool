@@ -186,3 +186,7 @@ Agent 可对已完成任务显式发起本机纠错并取得独立校对稿。�
 AGT-01 十项开发回放中，七项取得实测证据，术语识别、真实模型纠错和长任务窗口进度取得部分证据。Q5 完成普通文件和中断后重试，原生 60 分钟拼接录音在 VAD 阶段跨入口取消后 3.16 秒退出。独立 Agent 仅凭公开说明的验收待执行。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-agt-01-十项操作回放)
 
 60 分钟拼接录音的真实 VAD 回放中，CLI 进度流、CLI 查询和 MCP 查询都报告准备阶段。从 MCP 取消后 3.18 秒退出并清理暂存。桌面显示「正在准备录音」，55 项 Swift 测试通过。真实长录音的窗口进度和完整成稿待测。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-长录音准备状态和跨入口取消)
+
+真实 Whisper Q5 在 ASCEND 16.25 秒混说片段的无提示对照中命中全部 4 次目标词，CER 为 10.75%。带提示的配对运行触发本机内存压力保护，提示收益待测。 [术语研究](EVALUATION.md#mixed-language-terminology-control-on-ascend-2026-12-17)
+
+本机纠错新增币种和星期校验，听写与会议稿共用，Swift 55 项通过。Qwen3 0.6B Q4 候选已通过本机代理下载并核对 SHA-256，等待本机内存压力恢复后测量。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-本机纠错保留币种和星期) · [模型研究](EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
