@@ -4523,3 +4523,37 @@ before the model can be considered for default use.
 
 The conversion patch, scripts, integrity check and all logs are retained
 under `.cache/evaluation/whisper-local-q5-20261217/`.
+
+### Reading file PCM by decode window (2026-12-17)
+
+After the two VAD passes and speaker processing, the file pipeline releases
+its full-length PCM vector. It retains the normalized temporary WAV and
+reads only the samples requested by each decode window into a reusable
+buffer. An immediate retry reuses the current samples. A later review seeks
+back to the same range. The existing VAD and speaker adapters still receive
+full-length PCM during preprocessing.
+
+The paired probes used `b8acaa0` as the baseline and ran with networking
+denied, real FFmpeg, a deterministic decoder substitute and a 192 MiB
+sampled process-tree RSS cap. The 600-second synthetic audio used fixed speech
+ranges around the beginning, middle and end. The 75.48-second public ASCEND
+recording used the actual Silero VAD. Both pairs matched in sample counts,
+PCM hashes, segment text and times for every primary and review window.
+
+| Measurement | Baseline | Candidate |
+| --- | ---: | ---: |
+| 600-second synthetic probe, heap in use | 48,257,856 B | 11,850,464 B |
+| 75.48-second ASCEND probe, sampled process-tree peak RSS | 57,638,912 B | 76,021,760 B |
+
+The synthetic probe had six decode calls, each with roughly 36.4 MB less
+heap in use. Host memory pressure was at level 2 before and after all four
+bounded probes, and process-tree RSS varied across runs. The latest ASCEND
+probe had no observed peak RSS improvement. The full-model comparison and
+the 60- and 120-minute delivery gates remain open.
+
+The WAV reader regression covers backward seeks, requests past data into
+trailing metadata, truncation, cursor position and cancellation. The file
+test checks normalized PCM for both decode passes and original PCM for
+speaker processing. All 17 CTest entries passed. Build and measurement
+scripts, input SHA-256 values, per-window hashes and resource records are in
+`.cache/evaluation/file-decode-window-io-20261217/`.

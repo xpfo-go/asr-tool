@@ -264,25 +264,24 @@ AudioChunk AudioReader::read_chunk() {
 
     const size_t remaining = impl_->data_size / sizeof(float) - impl_->total_samples_read;
     const size_t requested = std::min(CHUNK_SAMPLES, remaining);
-    chunk.samples.resize(requested);
-    size_t total_read = 0;
-
-    while (total_read < requested) {
-        size_t to_read = requested - total_read;
-        size_t frames_read =
-            std::fread(chunk.samples.data() + total_read, sizeof(float),
-                       to_read, impl_->file);
-        total_read += frames_read;
-
-        if (std::ferror(impl_->file) || frames_read == 0)
-            throw std::runtime_error("读取音频失败或 WAV 数据被截断");
-    }
-
-    // 调整到实际读取的大小
-    chunk.samples.resize(total_read);
     chunk.offset_ms =
         static_cast<double>(impl_->total_samples_read) / SAMPLE_RATE * 1000.0;
-    impl_->total_samples_read += total_read;
+    chunk.samples.resize(requested);
+    read_samples(chunk.samples.data(), requested);
+    return chunk;
+}
+
+void AudioReader::read_samples(float* samples, size_t count) {
+    size_t total_read = 0;
+    while (total_read < count) {
+        const size_t frames_read =
+            std::fread(samples + total_read, sizeof(float), count - total_read, impl_->file);
+        if (std::ferror(impl_->file) || frames_read == 0)
+            throw std::runtime_error("读取音频失败或 WAV 数据被截断");
+        total_read += frames_read;
+    }
+
+    impl_->total_samples_read += count;
     impl_->eof = impl_->total_samples_read == impl_->data_size / sizeof(float);
 
     // 更新已处理时长
@@ -291,18 +290,44 @@ AudioChunk AudioReader::read_chunk() {
 
     // 同步 EOF 状态（允许返回最后一个非空分块）
     eof_ = impl_->eof;
+}
 
-    return chunk;
+void AudioReader::seek_sample(size_t index) {
+    if (std::fsetpos(impl_->file, &impl_->data_start) != 0)
+        throw std::runtime_error("Could not return to WAV sample data");
+    if (index != 0) {
+#ifdef _WIN32
+        const int status = _fseeki64(impl_->file, static_cast<long long>(index * sizeof(float)), SEEK_CUR);
+#else
+        const int status = ::fseeko(impl_->file, static_cast<off_t>(index * sizeof(float)), SEEK_CUR);
+#endif
+        if (status != 0) throw std::runtime_error("Could not seek to WAV sample range");
+    }
+    std::clearerr(impl_->file);
+    impl_->total_samples_read = index;
+    impl_->eof = index == impl_->data_size / sizeof(float);
+    eof_ = impl_->eof;
+    processed_seconds_ = static_cast<double>(index) / SAMPLE_RATE;
 }
 
 void AudioReader::rewind() {
-    if (std::fsetpos(impl_->file, &impl_->data_start) != 0)
-        throw std::runtime_error("Could not return to WAV sample data");
-    std::clearerr(impl_->file);
-    impl_->total_samples_read = 0;
-    impl_->eof = false;
-    eof_ = false;
-    processed_seconds_ = 0;
+    seek_sample(0);
+}
+
+void AudioReader::read_range_into(size_t begin, size_t count, std::vector<float>& samples,
+                                 const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
+    const size_t total = impl_->data_size / sizeof(float);
+    if (begin > total || count > total - begin)
+        throw std::out_of_range("Sample range exceeds WAV data");
+    seek_sample(begin);
+    samples.resize(count);
+    for (size_t offset = 0; offset < count;) {
+        check_cancelled(cancelled);
+        const size_t step = std::min(CHUNK_SAMPLES, count - offset);
+        read_samples(samples.data() + offset, step);
+        offset += step;
+    }
 }
 
 std::vector<float> AudioReader::read_all(const CancellationCheck& cancelled) {

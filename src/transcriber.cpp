@@ -210,16 +210,17 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         normalized->read_all_into(file_samples, cancelled);
     }
     const auto& samples = offline ? file_samples : live_samples;
+    const size_t sample_count = samples.size();
     TranscriptionResult result;
     result.model_name = impl_->model_path.stem().string();
     result.decoding_settings = impl_->decoding_settings;
     result.decoding_settings.local_token_selection = offline;
-    result.duration_seconds = samples.size() / SAMPLE_RATE;
+    result.duration_seconds = sample_count / SAMPLE_RATE;
     if (!ready_) {
         return result;
     }
     error_message_.clear();
-    if (samples.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) {
+    if (sample_count > static_cast<size_t>((std::numeric_limits<int>::max)())) {
         error_message_ = "Audio exceeds the VAD sample limit; split the recording before transcription";
         return result;
     }
@@ -304,13 +305,9 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
             (void)fprintf(stderr, "[WARN] %s\n", error.c_str());
         }
     }
-    if (offline) {
-        // Speaker processing reads the original audio. Restore the normalized
-        // PCM from the existing conversion before decoding.
-        normalized->rewind();
-        normalized->read_all_into(file_samples, cancelled);
-        normalized.reset();
-    }
+    // VAD and speaker processing need whole audio. Decoding reads each
+    // normalized window on demand, including windows revisited during review.
+    if (offline) std::vector<float>().swap(file_samples);
     check_cancelled(cancelled);
     const bool decoder_ready = prepare_decoder();
     check_cancelled(cancelled);
@@ -320,6 +317,15 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
     if (impl_->decoder->prompt_truncated(impl_->prompt)) {
         result.warnings.push_back("prompt 超过 160 tokens，仅使用末尾术语；请缩短提示文本");
     }
+    std::vector<float> window_samples;
+    const auto load_window = [&](const TimeRange& range) -> std::pair<const float*, int> {
+        const size_t begin = static_cast<size_t>(range.start_ms * SAMPLE_RATE / 1000.0);
+        const size_t end = std::min(sample_count, static_cast<size_t>(range.end_ms * SAMPLE_RATE / 1000.0));
+        const auto count = static_cast<int>(end - begin);
+        if (!offline) return {live_samples.data() + begin, count};
+        normalized->read_range_into(begin, end - begin, window_samples, cancelled);
+        return {window_samples.data(), count};
+    };
     const auto retry_decode = [&](const float* data, int count, const std::string& language,
                                   const SpeechPromptContext& prompt, const DecodingSettings& settings,
                                   bool has_original) {
@@ -345,10 +351,9 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
             history.clear();
         }
         SpeechPromptContext prompt{history, impl_->prompt};
-        const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
-        const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
+        const auto [audio, count] = load_window(window.audio);
         const auto& settings = impl_->decoding_settings;
-        auto decoded = impl_->decoder->decode(samples.data() + begin, static_cast<int>(end - begin),
+        auto decoded = impl_->decoder->decode(audio, count,
                                               impl_->language, prompt, impl_->decoding_settings,
                                               0, previous_language, cancelled);
         ++result.decoded_windows;
@@ -364,9 +369,9 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         const bool local_review = offline && !review && has_weak_token_span(decoded.scores);
         if (review) {
             ++result.retried_windows;
-            auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
-                                            decoded.success ? decoded.language : impl_->language,
-                                            prompt, settings, decoded.success);
+            auto retry = retry_decode(audio, count,
+                                      decoded.success ? decoded.language : impl_->language,
+                                      prompt, settings, decoded.success);
             const bool consistent = has_consistent_text(retry) &&
                 normalize_decoder_timing(retry, window.audio.end_ms - window.audio.start_ms);
             const auto guard = !consistent ? "inconsistent_decode" :
@@ -430,10 +435,9 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         if (saved.local_review) {
             ++result.retried_windows;
             ++result.local_retry_windows;
-            const size_t begin = static_cast<size_t>(window.audio.start_ms * SAMPLE_RATE / 1000.0);
-            const size_t end = std::min(samples.size(), static_cast<size_t>(window.audio.end_ms * SAMPLE_RATE / 1000.0));
+            const auto [audio, count] = load_window(window.audio);
             const auto& settings = impl_->decoding_settings;
-            auto retry = retry_decode(samples.data() + begin, static_cast<int>(end - begin),
+            auto retry = retry_decode(audio, count,
                                       decoded.language, saved.prompt, settings, true);
             const bool consistent = has_consistent_text(retry) &&
                 normalize_decoder_timing(retry, window.audio.end_ms - window.audio.start_ms);

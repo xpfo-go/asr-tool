@@ -79,12 +79,13 @@ public:
           malformed_call_(malformed_call), empty_(empty) {}
     bool is_ready() const override { return true; }
     bool prompt_truncated(const std::string&) const override { return false; }
-    SpeechDecodeResult decode(const float* samples, int, const std::string&, const SpeechPromptContext&,
+    SpeechDecodeResult decode(const float* samples, int count, const std::string&, const SpeechPromptContext&,
                               const DecodingSettings&, int, const std::string&,
                               const CancellationCheck& cancelled) override {
         ++calls;
-        if (file_pcm_storage && (samples != *file_pcm_storage || samples[0] != .5f))
-            throw std::runtime_error("Decoder must see restored normalized PCM in the shared buffer");
+        if (normalized_pcm && (count != 16000 ||
+            !std::all_of(samples, samples + count, [](float sample) { return sample == .5f; })))
+            throw std::runtime_error("Each decode pass must see the complete normalized window");
         if (cancel_during_decode) {
             *cancel_during_decode = true;
             check_cancelled(cancelled);
@@ -122,7 +123,7 @@ public:
     bool throw_retry = false;
     bool cancel_retry = false;
     bool* cancel_during_decode = nullptr;
-    const float** file_pcm_storage = nullptr;
+    bool normalized_pcm = false;
     int invalid_utf8_call = 0;
     int invalid_timing_call = 0;
     int collapsed_tail_call = 0;
@@ -222,13 +223,15 @@ int main(int argc, char** argv) {
         write_fixture(dual_pcm);
         write_fixture(directory.path() / "normalized.wav", .5f);
         const float* storage = nullptr;
-        auto decoder = std::make_unique<Decoder>();
-        decoder->file_pcm_storage = &storage;
+        auto decoder = std::make_unique<Decoder>(false, .9, .9);
+        decoder->normalized_pcm = true;
+        decoder->weak_tokens = true;
         Transcriber file("fake", "auto", "", Backend::CPU, true,
                          std::make_unique<TrackingDetector>(storage), std::move(decoder),
                          std::make_unique<Diarizer>(false, false, .25f));
         const auto result = file.transcribe(dual_pcm);
-        if (!result.success || result.full_text != "hello" || result.speaker_turns.size() != 1 ||
+        if (!result.success || result.full_text != "hello" || result.local_retry_windows != 1 ||
+            result.speaker_turns.size() != 1 ||
             result.speaker_turns[0].speaker != 1)
             throw std::runtime_error("Dual VAD, speaker processing and decoding must receive the right PCM");
     }

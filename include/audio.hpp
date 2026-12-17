@@ -2,6 +2,7 @@
 
 #include "cancellation.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -29,6 +30,9 @@ public:
     std::vector<float> read_all(const CancellationCheck& cancelled = {});
     // Replace samples, reusing available capacity. Read from the data start.
     void read_all_into(std::vector<float>& samples, const CancellationCheck& cancelled = {});
+    // Read a sample range and leave the cursor immediately after it.
+    void read_range_into(std::size_t begin, std::size_t count, std::vector<float>& samples,
+                         const CancellationCheck& cancelled = {});
     // Return to the first PCM sample.
     void rewind();
 
@@ -39,6 +43,8 @@ public:
     double processed_seconds() const { return processed_seconds_; }
 
 private:
+    void seek_sample(std::size_t index);
+    void read_samples(float* samples, std::size_t count);
     struct Impl;
     std::unique_ptr<Impl> impl_;
     bool eof_ = false;

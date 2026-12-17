@@ -58,6 +58,21 @@ int main(int argc, char** argv) {
             first.read_all_into(reused);
             check(reused == chunk.samples && reused.data() == storage && first.is_eof(),
                   "reread must reuse capacity and stop at the original data boundary");
+            first.read_range_into(1, 1, reused);
+            check(reused == std::vector<float>{-.5f} && reused.data() == storage && first.is_eof(),
+                  "range reads must seek to the requested sample and stop before metadata");
+            first.read_range_into(0, 1, reused);
+            check(reused == std::vector<float>{.25f} && first.processed_seconds() == 1.0 / 16000,
+                  "range reads must seek backward and update the sample clock");
+            bool cancelled = false;
+            try { first.read_range_into(0, 1, reused, [] { return true; }); }
+            catch (const OperationCancelled&) { cancelled = true; }
+            check(cancelled && first.read_chunk().samples == std::vector<float>{-.5f},
+                  "cancelled range reads must leave the previous position intact");
+            bool invalid_range = false;
+            try { first.read_range_into(1, 2, reused); }
+            catch (const std::out_of_range&) { invalid_range = true; }
+            check(invalid_range, "reject ranges extending into the trailing WAV metadata");
         }
         const auto normalized = directory.path() / "normalized.wav";
         fixture(normalized, false);
@@ -72,6 +87,13 @@ int main(int argc, char** argv) {
         try { AudioReader reader(input); reader.read_chunk(); }
         catch (const std::runtime_error&) { rejected = true; }
         check(rejected, "chunk API must reject truncated data");
+        rejected = false;
+        try {
+            AudioReader reader(input);
+            std::vector<float> samples;
+            reader.read_range_into(1, 1, samples);
+        } catch (const std::runtime_error&) { rejected = true; }
+        check(rejected, "range API must reject truncated data");
         fixture(input, false, true);
         rejected = false;
         try { AudioReader reader(input); }
