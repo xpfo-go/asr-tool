@@ -434,6 +434,25 @@ void test_output(const std::filesystem::path& directory) {
     check(!ensure_main_model(directory / "missing.bin"), "offline inference cannot download missing model");
 }
 
+void test_overlapping_speaker_output(const std::filesystem::path& directory) {
+    TranscriptionResult result;
+    result.duration_seconds = 3;
+    result.speakers_available = true;
+    result.segments = {{"Alpha.", 0, 2000, 0, true, false, .9, {}},
+                       {"Beta.", 1000, 2100, 1, true, false, .9, {}},
+                       {"Unresolved.", 2500, 3000, -1, true, true, .5, {"overlap"}}};
+    for (const auto format : {OutputFormat::Text, OutputFormat::Srt, OutputFormat::Vtt}) {
+        const auto path = directory / ("overlapping-" + std::to_string(static_cast<int>(format)));
+        check(write_output(result, format, path), "write overlapping speech output");
+        std::ifstream file(path);
+        const std::string content((std::istreambuf_iterator<char>(file)), {});
+        check(content.find("[说话人 1] [重叠发言] Alpha.") != std::string::npos &&
+              content.find("[说话人 2] [重叠发言] Beta.") != std::string::npos &&
+              content.find("[重叠发言] Unresolved.") != std::string::npos,
+              "overlapping speech must retain each known speaker and mark unresolved speech");
+    }
+}
+
 void test_missing_confidence(const std::filesystem::path& directory) {
     TranscriptionResult result;
     result.duration_seconds = 1;
@@ -547,6 +566,7 @@ int main(int argc, char** argv) {
         test_local_selection();
         test_readable_text(directory);
         test_output(directory);
+        test_overlapping_speaker_output(directory);
         test_missing_confidence(directory);
         test_json_source_bounds(directory);
         test_output_edge_cases(directory);

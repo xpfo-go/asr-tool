@@ -252,4 +252,28 @@ final class DictationCoreTests: XCTestCase {
         XCTAssertThrowsError(try MeetingDocument(data: outside))
         XCTAssertThrowsError(try MeetingDocument(data: Data(#"{"segments":[{"text":"旧稿","start":1e30,"end":1e30}]}"#.utf8)))
     }
+
+    func testMeetingTextKeepsKnownSpeakersOnOverlappingParagraphs() throws {
+        let data = Data(#"""
+        {"duration":3,"speakers_available":true,
+         "source":{"sha256":"59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"},
+         "paragraphs":[
+          {"id":0,"start_ms":0,"end_ms":2000,"speaker":"speaker_1","overlap":true,"timing":"estimated","text":"甲"},
+          {"id":1,"start_ms":1000,"end_ms":2100,"speaker":"speaker_2","overlap":true,"timing":"estimated","text":"乙"},
+          {"id":2,"start_ms":2500,"end_ms":3000,"overlap":true,"timing":"approximate","text":"未知"}
+        ]}
+        """#.utf8)
+        let document = try MeetingDocument(data: data)
+        XCTAssertEqual(document.text, """
+        [00:00:00] [说话人 1] [重叠发言] 甲
+        [00:00:01] [说话人 2] [重叠发言] 乙
+        [00:00:02] [重叠发言] 未知
+
+        """)
+        let reopened = try MeetingDocument(data: document.archiveData(correctionFallback: false))
+        XCTAssertEqual(reopened.text, document.text)
+        XCTAssertEqual(reopened.paragraphs.map(\.id), [0, 1, 2])
+        XCTAssertEqual(reopened.paragraphs[0].end, 2)
+        XCTAssertEqual(reopened.paragraphs[1].start, 1)
+    }
 }

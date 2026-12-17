@@ -134,11 +134,8 @@ std::string speaker_label(int speaker, bool overlap, bool available) {
     if (!available) {
         return "";
     }
-    if (overlap) {
-        return "[重叠发言] ";
-    }
-    return speaker < 0 ? "[说话人不确定] " :
-           "[说话人 " + std::to_string(speaker + 1) + "] ";
+    if (speaker < 0) return overlap ? "[重叠发言] " : "[说话人不确定] ";
+    return "[说话人 " + std::to_string(speaker + 1) + "] " + (overlap ? "[重叠发言] " : "");
 }
 
 void write_to_stream(std::ostream& os, const TranscriptionResult& result,

@@ -10,6 +10,12 @@ public struct MeetingParagraph {
     public let overlap: Bool
     public var text: String
     public internal(set) var timing: Timing = .approximate
+
+    public var speakerLabels: [String] {
+        var labels = speaker.map { ["说话人 " + $0.replacingOccurrences(of: "speaker_", with: "")] } ?? []
+        if overlap { labels.append("重叠发言") }
+        return labels.isEmpty ? ["说话人不确定"] : labels
+    }
 }
 
 public struct MeetingDocument {
@@ -177,8 +183,8 @@ public struct MeetingDocument {
             guard speakers else { return paragraph.text }
             let seconds = max(0, Int(paragraph.start))
             let clock = String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-            let speaker = paragraph.overlap ? "重叠发言" : paragraph.speaker.map { "说话人 " + $0.replacingOccurrences(of: "speaker_", with: "") } ?? "说话人不确定"
-            return "[\(clock)] [\(speaker)] \(paragraph.text)"
+            let speaker = paragraph.speakerLabels.map { "[\($0)]" }.joined(separator: " ")
+            return "[\(clock)] \(speaker) \(paragraph.text)"
         }.joined(separator: "\n") + "\n"
     }
     public static func isLightEdit(_ original: String, _ candidate: String) -> Bool {

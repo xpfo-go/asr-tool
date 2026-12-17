@@ -42,12 +42,8 @@ final class MeetingPlaybackWindow: NSWindowController, NSWindowDelegate, NSTextV
             var link: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)]
             if paragraph.end > paragraph.start { link[.link] = URL(string: "asr-paragraph:\(paragraph.id)") }
             contents.append(NSAttributedString(string: stamp, attributes: link))
-            let speaker: String
-            if paragraph.overlap { speaker = "重叠发言  " }
-            else if let name = paragraph.speaker {
-                speaker = "说话人 " + name.replacingOccurrences(of: "speaker_", with: "") + "  "
-            } else { speaker = "说话人不确定  " }
-            contents.append(NSAttributedString(string: "  " + speaker + paragraph.text + "\n\n",
+            let speaker = paragraph.speakerLabels.joined(separator: " · ")
+            contents.append(NSAttributedString(string: "  " + speaker + "  " + paragraph.text + "\n\n",
                                                attributes: [.font: font, .foregroundColor: NSColor.labelColor,
                                                             .paragraphStyle: paragraphStyle]))
         }
