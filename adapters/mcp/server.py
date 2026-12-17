@@ -98,6 +98,11 @@ class TranscriptPage(BaseModel):
     next_paragraph: int | None
 
 
+class SubtitleDocument(BaseModel):
+    format: Literal["srt", "vtt"]
+    content: str
+
+
 def transcript_page(document_id: str, transcript: Transcript, start: int) -> TranscriptPage:
     if not 0 <= start < max(1, len(transcript.paragraphs)):
         raise ToolError("start must be an existing paragraph ID, or 0 for an empty transcript.")
@@ -158,6 +163,12 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         except ValidationError as error:
             raise ToolError("The native task result is not a readable transcript.") from error
         return transcript_page(hashlib.sha256(raw).hexdigest(), transcript, start)
+
+    @server.tool(annotations=read_only)
+    async def read_file_task_subtitles(task_id: str, format: Literal["srt", "vtt"] = "srt") -> SubtitleDocument:
+        """Read SRT or WebVTT subtitles from an authorized completed task."""
+        raw = await tasks.call("result", task_id, "-f", format)
+        return SubtitleDocument(format=format, content=raw.decode("utf-8"))
 
 
 def main():

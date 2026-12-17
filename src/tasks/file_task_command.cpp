@@ -1,6 +1,7 @@
 #include "tasks/file_task_command.hpp"
 
 #include "tasks/file_task_store.hpp"
+#include "output.hpp"
 #include "temporary_directory.hpp"
 
 #include <whisper.h>
@@ -334,6 +335,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     const bool run = operation == "run";
     bool no_speakers = false, valid = argc >= 4;
     bool stream_progress = false;
+    OutputFormat result_format = OutputFormat::Json;
     std::string prompt;
     std::string language = "auto";
     if (run) {
@@ -345,13 +347,20 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
             else if ((option == "-l" || option == "--language") && i + 1 < argc) language = argv[++i];
             else { valid = false; break; }
         }
+    } else if (operation == "result" && argc == 6 &&
+               (std::string_view(argv[4]) == "-f" || std::string_view(argv[4]) == "--format")) {
+        const std::string_view format = argv[5];
+        if (format == "srt") result_format = OutputFormat::Srt;
+        else if (format == "vtt") result_format = OutputFormat::Vtt;
+        else valid = format == "json";
     } else {
         valid = argc == 4;
     }
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "result") || !valid) {
         std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--progress]\n"
-                     "       asr-tool task {status|cancel|result|retry} TASK_ID\n";
+                     "       asr-tool task {status|cancel|retry} TASK_ID\n"
+                     "       asr-tool task result TASK_ID [-f json|srt|vtt]\n";
         return operation.empty() || operation == "--help" ? 0 : 1;
     }
     if (language != "auto" && whisper_lang_id(language.c_str()) < 0) {
@@ -398,6 +407,11 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
         }
     }
     if (operation == "result") {
+        if (result_format != OutputFormat::Json) {
+            const auto transcript = store.subtitle_result(argument);
+            if (!transcript) throw std::runtime_error("No published transcript for this task");
+            return write_output(*transcript, result_format, {}, OutputDestination::Exact, cancelled) ? 0 : 4;
+        }
         const auto result = store.result(argument);
         if (!result) throw std::runtime_error("No published transcript for this task");
         std::cout << *result;

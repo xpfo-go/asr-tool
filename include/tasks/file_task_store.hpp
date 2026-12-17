@@ -1,5 +1,7 @@
 #pragma once
 
+#include "types.hpp"
+
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -44,6 +46,7 @@ public:
     bool fail(const std::string& id, const std::string& error_code);
     bool publish(const std::string& id, const std::string& transcript_json);
     std::optional<std::string> result(const std::string& id);
+    std::optional<TranscriptionResult> subtitle_result(const std::string& id);
     std::optional<std::string> retry(const std::string& id, const std::string& verified_source_sha256);
 
     std::optional<std::string> staging_name(const std::string& id);

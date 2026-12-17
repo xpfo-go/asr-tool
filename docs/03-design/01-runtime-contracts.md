@@ -25,6 +25,7 @@ asr-tool task run meeting.wav
 asr-tool task status TASK_ID
 asr-tool task cancel TASK_ID
 asr-tool task result TASK_ID > meeting.json
+asr-tool task result TASK_ID -f srt > meeting.srt
 asr-tool task retry TASK_ID
 ```
 
@@ -33,6 +34,8 @@ asr-tool task retry TASK_ID
 每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/tasks/file_task_command.cpp)
 
 文件任务的中间 WAV 与待发布稿件归入同一个私有暂存目录。控制器收到取消后等待工作进程退出，并在超时后结束其进程组并清理暂存目录。控制器异常退出时，下一次 `run` 或 `retry` 在取得执行锁后清理已登记的暂存目录。
+
+`task result` 默认输出原始 JSON，可用 `-f srt` 或 `-f vtt` 输出字幕。字幕沿用已发布稿件的识别片段、时间与归属。仅有段落的旧稿使用段落时段。读取已完成任务无需加载模型或访问原录音。
 
 ### MCP 读取稿件
 
@@ -61,6 +64,7 @@ asr-tool task retry TASK_ID
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。已知录音语言时可传 `"language":"en"`，默认自动识别。无需说话人归属时可传 `"speakers":false`。
 2. 用 `file_task_status` 查询状态和窗口进度，成功后用 `read_file_task` 读取段落和原音引用。也可用同一个 ID 在 CLI 查询或取稿。
 3. 用 `cancel_file_task` 取消任务。终态或控制器退出后遗留的排队任务可用 `retry_file_task` 重新执行，沿用原任务的语言、术语提示及说话人选项，返回一个关联原任务的新 ID。
+4. 用 `read_file_task_subtitles` 从已完成任务读取字幕。提供 `task_id` 和可选的 `format`。默认返回 SRT，传 `"vtt"` 返回 WebVTT。响应的 `content` 可直接保存为字幕文件。
 
 `--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。控制器异常退出且工作进程已释放任务锁后，状态查询报告 `failed` 和 `interrupted`。查询本身不修改任务库，取消或重试时写入恢复状态。已发布的稿件留在本机任务库。 [适配器](../../adapters/mcp/file_tasks.py)
 

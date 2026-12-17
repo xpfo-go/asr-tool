@@ -52,6 +52,8 @@
 
 运行 `uv run --with mcp==1.26.0 python tests/mcp_stdio_test.py`。官方客户端通过 stdio 核对工具发现、分页、无原音指纹的稿件、异常稿件及未经授权的稿件 ID。使用实际转写结果时，按 [MCP 读取稿件](../03-design/01-runtime-contracts.md#mcp-读取稿件) 配置，再以同一原音核验桌面和 CLI 的段落区间与指纹。
 
+复用一个成功任务。用 CLI 的 `task result TASK_ID -f srt` 和 MCP 的 `read_file_task_subtitles` 取字幕，并复测 WebVTT。用播放器或 FFprobe 打开产物，核对字幕文本、时间、归属和重叠标记。未授权任务、取消任务及损坏区间应返回失败。CTest 的 `file_task_subtitles` 覆盖 CLI 回归。
+
 macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/mcp_file_tasks.py /path/asr-tool /path/jfk.wav`，核对 MCP 提交、术语提示和说话人选项在重试后保留、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
 
 ### 桌面任务反馈

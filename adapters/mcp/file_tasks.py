@@ -39,10 +39,10 @@ class FileTasks:
         if task_id not in self.task_ids:
             raise ToolError("Unknown or unauthorized task ID.")
 
-    async def call(self, operation: str, task_id: str) -> bytes:
+    async def call(self, operation: str, task_id: str, *options: str) -> bytes:
         self.authorized(task_id)
         process = await asyncio.create_subprocess_exec(
-            self.binary, "task", operation, task_id, stdout=asyncio.subprocess.PIPE,
+            self.binary, "task", operation, task_id, *options, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(process.communicate(), timeout=10)

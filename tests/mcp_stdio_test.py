@@ -64,6 +64,39 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.structuredContent["progress"],
                                  {"phase": "reviewing", "completed": 1, "total": 3})
 
+    async def test_subtitles_are_read_only_and_require_an_authorized_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            worker = work / "worker.py"
+            calls = work / "calls"
+            worker.write_text(
+                "#!/usr/bin/python3\n"
+                "import sys\n"
+                f"with open({str(calls)!r}, 'a') as log: log.write(' '.join(sys.argv[1:]) + '\\n')\n"
+                "assert sys.argv[1:] == ['task', 'result', 'a' * 32, '-f', 'vtt']\n"
+                "print('WEBVTT\\n\\n00:00:00.125 --> 00:00:00.750\\nTest\\n')\n"
+            )
+            worker.chmod(0o700)
+            params = StdioServerParameters(command=sys.executable, args=[
+                str(SERVER), "--asr", str(worker), "--task", "a" * 32
+            ])
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                discovered = (await client.list_tools()).tools
+                tool = next((item for item in discovered if item.name == "read_file_task_subtitles"), None)
+                self.assertIsNotNone(tool)
+                self.assertTrue(tool.annotations.readOnlyHint)
+                for arguments in [{"task_id": "b" * 32, "format": "vtt"},
+                                  {"task_id": "a" * 32, "format": "mp4"}]:
+                    failure = await client.call_tool(tool.name, arguments)
+                    self.assertTrue(failure.isError)
+                    self.assertFalse(calls.exists())
+                result = await client.call_tool(tool.name, {"task_id": "a" * 32, "format": "vtt"})
+                self.assertFalse(result.isError)
+                self.assertEqual(result.structuredContent, {
+                    "format": "vtt", "content": "WEBVTT\n\n00:00:00.125 --> 00:00:00.750\nTest\n\n"
+                })
+
     async def test_file_task_reports_closed_stdout_and_stops_worker(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

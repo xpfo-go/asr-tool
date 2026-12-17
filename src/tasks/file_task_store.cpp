@@ -2,8 +2,11 @@
 
 #include <sqlite3.h>
 
+#include <charconv>
+#include <cmath>
 #include <initializer_list>
 #include <stdexcept>
+#include <string_view>
 
 namespace asr::tasks {
 namespace {
@@ -37,6 +40,16 @@ public:
     }
 
     int integer(int index) const { return sqlite3_column_int(statement_.get(), index); }
+    int type(int index) const { return sqlite3_column_type(statement_.get(), index); }
+
+    double number(int index) const {
+        if (type(index) != SQLITE_FLOAT && type(index) != SQLITE_INTEGER)
+            throw std::runtime_error("Invalid transcript time");
+        const double value = sqlite3_column_double(statement_.get(), index);
+        if (!std::isfinite(value) || value < 0)
+            throw std::runtime_error("Invalid transcript time");
+        return value;
+    }
 
     std::string text(int index) const {
         const auto* value = sqlite3_column_text(statement_.get(), index);
@@ -188,6 +201,69 @@ bool FileTaskStore::publish(const std::string& id, const std::string& transcript
 
 std::optional<std::string> FileTaskStore::result(const std::string& id) {
     return impl_->returning_text("SELECT result_json FROM file_tasks WHERE id = ?1 AND state = 'succeeded'", {&id});
+}
+
+std::optional<TranscriptionResult> FileTaskStore::subtitle_result(const std::string& id) {
+    const auto document = result(id);
+    if (!document) return std::nullopt;
+
+    Statement metadata(impl_->connection.get(), R"sql(
+        SELECT json_extract(?1, '$.duration'), json_type(?1, '$.segments'),
+               json_type(?1, '$.speakers_available')
+    )sql", {&*document});
+    if (!metadata.row()) throw std::runtime_error("Invalid transcript metadata");
+    TranscriptionResult output;
+    output.duration_seconds = metadata.number(0);
+    const auto duration_ms = std::round(output.duration_seconds * 1000.0);
+    if (!std::isfinite(duration_ms)) throw std::runtime_error("Invalid transcript duration");
+    const auto segment_type = metadata.optional_text(1);
+    if (segment_type && *segment_type != "array")
+        throw std::runtime_error("Invalid transcript segments");
+    const auto speaker_type = metadata.optional_text(2).value_or("false");
+    if (speaker_type != "true" && speaker_type != "false")
+        throw std::runtime_error("Invalid transcript speaker metadata");
+    output.speakers_available = speaker_type == "true";
+
+    // Native results retain the finer subtitle segments. Older paragraph-only
+    // results can use their original millisecond ranges.
+    const bool segments = segment_type.has_value();
+    const std::string entries = segments ? "$.segments" : "$.paragraphs";
+    const std::string start_field = segments ? "$.start" : "$.start_ms";
+    const std::string end_field = segments ? "$.end" : "$.end_ms";
+    Statement cues(impl_->connection.get(), R"sql(
+        SELECT type, json_extract(value, '$.text'), json_extract(value, ?3), json_extract(value, ?4),
+               json_extract(value, '$.speaker'), json_type(value, '$.overlap')
+        FROM json_each(?1, ?2) ORDER BY key
+    )sql", {&*document, &entries, &start_field, &end_field});
+    while (cues.row()) {
+        if (cues.text(0) != "object" || cues.type(1) != SQLITE_TEXT)
+            throw std::runtime_error("Invalid subtitle cue");
+        Segment cue;
+        cue.text = cues.text(1);
+        const double scale = segments ? 1000.0 : 1.0;
+        cue.start_ms = cues.number(2) * scale;
+        cue.end_ms = cues.number(3) * scale;
+        if (cue.end_ms < cue.start_ms || std::round(cue.end_ms) > duration_ms)
+            throw std::runtime_error("Subtitle cue lies outside the recording");
+        const auto overlap = cues.optional_text(5).value_or("false");
+        if (overlap != "true" && overlap != "false")
+            throw std::runtime_error("Invalid subtitle overlap flag");
+        cue.overlap = overlap == "true";
+        if (cues.type(4) != SQLITE_NULL) {
+            const auto speaker = cues.text(4);
+            constexpr std::string_view prefix = "speaker_";
+            if (cues.type(4) != SQLITE_TEXT || speaker.compare(0, prefix.size(), prefix) != 0)
+                throw std::runtime_error("Invalid subtitle speaker");
+            int number = 0;
+            const auto end = speaker.data() + speaker.size();
+            const auto parsed = std::from_chars(speaker.data() + prefix.size(), end, number);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || number <= 0)
+                throw std::runtime_error("Invalid subtitle speaker");
+            cue.speaker = number - 1;
+        }
+        output.segments.push_back(std::move(cue));
+    }
+    return output;
 }
 
 std::optional<std::string> FileTaskStore::retry(const std::string& id, const std::string& verified_source_sha256) {
