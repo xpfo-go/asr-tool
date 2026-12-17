@@ -710,3 +710,7 @@ Swift 54 项、MCP stdio 10 项通过。回归覆盖授权、停用、回退和�
 AGT-01 与 UX-02 的准备阶段用 60 分钟 ASCEND 拼接录音回放。候选 CLI 在禁网环境使用真实 FFmpeg 和 Silero VAD。CLI `task run --progress`、CLI `task status` 和 MCP `file_task_status` 都返回 `preparing`，计数为 0/1。进入 VAD 后由 MCP 取消，3.18 秒后 CLI 返回 130。终态为 `cancelled`，取稿被拒绝，任务暂存目录已清理。
 
 准备阶段的转写器、桌面标签和 MCP 契约均先测试失败再修复。CTest 18 项、Swift 55 项、MCP stdio 10 项通过。桌面标签由 Swift 用例验证，真实模型的长录音窗口进度和长任务成稿仍待测。原生候选 SHA-256 为 `38f11ac8b37e0687a8dc80dce98c39d93e2770a171e275429420649d20376fff`，拼接音频 SHA-256 为 `95bb756bded5f20233f5ea07f5b8fd82cb1bb9c37b4e7f1cd19747c5ef88c9dd`。脚本、日志和结构化结果保存在 `.cache/evaluation/task-preparing-20261217/`。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)
+
+### 2026-12-17 本机纠错保留币种和星期
+
+COR-01、COR-02 的候选注入先复现四种金额单位变化和英文星期变化被听写与会议稿采纳。修复后，共用的轻量校验拒绝美元与欧元互换、币种代码变化、删除「元」及改变中英文星期。补标点、调整大小写与星期内部空格的回归仍通过。完整 Swift 55 项通过。本轮验证规则和回退行为，真实模型的净收益与误改率仍待评分。 [模型研究](../EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
