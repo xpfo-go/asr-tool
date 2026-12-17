@@ -423,6 +423,33 @@ int main(int argc, char** argv) {
         invalid_retry_result.decoding_reviews.size() != 1 || invalid_retry_result.decoding_reviews[0].selected ||
         invalid_retry_result.segments.empty() || !invalid_retry_result.segments[0].needs_review)
         throw std::runtime_error("Invalid UTF-8 in a retry must preserve and flag the original transcript");
+    if (invalid_retry_result.decoding_reviews[0].original_text != "hello" ||
+        !invalid_retry_result.decoding_reviews[0].candidate_text.empty())
+        throw std::runtime_error("A rejected malformed candidate must not escape into transcript diagnostics");
+
+    auto invalid_local_decoder = std::make_unique<Decoder>(false, .9, .99);
+    invalid_local_decoder->weak_tokens = true;
+    invalid_local_decoder->invalid_utf8_call = 2;
+    Transcriber invalid_local("fake", "auto", "", Backend::CPU, false,
+                              std::make_unique<Detector>(), std::move(invalid_local_decoder));
+    const auto invalid_local_result = invalid_local.transcribe(audio);
+    if (!invalid_local_result.success || invalid_local_result.full_text != "hello" ||
+        invalid_local_result.local_retry_windows != 1 || invalid_local_result.decoding_reviews.size() != 1 ||
+        invalid_local_result.decoding_reviews[0].selected ||
+        !invalid_local_result.decoding_reviews[0].candidate_text.empty())
+        throw std::runtime_error("Deferred review must also omit malformed text from the transcript");
+
+    auto invalid_first_decoder = std::make_unique<Decoder>(false, .5, .9);
+    invalid_first_decoder->fail_first = true;
+    invalid_first_decoder->invalid_utf8_call = 1;
+    Transcriber invalid_first("fake", "auto", "", Backend::CPU, false,
+                              std::make_unique<Detector>(), std::move(invalid_first_decoder));
+    const auto recovered_utf8 = invalid_first.transcribe(audio);
+    if (!recovered_utf8.success || recovered_utf8.full_text != "hullo" ||
+        recovered_utf8.decoding_reviews.size() != 1 || !recovered_utf8.decoding_reviews[0].selected ||
+        !recovered_utf8.decoding_reviews[0].original_text.empty() ||
+        recovered_utf8.decoding_reviews[0].candidate_text != "hullo")
+        throw std::runtime_error("Recovery must omit malformed text from the failed first decode");
 
     auto throwing = std::make_unique<Decoder>(true, .5, .9);
     throwing->throw_retry = true;

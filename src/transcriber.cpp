@@ -94,8 +94,11 @@ private:
 void record_review(TranscriptionResult& result, const SpeechWindow& window,
                    const DecodeResult& original, const DecodeResult& candidate,
                    const std::string& guard, bool score_supported, bool selected) {
+    // Failed and rejected decodes can contain incomplete UTF-8 token bytes.
     DecodingReview review{window.audio.start_ms, window.audio.end_ms,
-        original.text, candidate.text, original.confidence, candidate.confidence, selected, {}};
+        valid_utf8(original.text) ? original.text : std::string{},
+        valid_utf8(candidate.text) ? candidate.text : std::string{},
+        original.confidence, candidate.confidence, selected, {}};
     if (!candidate.success) {
         review.rejection_reasons.push_back("decode_failed");
     } else if (!selected) {

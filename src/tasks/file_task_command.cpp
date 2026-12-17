@@ -1,6 +1,7 @@
 #include "tasks/file_task_command.hpp"
 
 #include "tasks/file_task_store.hpp"
+#include "meeting.hpp"
 #include "output.hpp"
 #include "temporary_directory.hpp"
 
@@ -301,7 +302,8 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
             if (status == 0 && store.find(id).value().state == FileTaskState::Running) {
                 std::ifstream file(target, std::ios::binary);
                 const std::string transcript((std::istreambuf_iterator<char>(file)), {});
-                if (!store.publish(id, transcript)) store.fail(id, "invalid_result_or_source_changed");
+                if (!valid_utf8(transcript) || !store.publish(id, transcript))
+                    store.fail(id, "invalid_result_or_source_changed");
             } else if (status != 0) {
                 store.fail(id, status == 2 ? "ffmpeg_unavailable" :
                                status == 3 ? "model_unavailable" : "transcription_failed");
@@ -424,6 +426,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
         }
         const auto result = store.result(argument);
         if (!result) throw std::runtime_error("No published transcript for this task");
+        if (!valid_utf8(*result)) throw std::runtime_error("Published JSON contains invalid UTF-8; retry the task");
         std::cout << *result;
     } else if (operation == "cancel") {
         store.cancel(argument);

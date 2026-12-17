@@ -19,6 +19,7 @@ def verify(binary):
                                   text=True, encoding="utf-8", timeout=10)
 
         task_id = "a" * 32
+        legacy_utf8_id = "9" * 32
         digest = "c" * 64
         payload = {
             "source": {"sha256": digest},
@@ -36,7 +37,7 @@ def verify(binary):
         assert call("status", task_id).returncode != 0
         with sqlite3.connect(tasks / "tasks.sqlite3") as db:
             insert = ("INSERT INTO file_tasks (id, state, source_path, source_sha256, options_json, "
-                      "effective_settings_json, result_json) VALUES (?, ?, ?, ?, '{}', '{}', ?)")
+                      "effective_settings_json, result_json) VALUES (?, ?, ?, ?, '{}', '{}', CAST(? AS TEXT))")
             missing = str(tasks / "unavailable.wav")
             db.execute(insert, (task_id, "succeeded", missing, digest, raw))
             db.execute(insert, ("b" * 32, "cancelled", missing, digest, None))
@@ -46,6 +47,9 @@ def verify(binary):
             db.execute(insert, ("e" * 32, "succeeded", missing, digest, invalid))
             legacy = json.dumps({key: value for key, value in payload.items() if key != "segments"})
             db.execute(insert, ("f" * 32, "succeeded", missing, digest, legacy))
+            legacy_utf8 = json.dumps(dict(payload, decoding_reviews=[{"candidate_text": "broken"}]))
+            corrupt = legacy_utf8.encode().replace(b"broken", b"broken\xe6")
+            db.execute(insert, (legacy_utf8_id, "succeeded", missing, digest, corrupt))
 
         assert call("result", task_id).stdout == raw
         srt = call("result", task_id, "-f", "srt")
@@ -65,6 +69,11 @@ def verify(binary):
         legacy = call("result", "f" * 32, "-f", "srt")
         assert legacy.returncode == 0, legacy.stderr
         assert legacy.stdout == "1\n00:00:00,125 --> 00:00:02,100\n[重叠发言] 方案 <B> & review 明天\n\n"
+        invalid_json = subprocess.run([binary, "task", "result", legacy_utf8_id], env=env,
+                                      capture_output=True, timeout=10)
+        assert invalid_json.returncode != 0 and not invalid_json.stdout
+        assert b"retry" in invalid_json.stderr and b"UTF-8" in invalid_json.stderr
+        assert call("result", legacy_utf8_id, "-f", "srt").stdout == srt.stdout
         for arguments in [("b" * 32, "-f", "srt"), ("e" * 32, "-f", "srt"),
                           (task_id, "-f", "mp4"), (task_id, "-f")]:
             failure = call("result", *arguments)
