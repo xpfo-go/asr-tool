@@ -4691,20 +4691,23 @@ and `--no-speakers` on M2 Pro with 16 GB. Baseline CLI SHA-256 is
 
 | Condition | Reference term occurrences matched | CER | English WER | Wall time |
 | --- | --- | --- | --- | --- |
-| No prompt | 4/4 | 10/93 (10.75%) | 1/13 (7.69%) | 3.89 s |
-| `-p 'Hong Kong、postcard、台湾'` | Pending | Pending | Pending | Stopped after 1.03 s |
+| Initial no-prompt run | 4/4 | 10/93 (10.75%) | 1/13 (7.69%) | 3.89 s |
+| Initial prompt run | — | — | — | Stopped after 1.03 s |
+| Paired rerun, no prompt | 4/4 | 10/93 (10.75%) | 1/13 (7.69%) | 3.78 s |
+| Paired rerun, `-p 'Hong Kong、postcard、台湾'` | 4/4 | 10/93 (10.75%) | 1/13 (7.69%) | 3.39 s |
 
 The baseline peaked at 847,757,312 bytes of sampled process-tree RSS and
 pressure level 1. The prompted run reached decoder initialization before
 the evaluator stopped it at pressure level 2 with 769,261,568 bytes sampled
-RSS. The unprompted control already matched all four occurrences and still
-misrecognized other words. This clip can establish whether the hint run
-preserves these terms and affects nearby text. Measuring term recall gains
-requires a separate annotated set containing baseline misses.
+RSS. The subsequent pair on CLI SHA-256
+`355bb39935e2dbb3b3d01c226525bc032078201c326a23687f3b69d1db764870`
+completed with observed pressure level 1. Both produced identical transcript
+text and preserved the recognized terms. Measuring term recall gains requires
+a separate annotated set containing baseline misses.
 
 Logs, cropped fixture provenance and the paired runner are under
-`.cache/evaluation/agent-terminology-20261217/`. Run its `run.py` with
-`prompt` and an unused trial number to resume the same pair.
+`.cache/evaluation/agent-terminology-20261217/`. The completed pair used
+`run-bounded.py baseline 2` and `run-bounded.py prompt 2`.
 
 ### Qwen3 0.6B Q4 correction candidate (2026-12-17)
 
@@ -4750,3 +4753,15 @@ fixed draft SHA-256 is
 `8d7f789607c88ef0874772b46b622f1ce5feb223ecda83c0a695fba043fb808c`.
 The Ollama profile, `measure-bounded.py`, `control.swift`, raw responses and
 resource measurements are under `.cache/evaluation/qwen06-q4-correction-20261217/`.
+
+An experimental Ollama template placed the empty `<think>` section in the
+assistant prompt before generation. With the same Q4 weights, 4,096-token
+context and Q8 KV settings, none of the 12 dictation responses emitted a
+reasoning marker. Five proposals failed the guard and one accepted proposal
+changed punctuation. The meeting returned valid ordered paragraphs in 2.959 s.
+It retained all original text. Both modes still scored 27/255 CER and 13/32
+English WER. Dictation requests took 0.616 s at the median and 0.669 s at the
+maximum. In this run observed host pressure was level 1. The template resolved
+the observed formatting failure. The candidate yielded 0% error reduction on
+this control. The template and scores are in `Modelfile.prefill` and
+`control-prefill-summary.json` in the same experiment directory.

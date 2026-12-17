@@ -728,3 +728,9 @@ COR-01 与 COR-02 的固定 12 段 ASCEND 对照使用相同模型和缓存设�
 在禁网环境使用 75.48 秒公开 ASCEND 录音、真实 Silero VAD、Pyannote、ERes2Net 和 Whisper Turbo Q5。CLI 进度流从 `preparing` 进入 `analyzing_speakers`，观察到 1/16 至 16/16 个块，随后转写 4/4 个窗口并交付稿件。MCP 在运行中查询到 1/16，完成后查询到 `succeeded`，终态没有进度。原音指纹一致，稿件有说话人归属。短回放与长录音转写有时间重叠，结果用于验证状态、稿件和归属字段。
 
 原生、Swift、MCP 对新增阶段的测试先失败再通过。CTest 18 项、Swift 55 项、MCP stdio 10 项通过。Swift 用例覆盖桌面「正在分析说话人」和对应百分比。候选 SHA-256 为 `355bb39935e2dbb3b3d01c226525bc032078201c326a23687f3b69d1db764870`。脚本、事件和稿件保存在 `.cache/evaluation/long-model-progress-20261217/`。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)
+
+### 2026-12-17 60 分钟真实模型回放
+
+在 M2 Pro、16 GB 上禁网回放 60 分钟 ASCEND 拼接录音。旧候选 `5783595` 的原生 CLI 使用真实 FFmpeg、Silero、Pyannote、ERes2Net 和 Whisper Turbo Q5。MCP 在转写时查到 9/167 个窗口，在 86/167 时请求取消。运行共 486.48 秒，已超过 360 秒开发目标，未生成完整稿。CLI 返回 130，暂存目录清理，另行取稿被拒绝。MCP 取消调用 0.023 秒返回，这个时间仅涵盖状态更新。
+
+运行中观测到的系统内存压力均为 2 级。六分钟后另起短回放验证新进度阶段，两次回放有时间重叠。该开发回放定位长任务耗时和验证取消路径。正式 60 分钟和 120 分钟交付测试仍需独占测量。日志、状态和取消响应保存在 `.cache/evaluation/long-model-progress-20261217/`。 [Benchmark 口径](04-benchmark.md#计分与计时)

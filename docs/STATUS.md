@@ -187,6 +187,8 @@ AGT-01 十项开发回放中，七项取得实测证据，术语识别、真实�
 
 60 分钟拼接录音的真实 VAD 回放中，CLI 进度流、CLI 查询和 MCP 查询都报告准备阶段。从 MCP 取消后 3.18 秒退出并清理暂存。桌面显示「正在准备录音」，55 项 Swift 测试通过。真实长录音的窗口进度和完整成稿待测。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-长录音准备状态和跨入口取消)
 
-真实 Whisper Q5 在 ASCEND 16.25 秒混说片段的无提示对照中命中全部 4 次目标词，CER 为 10.75%。带提示的配对运行触发本机内存压力保护，提示收益待测。 [术语研究](EVALUATION.md#mixed-language-terminology-control-on-ascend-2026-12-17)
+真实 Whisper Q5 在 ASCEND 16.25 秒混说片段完成配对。加术语提示前后的正文相同，均命中 4/4，CER 为 10.75%。提示收益需要在无提示基线漏识别的样本上另测。 [术语研究](EVALUATION.md#mixed-language-terminology-control-on-ascend-2026-12-17)
 
-本机纠错新增币种和星期校验，听写与会议稿共用，Swift 55 项通过。Qwen3 0.6B Q4 启用 Metal Flash Attention 与 Q8 KV 缓存后，在一次真实 MCP 短稿校对中耗时 0.906 秒并保留原稿和引用。固定 12 段混说对照的 CER 维持 10.59%，纠错收益 0%，低于 20% 目标。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-qwen3-q4-本机纠错实测) · [模型研究](EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
+本机纠错新增币种和星期校验，听写与会议稿共用，Swift 55 项通过。Qwen3 0.6B Q4 启用 Metal Flash Attention 与 Q8 KV 缓存后，在一次真实 MCP 短稿校对中耗时 0.906 秒并保留原稿和引用。实验模板消除了 12 条听写响应中的推理标记，会议响应通过结构校验。固定 12 段混说对照的 CER 维持 10.59%，纠错收益 0%，低于 20% 目标。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-qwen3-q4-本机纠错实测) · [模型研究](EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
+
+桌面、CLI、MCP 已共享实际说话人分析进度。75.48 秒公开录音的真实模型回放处理 16 个说话人分析块和 4 个转写窗口并交稿。60 分钟拼接录音的旧候选回放在 486.48 秒取消时完成 86/167 个转写窗口，超过 360 秒目标。本轮验证长录音真实进度和取消，完整交付仍待提速后验证。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟真实模型回放)
