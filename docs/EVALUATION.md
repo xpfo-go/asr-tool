@@ -5160,3 +5160,14 @@ segments, paragraphs and review diagnostics. Paragraph CER was 604/1,735 and
 English WER was 144/249. The measured full-task latency does not support a
 default change. Sources, the five pairs and `audio-context.py` are retained
 under `.cache/evaluation/retry-policy-20261217/`.
+
+### Single-thread Whisper beam token processing (2026-12-17)
+
+The probe ran Whisper's two per-token beam candidate and logits loops on one
+CPU thread instead of creating worker threads for each token. Model compute
+threads, five-beam search and encoder reuse were fixed. On five offline ASCEND
+recordings, delivery took 45.10 s in the baseline and 46.71 s in the probe.
+Time inside retry calls rose from 9.99 to 10.76 s. Each pair delivered
+byte-identical JSON, and observed memory pressure stayed at level 1. The
+measured candidate did not improve delivery time. The source, `serial-beam.py`
+and raw results are under `.cache/evaluation/retry-policy-20261217/`.
