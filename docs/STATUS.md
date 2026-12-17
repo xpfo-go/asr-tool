@@ -1,11 +1,12 @@
 # 当前进度
 
-2026-12-16 · CLI 发布基线为 `v2.0.0-rc.2`。macOS 候选已跑通公开音频的 CLI 文件输出、桌面保存和实时 helper 回放。CLI 与桌面共用会议段落，公开英文音频逐段一致。VAD 0.15 的 ASCEND 11 组开发集回放已完成，CER 26.79%，高于 0.5 基线 23.96%，不采纳。FireRed AED 在同一 11 组上完成 ORT CPU 线程数配对筛查，四线程输出与单线程逐窗口一致，耗时减少 35.4%，CER 仍为 13.65%，未达到 10% 产品目标。新增 Qwen3-ASR MLX 开发适配器，单组 CER 为 21.96%，完整 11 组运行受内存压力保护中止，模型选择仍待完整配对评测。 [CLI 发布说明](releases/v2.0.0-rc.2.md) · [候选验收记录](04-testing/03-acceptance-records.md) · [VAD 实验](EVALUATION.md#ascend-vad-threshold-015-screen-2026-12-16) · [线程筛查](EVALUATION.md#firered-aed-cpu-thread-count-screen-2026-12-16) · [MLX 实验](EVALUATION.md#qwen3-asr-mlx-adapter-screen-2026-12-16)
+2026-12-17 · CLI 已发布版本为 `v2.0.0-rc.2`。macOS 开发分支已跑通公开音频的文件交付、桌面保存和实时回放。困难会议文字与归属、长文件交付、真实麦克风、纠错收益、双语长会和 Agent 独立使用均有待验收。 [CLI 发布说明](releases/v2.0.0-rc.2.md) · [产品硬指标](01-requirements/02-product-goals.md) · [候选验收记录](04-testing/03-acceptance-records.md)
 
 | 工作项 | 当前进度与证据 | 尚待完成 |
 | --- | --- | --- |
 | CLI 文件转写与转写 Skill | 候选在禁网环境通过 S1 的四种输出。新构建默认 Metal，ASCEND 独立混说 7/7 组与旧 Metal 基线逐段一致，加权 CER 为 14.84%，目标 ≤10%，最差组为 53.82%。开发集 Whisper Metal 为 23.96%，Core ML 为 35.91%。VAD 0.15 开发候选为 26.79%（1704/6361），比 0.5 基线多 180 个字符错误，已拒绝。FireRed AED gap beam3 为 12.64%（804/6361）；请求 CoreML 的 FireRed 短窗口与 CPU 对照文本一致，但 RSS 和单窗耗时更高，实际 provider 分配未确认 | 改进识别率与资源表现，在开发集复现改进并用独立验收组确认收益 |
-| CLI 会议归属 | `1144819` 包含离线识别和归属改进。历史 RC 的保留会议样本中，普通话加权 CER 为 60.98%，归属后 DER 为 65.03%。改进版另有短公开回归、部分声纹阶段复测及真实会议对照。真实会议参考稿未人工核定，最终完整公开运行曾受内存压力中止 | 当前候选与 rc.2 跑同条件完整会议基线。对关键句复核数字、否定和发言归属。 [历史 RC 评测](EVALUATION.md#rc-meeting-acceptance-2026-10-16) · [改进版验证](ACCURACY-2026-10-16.md) |
+| CLI 会议归属 | R8007 远场开发录音的三束候选成稿 CER 为 54.31%，段落归属 DER 为 79.49%。段落已有标签时，重叠标记和说话人现在会在桌面和文本导出同时显示 | 困难组目标 CER ≤15%、DER ≤20%。继续验证同时发言的文字恢复、归属及回听。 [整场对照](EVALUATION.md#three--versus-five-beam-retry-on-the-complete-r8007-meeting-2026-12-17) · [输出回归](04-testing/03-acceptance-records.md#2026-12-17-重叠发言的说话人显示) |
+| 完整交付时长 | 一小时 ASCEND 拼接回放最新用时 781.93 秒，目标为 360 秒。两小时五束开发回放为 939.24 秒，目标为 900 秒 | 同条件比较候选并测阶段耗时。用足长独立会议验收。 [一小时回放](EVALUATION.md#three--versus-five-beam-retry-on-the-complete-r8007-meeting-2026-12-17) · [两小时回放](04-testing/03-acceptance-records.md#2026-12-17-120-分钟拼接录音完整交付) |
 | CLI 麦克风实时模式 | 入口和 JSONL 已存在，有公开混合音频回放记录 | 当前候选用真实麦克风和 `Ctrl-C` 执行 `LIVE-01`。 [历史实时回放](EVALUATION.md#rc-live-replay-with-matching-review-policy) |
 | macOS 桌面 App | 桌面 JSON 可在重启后重新打开。公开音频用例已验证搬迁、Agent 截取与原音指纹 | 实测多人会议的发言归属与段落回听，继续执行真实设备听写用例。 [桌面使用](../macos/README.md) · [原音契约](03-design/01-runtime-contracts.md#按段落截取原音) |
 | Agent 与 MCP | 禁网验证 CLI 与 MCP 共用任务 ID，完成授权提交、跨入口取消、重试及取稿。既有只读稿件和原音引用回归通过 | 接入常驻引擎，验证十项 Agent 场景与真实长会议。 [MCP 任务](03-design/01-runtime-contracts.md#mcp-文件任务) |

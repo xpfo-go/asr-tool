@@ -1,21 +1,15 @@
 # Public Evaluation
 
-The subsequent local meeting follow-up, including bounded speaker review and
-its separate public stage regression, is recorded in
-[ACCURACY-2026-10-16.md](ACCURACY-2026-10-16.md). The release measurements below
-remain unchanged.
-
 This repository keeps developer-only public evaluations for local ASR and
 speaker diarization. Data, models, generated transcripts, and reports stay in
-the ignored `.cache/evaluation/` directory. No private meeting recording is
-needed for this stage. The application has no Python evaluation dependency.
+the ignored `.cache/evaluation/` directory. The current acceptance thresholds
+and test coverage are tracked in the
+[product goals](01-requirements/02-product-goals.md),
+[Benchmark plan](04-testing/04-benchmark.md) and [project status](STATUS.md).
 
-The v2.0.0-rc file candidate has now run the frozen meeting acceptance split.
-Commercial-grade accuracy remains a long-term goal, not a release requirement
-for this version. The numerical targets below guide future optimization.
-Product direction is recorded in [PRODUCT_DIRECTIONS.md](PRODUCT_DIRECTIONS.md):
-retain the measured default, improve usability, and publish the observed results
-with the prerelease. No private recording or microphone is used in this run.
+The October 2026 RC reports below document the prerelease candidate and its
+frozen inputs. The local meeting follow-up and its stage regression are in
+[ACCURACY-2026-10-16.md](ACCURACY-2026-10-16.md).
 
 ## RC Meeting Acceptance (2026-10-16)
 
