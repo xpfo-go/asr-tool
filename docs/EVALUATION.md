@@ -4915,3 +4915,32 @@ retain their existing dispatch. A normal CLI build reproduced the ASCEND
 spk12 session 1 baseline byte for byte with external networking disabled.
 The source diffs, raw outputs and reproduction scripts are under
 `.cache/evaluation/whisper-reuse-retry-20261217/`.
+
+### File retry policy timing and quality screen (2026-12-17)
+
+The network-denied file replay compared the current five-beam policy, a
+three-beam candidate, and a five-beam candidate that skipped deferred review.
+All builds used the same Turbo Q5 model, four-thread speaker analysis, and
+both existing encoder reuse paths. The three ASCEND development recordings
+were spk12 session 1, spk20 session 1, and spk7 session 1. Run order rotated
+between recordings. The probes logged cumulative time inside retries and
+the duration of the deferred review phase.
+
+| Policy | Combined wall time | Inside retry calls | Deferred review phase | Paragraph CER | English WER |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Existing five beams | 32.37 s | 5.74 s | 4.61 s | 353/1,072 | 82/168 |
+| Three beams | 28.43 s | 5.20 s | 4.25 s | 353/1,072 | 82/168 |
+| Five beams without deferred review | 27.72 s | 1.13 s | 0.00 s | 353/1,072 | 82/168 |
+
+Each variant delivered identical paragraphs and paragraph DER for each input.
+The three baseline runs accepted zero retries, so this screen covers unchanged
+output under rejected retries. The previous 60-minute replay accepted 3 of 69
+immediate retries and 2 of 29 deferred reviews. Baseline artifacts for ASCEND
+spk17 session 1 and the AliMeeting prefix each contained one accepted deferred
+edit. Their review windows cross annotated utterance boundaries and the per-edit
+scorer returned `unscored_boundary`. The current defaults are retained pending
+a whole-recording comparison that includes accepted edits. Observed memory
+pressure ranged from 1 to 2, and each combination ran once.
+
+The build, paired runner, accepted-edit audit and raw results are under
+`.cache/evaluation/retry-policy-20261217/`.
