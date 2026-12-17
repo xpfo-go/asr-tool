@@ -5197,7 +5197,16 @@ recording and the 180-second AliMeeting prefix. Full delivery took 9.16 s
 and 9.37 s for the ASCEND pair, and 30.45 s and 30.67 s for the AliMeeting
 pair. These short pairs did not show a reduction in end-to-end latency.
 The six-thread configuration remains an evaluation candidate. The two-hour
-file-task replay measures complete delivery on the previous development input.
+file-task replay on the previous development input encountered repeated macOS
+sleep. It completed all 334 transcription windows and reached 16 of 61 review
+windows before the 1,800-second harness timeout, with no published draft. The
+session cannot support a delivery time or transcript parity comparison. The
+macOS power log and failure output are retained alongside the replay log.
+
+The file-delivery benchmark now reports both continuous monotonic time and
+awake time on macOS. A difference of at least one second invalidates the
+delivery-limit verdict while retaining any completed transcript. A test with
+57 seconds of simulated sleep verified elapsed times and the missing verdict.
 
 Sources, identities, speaker timelines and CLI reports are under
 `.cache/evaluation/speaker-thread-screen-20261217/`.
