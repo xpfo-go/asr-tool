@@ -5329,3 +5329,26 @@ are in `.cache/evaluation/paragraph-attribution-bound-20261217/` as
 `overlap-capacity.json`, `overlap_capacity.py`, and `check_capacity.py`.
 The report SHA-256 is
 `9747c0b5b6b59875a17798cd0419a1b6386787a48456187c44cd3e1baf1cb76b`.
+
+### Three- versus five-beam retry on the complete R8007 meeting (2026-12-17)
+
+Two offline file tasks processed the same 30:56.32 far-field development
+recording on the M2 Pro. Both used the same Turbo Q5 weights, Metal, acoustic
+timestamps, and four Pyannote plus six ERes2Net threads. The candidate changed
+only the retry beam size. The five-beam task ran first. System sleep was below
+one millisecond, and memory pressure was level 1 at both measured boundaries
+for each task.
+
+| Retry beams | Complete draft | Paragraphs | Paragraph CER | Paragraph DER | Raw DER |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 789.58 s | 689 | 8,037/14,697 (54.68%) | 79.84% | 41.36% |
+| 3 | 734.71 s | 695 | 7,982/14,697 (54.31%) | 79.49% | 41.36% |
+
+The three-beam draft arrived 54.87 seconds earlier in this pair. The tasks
+accepted three and two review edits respectively, and their drafts differ.
+Observed peak process-tree RSS was below 1.25 GB in both runs. Both paragraph
+quality measures remain above the difficult-meeting limits. This sequential
+pair uses a development recording and supplies no independent acceptance
+result. The build script, reports and JSON are in
+`.cache/evaluation/beam3-embedding6-20261217/`. The paired scoring report
+SHA-256 is `0abc7d78000fe3b4902a748660de38e7e299e9de35c40f9edd926bad6d91cf83`.
