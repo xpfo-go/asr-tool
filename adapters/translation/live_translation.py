@@ -373,16 +373,19 @@ def main():
 
         previous_sigterm = signal.signal(signal.SIGTERM, terminate)
         try:
+            end = {'type': 'run_end', 'status': 'failed', 'error': 'source_interrupted'}
             for line in sys.stdin:
                 event = json.loads(line)
                 if event.get('type') == 'run_end':
-                    translator.close()
-                    output(event)
+                    end = event
                     break
                 translator.accept(event)
         finally:
             translator.close()
             signal.signal(signal.SIGTERM, previous_sigterm)
+        output(end)
+        if end.get('status') == 'failed':
+            raise SystemExit(1)
     finally:
         if previous_sigint is not None:
             signal.signal(signal.SIGINT, previous_sigint)

@@ -5230,3 +5230,18 @@ verified delivery of all three final translations after it. A final revision
 of the displaced candidate also translated successfully. The live translation
 suite passed all 31 tests. This test exercises queue admission and source
 revision handling with controlled worker responses.
+
+### Source interruption in the translation pipe (2026-12-17)
+
+The translation CLI now emits a failed `run_end` with `source_interrupted`
+if stdin closes before the recognizer's end event. It drains pending work
+before the terminal event. A recognizer's explicit failed end event is
+forwarded with its existing fields. Both paths exit 1.
+
+Two process-level tests reproduced the previous exit code 0. The corrected
+command delivered the last final translation before a synthesized failure in
+the controlled worker test. An offline invocation of the actual translation
+CLI verified that an incomplete input stream forwards `run_start`, reports the
+failed end event and exits 1. The latter invocation submitted no text for
+inference. All 18 CTest entries passed. Logs are under
+`.cache/evaluation/translation-source-shutdown-20261217/`.

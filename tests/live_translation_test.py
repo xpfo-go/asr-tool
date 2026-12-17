@@ -1,3 +1,4 @@
+import json
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -120,7 +121,6 @@ class ModelDirectionTests(unittest.TestCase):
                 os.close(master)
 
     def test_sigint_keeps_translation_pipe_open_for_final_source(self):
-        import json
         with tempfile.TemporaryDirectory() as directory:
             ready_path = Path(directory) / 'ready'
             process = subprocess.Popen(
@@ -148,6 +148,28 @@ class ModelDirectionTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
                 process.communicate()
+
+    def test_source_eof_preserves_last_translation_and_reports_failed_end(self):
+        source = event(1, 'last sentence', 'final')
+        with tempfile.TemporaryDirectory() as directory:
+            completed = subprocess.run(
+                [sys.executable, __file__, '--signal-drain-test', str(Path(directory) / 'ready')],
+                input=json.dumps(source) + '\n', capture_output=True, text=True, timeout=8)
+        events = [json.loads(line) for line in completed.stdout.splitlines()]
+        self.assertEqual(completed.returncode, 1)
+        self.assertEqual(events[0], source)
+        self.assertEqual([(item['text'], item['status']) for item in events if item['type'] == 'translation'],
+                         [('translated last sentence', 'final')])
+        self.assertEqual(events[-1], {'type': 'run_end', 'status': 'failed', 'error': 'source_interrupted'})
+
+    def test_failed_source_run_end_retains_error_and_fails_pipe(self):
+        run_end = {'type': 'run_end', 'status': 'failed', 'error': 'capture_failed', 'received_samples': 16000}
+        with tempfile.TemporaryDirectory() as directory:
+            completed = subprocess.run(
+                [sys.executable, __file__, '--signal-drain-test', str(Path(directory) / 'ready')],
+                input=json.dumps(run_end) + '\n', capture_output=True, text=True, timeout=8)
+        self.assertEqual(completed.returncode, 1)
+        self.assertEqual([json.loads(line) for line in completed.stdout.splitlines()], [run_end])
 
     def test_generation_at_token_limit_is_incomplete_even_with_eos(self):
         self.assertTrue(translation_complete([0, 4, 2], eos_token_id=2, max_new_tokens=3))

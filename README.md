@@ -194,3 +194,4 @@ asr-tool --live | python adapters/translation/live_translation.py \
 最终原文为空、复核文本非空且复核结果被拒绝时，管道输出 `translation_source_unavailable`，便于定位可能遗漏的语音区间。
 模型仅从本地加载。脚本位于仓库内，尚未包含在普通二进制安装中。当前一次会话指定一个翻译方向，译文质量及延迟尚未达到实时翻译验收标准。
 管道中的 `Ctrl-C` 由上游实时识别处理，翻译进程继续读取剩余原文和结束事件，完成收尾后退出。
+上游提前关闭时，管道先交付仍能完成的译文，再输出失败的 `run_end`，错误码为 `source_interrupted`。上游明确报告失败时，管道保留该结束事件。两种情况退出码均为 1。
