@@ -4715,12 +4715,38 @@ and verified SHA-256 is
 `ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a`.
 The model card declares Apache-2.0. [Model card](https://www.modelscope.cn/models/unsloth/Qwen3-0.6B-GGUF)
 
-The guarded Ollama import and MCP measurement did not start while host
-memory pressure was at level 2. Weight size is a disk measurement. Resident
-memory, correction quality and latency remain to be measured. The model,
-Ollama configuration and replay script are under
-`.cache/evaluation/qwen06-q4-correction-20261217/`. Once pressure returns to
-level 1, run `measure.py create 1` and `measure.py integrated 1` with the
-evaluation Python. The integrated probe uses the CoVoST 2 clip 681 ASR draft
-and checks original-byte preservation and paragraph identity. The frozen
-ASCEND correction set is still required to measure net benefit.
+The first attempts stopped at the level-2 host pressure preflight. A later
+bounded screen ran under level-2 pressure with network access restricted to
+loopback and a monitor for critical pressure. Ollama 0.11.8 imported the GGUF
+in 1.36 s with 73,777,152 bytes peak sampled process-tree RSS. The product MCP
+and Swift correction path used the existing Whisper Q5 draft for CoVoST 2
+clip 681 and a 4,096-token context.
+
+| Ollama Metal settings | Metal KV allocation | Sampled tree RSS | MCP outcome |
+| --- | ---: | ---: | --- |
+| FP16 KV, Flash Attention off | 448 MiB | 1,224,572,928 B observed before stop | Exceeded 1,100 MiB evaluation cap during model loading |
+| Q8_0 KV, Flash Attention on | 238 MiB | 1,106,264,064 B peak | Completed in 0.906 s, no fallback |
+
+The completed call preserved the source hash, paragraph ID, timing and speaker
+fields. The stored ASR draft remained byte-identical. Both texts match all 11
+reference words after normalization. The 0.906 s measurement covers the MCP
+correction call, including local model loading, after the MCP connection opened.
+The outer replay took 1.71 s. These figures were obtained under level-2 host
+pressure and the two runs changed both Flash Attention and KV precision.
+
+Using the latter settings, the real Swift client then ran the same frozen
+12-paragraph, 255-character ASCEND control used for previous candidates. The
+server used one inference slot and unloaded the model between requests. All
+12 dictation responses contained an empty `<think>` prefix and were rejected
+by the application guard. The meeting request failed response validation after
+3.090 s. Dictation median request time was 0.624 s and the maximum was 0.700 s.
+Retained text in both paths scored 27/255 character errors (10.59%) and 13/32
+English word errors (40.63%), equal to the fixed raw draft. This control gives
+0% relative error reduction against the product target of at least 20%.
+
+The ASCEND reference SHA-256 is
+`420797b269212b9fba5ce7ab18419cbb30f1c3bb0cfbdce3572846563ab74fb2` and the
+fixed draft SHA-256 is
+`8d7f789607c88ef0874772b46b622f1ce5feb223ecda83c0a695fba043fb808c`.
+The Ollama profile, `measure-bounded.py`, `control.swift`, raw responses and
+resource measurements are under `.cache/evaluation/qwen06-q4-correction-20261217/`.

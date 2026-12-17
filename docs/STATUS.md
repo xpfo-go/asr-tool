@@ -189,4 +189,4 @@ AGT-01 十项开发回放中，七项取得实测证据，术语识别、真实�
 
 真实 Whisper Q5 在 ASCEND 16.25 秒混说片段的无提示对照中命中全部 4 次目标词，CER 为 10.75%。带提示的配对运行触发本机内存压力保护，提示收益待测。 [术语研究](EVALUATION.md#mixed-language-terminology-control-on-ascend-2026-12-17)
 
-本机纠错新增币种和星期校验，听写与会议稿共用，Swift 55 项通过。Qwen3 0.6B Q4 候选已通过本机代理下载并核对 SHA-256，等待本机内存压力恢复后测量。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-本机纠错保留币种和星期) · [模型研究](EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
+本机纠错新增币种和星期校验，听写与会议稿共用，Swift 55 项通过。Qwen3 0.6B Q4 启用 Metal Flash Attention 与 Q8 KV 缓存后，在一次真实 MCP 短稿校对中耗时 0.906 秒并保留原稿和引用。固定 12 段混说对照的 CER 维持 10.59%，纠错收益 0%，低于 20% 目标。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-qwen3-q4-本机纠错实测) · [模型研究](EVALUATION.md#qwen3-06b-q4-correction-candidate-2026-12-17)
