@@ -375,7 +375,12 @@ def main():
         try:
             end = {'type': 'run_end', 'status': 'failed', 'error': 'source_interrupted'}
             for line in sys.stdin:
-                event = json.loads(line)
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    if line.endswith('\n'):
+                        end['error'] = 'source_invalid_event'
+                    break
                 if event.get('type') == 'run_end':
                     end = event
                     break

@@ -171,6 +171,21 @@ class ModelDirectionTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 1)
         self.assertEqual([json.loads(line) for line in completed.stdout.splitlines()], [run_end])
 
+    def test_broken_source_line_drains_accepted_text_and_reports_failed_end(self):
+        source = event(1, 'last sentence', 'final')
+        for line, reason in (('{"type":', 'source_interrupted'),
+                             ('{"type":\n', 'source_invalid_event')):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as directory:
+                completed = subprocess.run(
+                    [sys.executable, __file__, '--signal-drain-test', str(Path(directory) / 'ready')],
+                    input=json.dumps(source) + '\n' + line, capture_output=True, text=True, timeout=8)
+                events = [json.loads(output) for output in completed.stdout.splitlines()]
+                self.assertEqual(completed.returncode, 1)
+                self.assertEqual([item['type'] for item in events], ['final', 'translation', 'run_end'])
+                self.assertEqual(events[0], source)
+                self.assertEqual(events[1]['text'], 'translated last sentence')
+                self.assertEqual(events[-1], {'type': 'run_end', 'status': 'failed', 'error': reason})
+
     def test_generation_at_token_limit_is_incomplete_even_with_eos(self):
         self.assertTrue(translation_complete([0, 4, 2], eos_token_id=2, max_new_tokens=3))
         self.assertFalse(translation_complete([0, 4, 4, 2], eos_token_id=2, max_new_tokens=3))
