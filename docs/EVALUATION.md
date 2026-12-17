@@ -4660,6 +4660,10 @@ started at level 1 and initialized the 67.31 MB encoder compute buffer.
 It stopped at level 2 after 10.39 s, with 790.2 MB sampled peak RSS and no
 transcript.
 
+A separate 75.48-second ASCEND replay with Q5 and speakers enabled reached
+decoder initialization before pressure level 2 stopped the run after 5.18 s.
+Sampled peak RSS was 782.0 MB. The replay produced no transcript.
+
 This establishes a successful short-file run with Q5 on the mapped
 pipeline. Paired recognition accuracy, sustained performance and full
 meeting delivery remain unverified. The 10.09 s duration includes CLI
