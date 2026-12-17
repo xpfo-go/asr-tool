@@ -1,6 +1,7 @@
 """Developer-only, local meeting regression set. No production dependency."""
 
 import argparse
+from hashlib import sha256 as sha256_bytes
 import importlib.metadata
 import io
 import json
@@ -17,6 +18,7 @@ from pyannote.core import Annotation, Segment, Timeline
 from pyannote.metrics.diarization import DiarizationErrorRate, JaccardErrorRate
 import soundfile as sf
 
+from file_delivery import reject_json_constant, validate_transcript
 from metrics import (correction_scores, covered_seconds, english_word_counts, error_counts, normalize,
                      speaker_text_scores, summarize)
 from provenance import (audio_frontend_fingerprint, finalize_resources, model_fingerprint,
@@ -252,6 +254,28 @@ def score(reference, hypothesis, speakers=True):
     return result
 
 
+def score_delivery(reference_path, directory):
+    reference_bytes = reference_path.read_bytes()
+    report_bytes = (directory / "report.json").read_bytes()
+    transcript_bytes = (directory / "transcript.json").read_bytes()
+    report = json.loads(report_bytes)
+    transcript_hash = sha256_bytes(transcript_bytes).hexdigest()
+    if report["transcript_sha256"] != transcript_hash:
+        raise ValueError("Transcript checksum does not match the file-delivery report")
+    reference = json.loads(reference_bytes)
+    audio_hash = report["audio_sha256"]
+    if reference["audio_sha256"] != audio_hash:
+        raise ValueError("Reference audio does not match the file-delivery report")
+    transcript = json.loads(transcript_bytes.decode("utf-8"), parse_constant=reject_json_constant)
+    validate_transcript(transcript, audio_hash, report["input_duration_seconds"])
+    speakers = reference.get("speaker_scoring_applicable", True)
+    result = score(reference, transcript, speakers=speakers)
+    result.update(audio_sha256=audio_hash, transcript_sha256=transcript_hash,
+                  reference_sha256=sha256_bytes(reference_bytes).hexdigest(),
+                  delivery_report_sha256=sha256_bytes(report_bytes).hexdigest())
+    return result
+
+
 def score_diarization(reference, hypothesis):
     duration = hypothesis["duration"]
     if not math.isfinite(duration) or duration <= 0 or abs(duration - reference["duration"]) > .05:
@@ -389,8 +413,18 @@ def main():
     runner.add_argument("--cases", default="*")
     runner.add_argument("--deny-network", action="store_true")
     runner.set_defaults(action=run)
+    delivery = commands.add_parser("score-delivery", help="Score an existing file-delivery benchmark")
+    delivery.add_argument("reference", type=Path, help="Human reference JSON")
+    delivery.add_argument("directory", type=Path, help="File-delivery benchmark output directory")
     args = parser.parse_args()
-    args.action(args)
+    if args.command == "score-delivery":
+        try:
+            result = json.dumps(score_delivery(args.reference, args.directory), indent=2, allow_nan=False)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(result)
+    else:
+        args.action(args)
 
 
 if __name__ == "__main__":

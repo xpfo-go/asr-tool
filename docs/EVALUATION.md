@@ -5245,3 +5245,21 @@ CLI verified that an incomplete input stream forwards `run_start`, reports the
 failed end event and exits 1. The latter invocation submitted no text for
 inference. All 18 CTest entries passed. Logs are under
 `.cache/evaluation/translation-source-shutdown-20261217/`.
+
+### Scoring a published file-task transcript (2026-12-17)
+
+The `score-delivery` command scores the JSON returned by the public file-task
+CLI against a human reference using the existing segment and paragraph
+metrics. It records the SHA-256 of the delivered transcript, delivery report
+and reference together with their shared audio fingerprint.
+
+An offline scoring run reused the published 58.46-second ASCEND
+`spk12-ses1` development transcript without running inference again. It
+contained 14 paragraphs with 155 character errors over 387 reference
+characters (40.05% paragraph CER). The segment text contained 34 English
+word errors over 65 reference words. The reference marks this case ineligible
+for speaker scoring. Supplying a different meeting's reference exited with
+a diagnostic and produced no scores. All 80 evaluation tests passed,
+including replaced-transcript and mismatched-source cases. The original
+report, transcript and new scores are under
+`.cache/evaluation/speaker-thread-screen-20261217/cli-validated-delivery/`.

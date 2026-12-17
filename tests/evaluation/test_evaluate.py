@@ -27,6 +27,56 @@ import soundfile as sf
 
 
 class EvaluationTest(unittest.TestCase):
+    def test_score_delivery_checks_the_recording_and_published_transcript(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            audio_hash = "a" * 64
+            reference = {"id": "meeting", "split": "dev", "duration": 3, "text": "start now",
+                         "audio_sha256": audio_hash, "language": "en", "turns": [
+                             {"start": 0, "end": 2, "speaker": "a"}]}
+            transcript = {"source": {"sha256": audio_hash}, "duration": 3,
+                          "language": "en", "text": "start now", "segments": [
+                              {"start": 0, "end": 2, "speaker": "x", "text": "start now"}],
+                          "paragraphs": [
+                              {"id": 0, "start_ms": 0, "end_ms": 1000, "speaker": "x",
+                               "text": "start"}]}
+            reference_path = directory / "reference.json"
+            transcript_path = directory / "transcript.json"
+            report_path = directory / "report.json"
+            reference_path.write_text(json.dumps(reference))
+            transcript_path.write_text(json.dumps(transcript))
+            report = {"audio_sha256": audio_hash, "transcript_sha256": sha256(transcript_path),
+                      "input_duration_seconds": 3}
+            report_path.write_text(json.dumps(report))
+
+            result = evaluate.score_delivery(reference_path, directory)
+            self.assertEqual(result["paragraph_wer"], .5)
+            self.assertEqual(result["paragraph_timeline"]["der"], .5)
+            self.assertEqual(result["cer"], 0)
+            self.assertEqual(result["audio_sha256"], audio_hash)
+            self.assertEqual(result["transcript_sha256"], sha256(transcript_path))
+            self.assertEqual(result["delivery_report_sha256"], sha256(report_path))
+            self.assertEqual(result["reference_sha256"], sha256(reference_path))
+
+            reference["speaker_scoring_applicable"] = False
+            reference_path.write_text(json.dumps(reference))
+            result = evaluate.score_delivery(reference_path, directory)
+            self.assertFalse(result["speaker_scoring_applicable"])
+            self.assertNotIn("paragraph_timeline", result)
+
+            reference_path.write_text(json.dumps(dict(reference, audio_sha256="b" * 64)))
+            with self.assertRaisesRegex(ValueError, "Reference audio"):
+                evaluate.score_delivery(reference_path, directory)
+            reference_path.write_text(json.dumps(reference))
+
+            transcript["source"]["sha256"] = "b" * 64
+            transcript_path.write_text(json.dumps(transcript))
+            with self.assertRaisesRegex(ValueError, "Transcript checksum"):
+                evaluate.score_delivery(reference_path, directory)
+            report_path.write_text(json.dumps(dict(report, transcript_sha256=sha256(transcript_path))))
+            with self.assertRaisesRegex(ValueError, "Transcript source"):
+                evaluate.score_delivery(reference_path, directory)
+
     def test_scores_published_paragraphs_and_segment_attribution_separately(self):
         turns = [{"start": 0, "end": 2, "speaker": "a"}, {"start": 1, "end": 3, "speaker": "b"}]
         reference = {"id": "meeting", "split": "dev", "duration": 3, "text": "Let's start",

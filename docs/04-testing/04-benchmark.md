@@ -51,3 +51,13 @@ python tests/evaluation/file_delivery.py \
 脚本在计时前用 `ffprobe` 读取输入音轨时长。输入时长四舍五入到秒后等于 3,600 或 7,200 时，报告对应的时限结果。脚本禁网提交独立文件任务，通过 `task result` 取回稿件，校验 UTF-8、JSON、原音指纹、段落 ID 和回听区间后结束计时。稿件和输入时长相差超过 0.5 秒时，本次测量失败。
 
 目录保留 `run.log`、`transcript.json` 和 `report.json`。报告包含总交付时间、清醒时段用时、输入与稿件时长、资源采样和二进制指纹。两种计时相差至少 1 秒时，报告休眠时间，时限判定留空。拼接素材的报告用于开发性能对照。用真实会议和独立人工参考验证内容完整率及回听表现。
+
+已有交付稿可直接与同一录音的人工参考 JSON 计分，省去重新转写。
+
+```bash
+python tests/evaluation/evaluate.py score-delivery \
+  /path/to/reference.json .cache/evaluation/delivery-mtg01 \
+  > .cache/evaluation/delivery-mtg01/scores.json
+```
+
+命令核对稿件与交付报告的 SHA-256，以及人工参考、稿件原音和报告记录的音频指纹。结果包含正文和段落的独立指标及三个输入文件的指纹。人工参考标记为无法验证说话人归属时，只计文字质量等适用指标。
