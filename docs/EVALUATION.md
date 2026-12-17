@@ -4883,3 +4883,31 @@ linked successfully. A network-denied CoVoST 2 file task produced the same
 JSON as the baseline with automatic language selection. The integration tests
 cover automatic dispatch, explicit-language dispatch, and cancellation or
 failure during language preparation. [Build patch](../cmake/whisper-reuse-language-encoder.patch)
+
+### Reusing Whisper encoding for immediate retries (2026-12-17)
+
+The prototype requests the encoded window only for an immediate retry of a
+successful first decode of the same file PCM. If the decoder advanced to
+another internal seek offset, the retry computes fresh features and encoding.
+Deferred reviews and retries after failed first decodes use the full path.
+This adds to the existing language detection reuse. All runs used the same
+Turbo Q5 weights, four-thread speaker analysis, and DTW settings.
+
+| Offline file task | Language encoder reuse | Immediate retry reuse | Reused retries |
+| --- | ---: | ---: | ---: |
+| ASCEND spk12 session 1, auto | 11.27 s | 9.59 s | 1 |
+| ASCEND spk20 session 1, auto | 10.51 s | 10.43 s | 0 |
+| ASCEND spk17 session 1, auto | 13.90 s | 12.71 s | 1 |
+| AliMeeting prefix, auto | 33.06 s | 30.38 s | 1 |
+| AliMeeting prefix, explicit Mandarin | 34.83 s | 30.43 s | 1 |
+
+All five pairs delivered byte-identical JSON. The host remained at memory
+pressure level 2 at the recorded checks. Each pair ran once. The four tests
+with a reuse opportunity were 8% to 15% faster. A direct decoder probe forced
+retries of a 3.936 s English clip and a 75.48 s mixed clip. It observed the
+reuse path on the short clip and a fresh encode after the longer clip moved
+past offset zero. Both probe outputs were byte-identical with SHA-256
+`6b11ada7b2b4e511abad6c37929297391aae991c14e6d55f4461495818ec879c`.
+
+These changes are in a local evaluation build. Source diffs, raw outputs and
+reproduction scripts are under `.cache/evaluation/whisper-reuse-retry-20261217/`.

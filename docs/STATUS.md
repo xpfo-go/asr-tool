@@ -198,3 +198,5 @@ Apple Silicon 的默认说话人分析改为 4 线程。26 分钟 AliMeeting 的
 4 线程候选在禁网环境完整交付 60 分钟 ASCEND 拼接录音，耗时 748.31 秒，超出 360 秒目标 388.31 秒。产出 929 段并保留原音引用。167 个转写窗口触发了 98 次重试，其中 69 次在首轮进行，29 次在后续复核阶段进行。 [交付记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟拼接录音完整交付)
 
 Apple Silicon 默认构建已接入 Whisper 自动语言识别的首窗编码复用。8 组短文件实验和 60 分钟拼接录音的交付 JSON 与基线逐字节一致。长录音配对耗时从 748.31 秒降到 580.96 秒，仍高于 360 秒目标。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-语言检测编码复用的-60-分钟配对) · [实验记录](EVALUATION.md#reusing-whispers-language-detection-encoding-2026-12-17)
+
+首轮立即重试的编码复用实验完成 5 组真实文件对照，稿件 JSON 逐字节一致。实际复用的 4 组单次回放耗时减少约 8%–15%。直接解码探针覆盖末次编码偏移非零时重新编码。60 分钟完整耗时待测。 [实验记录](EVALUATION.md#reusing-whisper-encoding-for-immediate-retries-2026-12-17)
