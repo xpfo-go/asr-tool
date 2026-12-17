@@ -1,10 +1,12 @@
 #pragma once
 
 #include "cancellation.hpp"
+#include "pcm_view.hpp"
 
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +17,24 @@ struct AudioChunk {
 
 class AudioReader {
 public:
+    class Mapping {
+    public:
+        PcmView samples() const { return samples_; }
+
+    private:
+        friend class AudioReader;
+        struct Unmap {
+            std::size_t bytes;
+            void operator()(void* address) const noexcept;
+        };
+
+        Mapping(void* address, std::size_t bytes, PcmView samples)
+            : storage_(address, Unmap{bytes}), samples_(samples) {}
+
+        std::unique_ptr<void, Unmap> storage_;
+        PcmView samples_;
+    };
+
     explicit AudioReader(const std::filesystem::path& path, bool normalize_volume = false,
                          const CancellationCheck& cancelled = {});
     ~AudioReader();
@@ -28,6 +48,10 @@ public:
     // 读取下一块音频，返回空表示结束
     AudioChunk read_chunk();
     std::vector<float> read_all(const CancellationCheck& cancelled = {});
+    // View the private temporary WAV without moving the reader's cursor.
+    // Use buffered reads when mapping is unavailable or the data is unaligned.
+    std::optional<Mapping> map_samples(const CancellationCheck& cancelled = {}) const;
+    std::size_t sample_count() const;
     // Replace samples, reusing available capacity. Read from the data start.
     void read_all_into(std::vector<float>& samples, const CancellationCheck& cancelled = {});
     // Read a sample range and leave the cursor immediately after it.

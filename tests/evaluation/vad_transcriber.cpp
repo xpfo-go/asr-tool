@@ -13,7 +13,7 @@ class ControlledDetector final : public SpeechDetector {
 public:
     explicit ControlledDetector(std::string behavior) : behavior_(std::move(behavior)) {}
 
-    std::vector<TimeRange> detect(const std::vector<float>&, float,
+    std::vector<TimeRange> detect(PcmView, float,
                                   const CancellationCheck&) override {
         ++calls;
         if (behavior_ == "failure") throw std::runtime_error("Injected detector failure");

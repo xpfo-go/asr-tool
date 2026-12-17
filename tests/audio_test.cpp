@@ -14,10 +14,11 @@ void check(bool condition, const char* message) {
 void u32(std::ostream& out, uint32_t value) {
     for (int i = 0; i < 4; ++i) out.put(static_cast<char>(value >> (8 * i)));
 }
-void fixture(const std::filesystem::path& path, bool truncated, bool unaligned = false) {
+void fixture(const std::filesystem::path& path, bool truncated, bool unaligned = false,
+             bool padded = true) {
     std::ofstream out(path, std::ios::binary);
     out.write("RIFF", 4); u32(out, 64); out.write("WAVE", 4);
-    out.write("JUNK", 4); u32(out, 1); out.write("x\0", 2);
+    if (padded) { out.write("JUNK", 4); u32(out, 1); out.write("x\0", 2); }
     out.write("fmt ", 4); u32(out, 16);
     const char format[16] = {3, 0, 1, 0, char(0x80), char(0x3e), 0, 0,
                             0, char(0xfa), 0, 0, 4, 0, 32, 0};
@@ -46,6 +47,7 @@ int main(int argc, char** argv) {
         fixture(input, false);
         {
             AudioReader first(input), second(input);
+            check(!first.map_samples(), "unaligned data must use ordinary reads");
             const auto chunk = first.read_chunk();
             check(chunk.samples == std::vector<float>({.25f, -.5f}), "read only declared data, skipping odd chunk padding");
             check(first.is_eof() && first.read_chunk().samples.empty(), "EOF must match data boundary");
@@ -74,6 +76,24 @@ int main(int argc, char** argv) {
             catch (const std::out_of_range&) { invalid_range = true; }
             check(invalid_range, "reject ranges extending into the trailing WAV metadata");
         }
+#ifdef __APPLE__
+        fixture(input, false, false, false);
+        const auto mapping = AudioReader(input).map_samples();
+        check(mapping.has_value(), "aligned temporary WAV must map on macOS");
+        const auto mapped = mapping->samples();
+        check(mapped.size() == 2 && mapped.data()[0] == .25f && mapped.data()[1] == -.5f,
+              "mapped view must retain the PCM across reader destruction and exclude trailing metadata");
+        bool mapping_cancelled = false;
+        AudioReader aligned(input);
+        try { aligned.map_samples([] { return true; }); }
+        catch (const OperationCancelled&) { mapping_cancelled = true; }
+        check(mapping_cancelled, "mapping must honor cancellation");
+        fixture(input, true, false, false);
+        bool truncated_mapping = false;
+        try { AudioReader(input).map_samples(); }
+        catch (const std::runtime_error&) { truncated_mapping = true; }
+        check(truncated_mapping, "mapping must reject a truncated data chunk before access");
+#endif
         const auto normalized = directory.path() / "normalized.wav";
         fixture(normalized, false);
         check(AudioReader(normalized, true).read_all() == std::vector<float>({.25f, -.5f}),

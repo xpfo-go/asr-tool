@@ -26,7 +26,7 @@ int32_t report_progress(int32_t done, int32_t total, void* data) {
 
 }  // namespace
 
-std::vector<SpeakerTurn> diarize(const std::vector<float>& samples,
+std::vector<SpeakerTurn> diarize(PcmView samples,
                                 const std::filesystem::path& model_dir,
                                 std::string& error, std::string& model_name) try {
     error.clear();
@@ -109,7 +109,7 @@ std::vector<SpeakerTurn> diarize(const std::vector<float>& samples,
     return {};
 }
 
-size_t refine_diarization(const std::vector<float>& samples,
+size_t refine_diarization(PcmView samples,
                          const std::filesystem::path& model_dir,
                          std::vector<SpeakerTurn>& turns, std::string& error) try {
     error.clear();

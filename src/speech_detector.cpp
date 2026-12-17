@@ -20,7 +20,7 @@ public:
         if (!context_) throw std::invalid_argument("Missing or invalid Whisper VAD model");
     }
 
-    std::vector<TimeRange> detect(const std::vector<float>& samples, float threshold,
+    std::vector<TimeRange> detect(PcmView samples, float threshold,
                                   const CancellationCheck& cancelled) override {
         check_cancelled(cancelled);
         if (samples.size() > static_cast<size_t>((std::numeric_limits<int>::max)()))
@@ -55,7 +55,7 @@ public:
             throw std::invalid_argument("Missing ONNX VAD model");
     }
 
-    std::vector<TimeRange> detect(const std::vector<float>& samples, float threshold,
+    std::vector<TimeRange> detect(PcmView samples, float threshold,
                                   const CancellationCheck& cancelled) override {
         return detect_speech(samples, model_path_, threshold, cancelled);
     }

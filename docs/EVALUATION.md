@@ -4600,3 +4600,40 @@ Source, build and measurement scripts, logs and WAV fixtures are under
 WAV SHA-256 values are
 `51a041947df34a5ec5e4618eeed11a3f49329c15c1caa723653a2e6356d087da` and
 `95bb756bded5f20233f5ea07f5b8fd82cb1bb9c37b4e7f1cd19747c5ef88c9dd`.
+
+### Mapped PCM in the macOS file pipeline (2026-12-17)
+
+The WAV reader maps aligned PCM in its own read-only temporary files.
+It checks the declared data range against the file length before mapping.
+Unaligned data and unavailable mappings use the buffered reader. Both VAD
+passes and both speaker stages accept borrowed, read-only PCM. The normalized
+mapping ends after its VAD pass, and the original mapping ends before the
+decoder loads. Decode windows still read from the normalized temporary WAV.
+
+The baseline was `0f845db`. Network-denied integration probes used real FFmpeg,
+Silero VAD and a deterministic decoder substitute. The 75.48-second public
+ASCEND recording also used the actual speaker adapters. Both versions produced
+the same 28 VAD intervals, 15 speaker turns, four final segments and eight
+primary and review PCM hashes.
+
+A second pair used the 60-minute ASCEND loop with speakers disabled. It
+matched all 1,264 VAD intervals from the two passes, all 334 decode PCM hashes
+and all 167 output segments. The first pair of hour-long logs interleaved
+stdout and stderr mid-line. The probe used line buffering for the final pair.
+
+| 60-minute probe | Buffered baseline | Mapped candidate |
+| --- | ---: | ---: |
+| Process physical footprint after original VAD | 255.0 MB | 23.9 MB |
+| Sampled process-tree peak RSS | 309.8 MB | 275.4 MB |
+| Elapsed with the decoder substitute | 17.64 s | 17.27 s |
+
+The two guarded replays of the 75.48-second file with actual Whisper Turbo
+Q8 and speaker processing reached decoder initialization. Both stopped at
+host memory pressure level 2, after 6.28 seconds for the baseline and 6.23
+seconds for the mapped candidate. The 60- and 120-minute product gates still
+require complete real-model delivery.
+
+The aligned, unaligned, truncated and cancelled WAV cases and both file
+preprocessing paths are covered by the native tests. All 17 CTest entries
+passed, and the VAD evaluation adapter built. Logs, summaries, and paired
+build and run scripts are in `.cache/evaluation/file-preprocess-integration-20261217/`.

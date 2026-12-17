@@ -16,6 +16,11 @@
 #include <vector>
 #include <limits>
 
+#ifdef __APPLE__
+#include <sys/mman.h>
+#include <sys/stat.h>
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -160,6 +165,9 @@ struct AudioReader::Impl {
     size_t total_samples_read = 0;
     size_t data_size = 0;
     std::fpos_t data_start{};
+#ifdef __APPLE__
+    off_t data_offset = 0;
+#endif
     bool eof = false;
 
     ~Impl() {
@@ -239,6 +247,10 @@ AudioReader::AudioReader(const std::filesystem::path& path, bool normalize_volum
 
     if (std::fgetpos(impl_->file, &impl_->data_start) != 0)
         throw std::runtime_error("Could not locate WAV sample data");
+#ifdef __APPLE__
+    impl_->data_offset = ::ftello(impl_->file);
+    if (impl_->data_offset < 0) throw std::runtime_error("Could not locate WAV sample offset");
+#endif
 
     // 计算总时长（单声道 float32）
     impl_->total_samples_read = 0;
@@ -254,6 +266,37 @@ AudioReader::~AudioReader() = default;
 AudioReader::AudioReader(AudioReader&& other) noexcept = default;
 
 AudioReader& AudioReader::operator=(AudioReader&& other) noexcept = default;
+
+void AudioReader::Mapping::Unmap::operator()(void* address) const noexcept {
+#ifdef __APPLE__
+    ::munmap(address, bytes);
+#else
+    (void)address;
+#endif
+}
+
+size_t AudioReader::sample_count() const { return impl_->data_size / sizeof(float); }
+
+std::optional<AudioReader::Mapping> AudioReader::map_samples(const CancellationCheck& cancelled) const {
+    check_cancelled(cancelled);
+#ifdef __APPLE__
+    const int fd = ::fileno(impl_->file);
+    struct stat info{};
+    if (::fstat(fd, &info) != 0) throw std::runtime_error("Could not inspect temporary WAV");
+    if (impl_->data_offset > info.st_size ||
+        impl_->data_size > static_cast<uint64_t>(info.st_size - impl_->data_offset)) {
+        throw std::runtime_error("读取音频失败或 WAV 数据被截断");
+    }
+    if (impl_->data_offset % alignof(float) != 0) return std::nullopt;
+    const size_t bytes = static_cast<size_t>(impl_->data_offset) + impl_->data_size;
+    void* address = ::mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (address == MAP_FAILED) return std::nullopt;
+    const auto* data = static_cast<const unsigned char*>(address) + impl_->data_offset;
+    return Mapping(address, bytes, {reinterpret_cast<const float*>(data), sample_count()});
+#else
+    return std::nullopt;
+#endif
+}
 
 AudioChunk AudioReader::read_chunk() {
     AudioChunk chunk{};

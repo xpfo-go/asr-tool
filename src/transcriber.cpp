@@ -77,12 +77,12 @@ class NativeSpeakerDiarizer final : public SpeakerDiarizer {
 public:
     explicit NativeSpeakerDiarizer(std::filesystem::path model_dir) : model_dir_(std::move(model_dir)) {}
 
-    std::vector<SpeakerTurn> analyze(const std::vector<float>& samples, std::string& warning,
+    std::vector<SpeakerTurn> analyze(PcmView samples, std::string& warning,
                                      std::string& model_name) override {
         return diarize(samples, model_dir_, warning, model_name);
     }
 
-    void refine(const std::vector<float>& samples, std::vector<SpeakerTurn>& turns,
+    void refine(PcmView samples, std::vector<SpeakerTurn>& turns,
                 std::string& warning) override {
         refine_diarization(samples, model_dir_, turns, warning);
     }
@@ -203,14 +203,9 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
                                                  const TranscriptionProgressSink& progress) {
     check_cancelled(cancelled);
     const bool offline = audio_path != nullptr;
-    std::vector<float> file_samples;
     std::optional<AudioReader> normalized;
-    if (offline) {
-        normalized.emplace(*audio_path, true, cancelled);
-        normalized->read_all_into(file_samples, cancelled);
-    }
-    const auto& samples = offline ? file_samples : live_samples;
-    const size_t sample_count = samples.size();
+    if (offline) normalized.emplace(*audio_path, true, cancelled);
+    const size_t sample_count = offline ? normalized->sample_count() : live_samples.size();
     TranscriptionResult result;
     result.model_name = impl_->model_path.stem().string();
     result.decoding_settings = impl_->decoding_settings;
@@ -225,32 +220,53 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         return result;
     }
     std::vector<TimeRange> spans;
-    // Leveling may move VAD decisions in either direction. Preserve speech found
-    // in the original audio as well as the newly recovered quiet speech.
-    for (int pass = 0; pass < (offline ? 2 : 1); ++pass) {
+    const auto detect = [&](PcmView samples) {
         check_cancelled(cancelled);
-        if (pass == 1) {
-            AudioReader original(*audio_path, false, cancelled);
-            if (original.duration_seconds() != normalized->duration_seconds()) {
-                error_message_ = "Audio normalization changed the recording duration";
-                return {};
-            }
-            original.read_all_into(file_samples, cancelled);
-        }
         try {
             auto detected = impl_->vad->detect(samples, impl_->decoding_settings.vad_threshold, cancelled);
             spans.insert(spans.end(), detected.begin(), detected.end());
+            return true;
         } catch (const OperationCancelled&) {
             throw;
         } catch (const std::exception&) {
             error_message_ = "语音活动检测失败";
-            return result;
+            return false;
         }
+    };
+    std::vector<float> buffered_samples;
+    const auto read_pcm = [&](AudioReader& reader, const std::optional<AudioReader::Mapping>& mapping) -> PcmView {
+        if (mapping) return mapping->samples();
+        reader.read_all_into(buffered_samples, cancelled);
+        return buffered_samples;
+    };
+
+    std::optional<AudioReader::Mapping> original_mapping;
+    PcmView samples = live_samples;
+    if (offline) {
+        // Leveling can shift VAD decisions in either direction. Keep speech
+        // found by either pass and use original PCM for speaker processing.
+        {
+            const auto mapping = normalized->map_samples(cancelled);
+            if (!detect(read_pcm(*normalized, mapping))) return result;
+        }
+        AudioReader original(*audio_path, false, cancelled);
+        if (original.sample_count() != sample_count) {
+            error_message_ = "Audio normalization changed the recording duration";
+            return {};
+        }
+        original_mapping = original.map_samples(cancelled);
+        if (original_mapping) std::vector<float>().swap(buffered_samples);
+        samples = read_pcm(original, original_mapping);
     }
+    if (!detect(samples)) return result;
     check_cancelled(cancelled);
+    const auto release_original = [&] {
+        original_mapping.reset();
+        std::vector<float>().swap(buffered_samples);
+    };
     if (spans.empty()) {
         normalized.reset();
-        std::vector<float>().swap(file_samples);
+        release_original();
         result.success = prepare_decoder();
         check_cancelled(cancelled);
         if (result.success) result.warnings.push_back("未检测到语音");
@@ -305,9 +321,8 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
             (void)fprintf(stderr, "[WARN] %s\n", error.c_str());
         }
     }
-    // VAD and speaker processing need whole audio. Decoding reads each
-    // normalized window on demand, including windows revisited during review.
-    if (offline) std::vector<float>().swap(file_samples);
+    // Decoding uses only the normalized temporary WAV, one window at a time.
+    release_original();
     check_cancelled(cancelled);
     const bool decoder_ready = prepare_decoder();
     check_cancelled(cancelled);

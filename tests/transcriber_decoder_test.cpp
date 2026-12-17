@@ -19,9 +19,10 @@ void write_u32(std::ostream& out, uint32_t value) {
     for (int i = 0; i < 4; ++i) out.put(static_cast<char>(value >> (8 * i)));
 }
 
-void write_fixture(const std::filesystem::path& path, float value = .25f) {
+void write_fixture(const std::filesystem::path& path, float value = .25f, bool padded = false) {
     std::ofstream out(path, std::ios::binary);
-    out.write("RIFF", 4); write_u32(out, 36 + 16000 * 4); out.write("WAVE", 4);
+    out.write("RIFF", 4); write_u32(out, 36 + 16000 * 4 + (padded ? 10 : 0)); out.write("WAVE", 4);
+    if (padded) { out.write("JUNK", 4); write_u32(out, 1); out.write("x\0", 2); }
     out.write("fmt ", 4); write_u32(out, 16);
     const char format[16] = {3, 0, 1, 0, char(0x80), char(0x3e), 0, 0,
                              0, char(0xfa), 0, 0, 4, 0, 32, 0};
@@ -34,7 +35,7 @@ void write_fixture(const std::filesystem::path& path, float value = .25f) {
 
 class Detector final : public SpeechDetector {
 public:
-    std::vector<TimeRange> detect(const std::vector<float>&, float, const CancellationCheck&) override {
+    std::vector<TimeRange> detect(PcmView, float, const CancellationCheck&) override {
         return {{0, 1000}};
     }
 };
@@ -42,7 +43,7 @@ public:
 class CountingDetector final : public SpeechDetector {
 public:
     explicit CountingDetector(int& calls) : calls_(calls) {}
-    std::vector<TimeRange> detect(const std::vector<float>&, float,
+    std::vector<TimeRange> detect(PcmView, float,
                                   const CancellationCheck&) override {
         ++calls_;
         return {{0, 1000}};
@@ -53,20 +54,16 @@ private:
 
 class TrackingDetector final : public SpeechDetector {
 public:
-    explicit TrackingDetector(const float*& storage) : storage_(storage) {}
-    std::vector<TimeRange> detect(const std::vector<float>& samples, float,
-                                  const CancellationCheck&) override {
-        if (++calls_ == 1) {
-            if (samples.front() != .5f) throw std::runtime_error("First VAD must see normalized PCM");
-            storage_ = samples.data();
-            return {};
+    std::vector<TimeRange> detect(PcmView samples, float, const CancellationCheck&) override {
+        const float expected = calls_++ == 0 ? .5f : .25f;
+        if (samples.size() != 16000 ||
+            !std::all_of(samples.data(), samples.data() + samples.size(),
+                         [expected](float sample) { return sample == expected; })) {
+            throw std::runtime_error("VAD must see normalized and original PCM in order");
         }
-        if (samples.front() != .25f || storage_ != samples.data())
-            throw std::runtime_error("Second VAD must reuse the PCM buffer for original audio");
-        return {{0, 1000}};
+        return calls_ == 1 ? std::vector<TimeRange>{} : std::vector<TimeRange>{{0, 1000}};
     }
 private:
-    const float*& storage_;
     int calls_ = 0;
 };
 
@@ -141,17 +138,17 @@ public:
     explicit Diarizer(bool fail_refine = false, bool fail_analyze = false,
                       std::optional<float> expected_sample = std::nullopt)
         : fail_refine_(fail_refine), fail_analyze_(fail_analyze), expected_sample_(expected_sample) {}
-    std::vector<SpeakerTurn> analyze(const std::vector<float>& samples, std::string& warning,
+    std::vector<SpeakerTurn> analyze(PcmView samples, std::string& warning,
                                      std::string& model_name) override {
-        if (samples.size() != 16000 || (expected_sample_ && samples.front() != *expected_sample_))
+        if (samples.size() != 16000 || (expected_sample_ && samples.data()[0] != *expected_sample_))
             throw std::runtime_error("Wrong speaker input");
         if (fail_analyze_) throw std::runtime_error("analysis failed");
         model_name = "test-speaker-model";
         warning = "test speaker warning";
         return {{0, 1000, 0, 0.9}};
     }
-    void refine(const std::vector<float>& samples, std::vector<SpeakerTurn>& turns, std::string&) override {
-        if (expected_sample_ && (samples.empty() || samples.front() != *expected_sample_))
+    void refine(PcmView samples, std::vector<SpeakerTurn>& turns, std::string&) override {
+        if (expected_sample_ && (samples.empty() || samples.data()[0] != *expected_sample_))
             throw std::runtime_error("Wrong speaker refinement input");
         turns[0].speaker = 1;
         if (fail_refine_) throw std::runtime_error("refinement failed");
@@ -166,12 +163,12 @@ class InvalidDiarizer final : public SpeakerDiarizer {
 public:
     InvalidDiarizer(SpeakerTurn invalid, bool during_refinement)
         : invalid_(invalid), during_refinement_(during_refinement) {}
-    std::vector<SpeakerTurn> analyze(const std::vector<float>&, std::string&,
+    std::vector<SpeakerTurn> analyze(PcmView, std::string&,
                                      std::string& model_name) override {
         model_name = "invalid-model";
         return {during_refinement_ ? SpeakerTurn{0, 1000, 0, 0.9} : invalid_};
     }
-    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+    void refine(PcmView, std::vector<SpeakerTurn>& turns, std::string&) override {
         turns[0] = invalid_;
     }
 private:
@@ -182,11 +179,11 @@ private:
 class UnsortedDiarizer final : public SpeakerDiarizer {
 public:
     explicit UnsortedDiarizer(bool& received_ordered) : received_ordered_(received_ordered) {}
-    std::vector<SpeakerTurn> analyze(const std::vector<float>&, std::string&,
+    std::vector<SpeakerTurn> analyze(PcmView, std::string&,
                                      std::string&) override {
         return {{500, 1000, 1}, {0, 500, 0}};
     }
-    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+    void refine(PcmView, std::vector<SpeakerTurn>& turns, std::string&) override {
         received_ordered_ = turns[0].start_ms == 0 && turns[1].start_ms == 500;
         turns = {{500, 1000, 1}, {0, 500, 0}};
     }
@@ -196,10 +193,10 @@ private:
 
 class EmptyRefinementDiarizer final : public SpeakerDiarizer {
 public:
-    std::vector<SpeakerTurn> analyze(const std::vector<float>&, std::string&, std::string&) override {
+    std::vector<SpeakerTurn> analyze(PcmView, std::string&, std::string&) override {
         return {{0, 1000, 0}};
     }
-    void refine(const std::vector<float>&, std::vector<SpeakerTurn>& turns, std::string&) override {
+    void refine(PcmView, std::vector<SpeakerTurn>& turns, std::string&) override {
         turns.clear();
     }
 };
@@ -218,16 +215,15 @@ int main(int argc, char** argv) {
     TemporaryDirectory directory(std::filesystem::temp_directory_path());
     const auto audio = directory.path() / "transcriber.wav";
     write_fixture(audio);
-    {
+    for (bool padded : {false, true}) {
         const auto dual_pcm = directory.path() / "dual-pcm.wav";
-        write_fixture(dual_pcm);
-        write_fixture(directory.path() / "normalized.wav", .5f);
-        const float* storage = nullptr;
+        write_fixture(dual_pcm, .25f, padded);
+        write_fixture(directory.path() / "normalized.wav", .5f, padded);
         auto decoder = std::make_unique<Decoder>(false, .9, .9);
         decoder->normalized_pcm = true;
         decoder->weak_tokens = true;
         Transcriber file("fake", "auto", "", Backend::CPU, true,
-                         std::make_unique<TrackingDetector>(storage), std::move(decoder),
+                         std::make_unique<TrackingDetector>(), std::move(decoder),
                          std::make_unique<Diarizer>(false, false, .25f));
         const auto result = file.transcribe(dual_pcm);
         if (!result.success || result.full_text != "hello" || result.local_retry_windows != 1 ||

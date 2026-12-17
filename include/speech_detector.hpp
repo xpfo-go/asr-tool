@@ -2,6 +2,7 @@
 
 #include "cancellation.hpp"
 #include "meeting.hpp"
+#include "pcm_view.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -10,7 +11,7 @@
 class SpeechDetector {
 public:
     virtual ~SpeechDetector() = default;
-    virtual std::vector<TimeRange> detect(const std::vector<float>& samples, float threshold,
+    virtual std::vector<TimeRange> detect(PcmView samples, float threshold,
                                           const CancellationCheck& cancelled = {}) = 0;
 };
 

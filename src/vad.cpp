@@ -6,7 +6,7 @@
 #include <memory>
 #include <stdexcept>
 
-std::vector<TimeRange> detect_speech(const std::vector<float>& samples,
+std::vector<TimeRange> detect_speech(PcmView samples,
                                     const std::filesystem::path& model_path,
                                     float threshold, const CancellationCheck& cancelled) {
     check_cancelled(cancelled);
