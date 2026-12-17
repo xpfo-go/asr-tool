@@ -5120,3 +5120,43 @@ by territory. This checkpoint is retained for local model research.
 The model card, license, prompts, results and resource logs are under
 `.cache/evaluation/hunyuan-translation-20261217/`.
 [Official weights](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)
+
+#### Hunyuan with paced audio and the live translation queue
+
+A research worker used the existing translation queue, an isolated local
+Ollama instance and the public 3.936-second English CoVoST 2 capture replay.
+An outbound sandbox allowed only loopback. The ASR, endpoint detection and
+local audio review were real. Audio came from a paced file through the
+capture substitute. The cold attempt loaded the translation model during
+ASR startup. The final source event survived and the translation missed its
+2.5-second queue deadline. The Ollama request was cancelled during loading,
+and the original harness needed its 150-second process timeout to exit.
+
+A separate run preloaded the translation model before starting ASR and
+bounded server shutdown. The endpoint revision yielded a first translation
+in 0.813 s from receipt. Its text added “来解决问题”. The final source
+revision yielded a stable translation in 0.208 s from receipt, without the
+addition. Both translation events referenced the source revision they used.
+The replay emitted `run_end` with status `completed`. Sampled process-tree
+peak RSS was 2,842,951,680 B, with system memory pressure level 1 before and
+after. The latency values exclude capture and ASR endpoint delay. This single
+utterance exposes an early translation quality problem and the need to account
+for cold model load in the realtime path. See `live.jsonl`, `live-warm.jsonl`,
+`probe-warm-resources.json` and `live-probe.py` in the experiment directory.
+
+### Whisper duration-bucketed encoder context (2026-12-17)
+
+An isolated build set the pinned Whisper audio context to the smallest
+five-second bucket covering the active window plus three seconds, with a
+15-second minimum and the existing 30-second maximum. Automatic language
+detection used the same context as transcription. The immediate retry kept
+the current encoder reuse path, and DTW remained active.
+
+Five ASCEND mixed development recordings ran in alternating order with
+networking denied and memory pressure level 1. The baseline took 48.01 s
+combined versus 48.07 s with the bucketed context. First-pass time changed
+from 23.73 to 23.16 s. Each pair delivered identical parsed JSON, including
+segments, paragraphs and review diagnostics. Paragraph CER was 604/1,735 and
+English WER was 144/249. The measured full-task latency does not support a
+default change. Sources, the five pairs and `audio-context.py` are retained
+under `.cache/evaluation/retry-policy-20261217/`.
