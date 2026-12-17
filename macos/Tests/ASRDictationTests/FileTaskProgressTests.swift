@@ -2,15 +2,15 @@ import XCTest
 @testable import ASRDictation
 
 final class FileTaskProgressTests: XCTestCase {
-    func testRecognizesCompletedWindowsAndRetries() {
-        XCTAssertEqual(FileTaskProgress.message(from: "[INFO] 转写: 3/11 (26%)"), "正在转写录音 26%")
-        XCTAssertEqual(FileTaskProgress.message(from: "[INFO] 转写: 4/11 (37%) [自动选优完成]"), "正在转写录音 37%")
-        XCTAssertEqual(FileTaskProgress.message(from: "[INFO] 自动选优: 2/11"), "正在复核录音 2/11")
+    func testFormatsWindowProgress() {
+        XCTAssertEqual(FileTaskProgress(phase: .transcribing, completed: 3, total: 12).message, "正在转写录音 25%")
+        XCTAssertEqual(FileTaskProgress(phase: .transcribing, completed: 4, total: 4).message, "正在转写录音 100%")
+        XCTAssertEqual(FileTaskProgress(phase: .reviewing, completed: 2, total: 11).message, "正在复核录音 2/11")
     }
 
-    func testIgnoresDiagnosticsWithoutProgress() {
-        XCTAssertNil(FileTaskProgress.message(from: "[INFO] 转写语言: auto（保留原语言）"))
-        XCTAssertNil(FileTaskProgress.message(from: "Input #0, wav, from 'meeting.wav':"))
-        XCTAssertNil(FileTaskProgress.message(from: "[INFO] 转写: 3/0 (26%)"))
+    func testIgnoresInvalidWindowCounts() {
+        XCTAssertNil(FileTaskProgress(phase: .transcribing, completed: 1, total: 0).message)
+        XCTAssertNil(FileTaskProgress(phase: .reviewing, completed: 3, total: 2).message)
+        XCTAssertNil(FileTaskProgress(phase: .transcribing, completed: -1, total: 3).message)
     }
 }

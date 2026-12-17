@@ -643,3 +643,9 @@ AGT-01 和 AGT-02 的任务选项回归覆盖 MCP 提交和 CLI 重试。禁网�
 UX-02 和 AGT-01 的查询子项用 75.48 秒公开 ASCEND 录音验证。禁网运行真实 FFmpeg、VAD、原生任务控制器和 MCP stdio，解码器由可取消的测试替身提供结果。MCP 和 CLI 都看到转写与复核阶段，各规划四个窗口。CLI 取消后，两端都报告 `cancelled`。MCP 重试产生新任务，CLI 可读到已发布稿件。两个终态均已清除窗口进度。
 
 完整 CTest 17 项和 MCP stdio 7 项通过。测试替身用于控制进度并触发复核，真实 Whisper 的时延与识别质量待实测。探针和日志保存在 `.cache/evaluation/task-progress-20261217/`。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)
+
+### 2026-12-17 桌面共享文件任务进度
+
+桌面通过 `task run --progress` 消费与 CLI 状态查询、MCP 相同的阶段和窗口计数。Swift 测试覆盖转写百分比、复核计数、在收到进度后取消、进度日志与标准输出隔离以及完成稿导出。完整 Swift 测试 48 项和 CTest 17 项通过。
+
+禁网原生探针使用 75.48 秒公开 ASCEND 录音、真实 FFmpeg 和 VAD、可取消解码替身。进度流先报告转写再报告复核，最后一个复核快照为 4/4，发布成功。默认 CLI 前台调用仍输出首尾两行。探针、事件和日志在 `.cache/evaluation/desktop-structured-progress-20261217/`。真实模型和桌面手动操作仍待验证。 [状态契约](../03-design/01-runtime-contracts.md#macos-文件任务)

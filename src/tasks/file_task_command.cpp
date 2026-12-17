@@ -132,13 +132,8 @@ const char* phase_name(TranscriptionPhase phase) {
     return phase == TranscriptionPhase::Reviewing ? "reviewing" : "transcribing";
 }
 
-std::optional<TranscriptionProgress> read_progress(FileTaskStore& store,
-                                                  const std::filesystem::path& directory,
-                                                  const FileTask& task) {
-    if (task.state != FileTaskState::Running) return std::nullopt;
-    const auto staging = store.staging_name(task.id);
-    if (!staging || !is_staging_name(*staging)) return std::nullopt;
-    std::ifstream snapshot(directory / *staging / "progress");
+std::optional<TranscriptionProgress> read_progress(const std::filesystem::path& staging) {
+    std::ifstream snapshot(staging / "progress");
     std::string phase;
     long long completed = 0, total = 0;
     if (!(snapshot >> phase >> completed >> total) || completed < 0 || total < 1 || completed > total)
@@ -146,6 +141,15 @@ std::optional<TranscriptionProgress> read_progress(FileTaskStore& store,
     if (phase != "transcribing" && phase != "reviewing") return std::nullopt;
     return TranscriptionProgress{phase == "reviewing" ? TranscriptionPhase::Reviewing : TranscriptionPhase::Transcribing,
                                  static_cast<std::size_t>(completed), static_cast<std::size_t>(total)};
+}
+
+std::optional<TranscriptionProgress> read_task_progress(FileTaskStore& store,
+                                                       const std::filesystem::path& directory,
+                                                       const FileTask& task) {
+    if (task.state != FileTaskState::Running) return std::nullopt;
+    const auto staging = store.staging_name(task.id);
+    if (!staging || !is_staging_name(*staging)) return std::nullopt;
+    return read_progress(directory / *staging);
 }
 
 void print_status(const FileTask& task, const std::optional<TranscriptionProgress>& progress = {}) {
@@ -216,22 +220,39 @@ pid_t start_transcriber(const FileTask& task, const std::filesystem::path& targe
     return pid;
 }
 
-int wait_for_worker(pid_t pid, FileTaskStore& store, const std::string& id, const CancellationCheck& cancelled) {
+int wait_for_worker(pid_t pid, FileTaskStore& store, const std::string& id,
+                    const CancellationCheck& cancelled, const std::filesystem::path& progress_directory) {
+    std::optional<TranscriptionProgress> last_progress;
+    const auto emit_progress = [&](const FileTask& task) {
+        if (task.state != FileTaskState::Running || progress_directory.empty()) return;
+        const auto current = read_progress(progress_directory);
+        if (current && (!last_progress || current->phase != last_progress->phase ||
+                        current->completed != last_progress->completed || current->total != last_progress->total)) {
+            print_status(task, current);
+            last_progress = current;
+        }
+    };
     std::optional<Clock::time_point> deadline;
     int status = 0;
     try {
         while (true) {
             const auto waited = waitpid(pid, &status, WNOHANG);
-            if (waited == pid) return WIFEXITED(status) ? WEXITSTATUS(status) : 4;
+            if (waited == pid) {
+                if (!progress_directory.empty() && !cancelled()) emit_progress(store.find(id).value());
+                return WIFEXITED(status) ? WEXITSTATUS(status) : 4;
+            }
             if (waited < 0) {
                 if (errno == EINTR) continue;
                 throw std::system_error(errno, std::generic_category(), "Wait for transcription worker");
             }
             if (!deadline) {
                 if (cancelled()) store.cancel(id);
-                if (store.find(id).value().state == FileTaskState::Cancelled) {
+                const auto current = store.find(id).value();
+                if (current.state == FileTaskState::Cancelled) {
                     kill(pid, SIGTERM);
                     deadline = Clock::now() + std::chrono::seconds(3);
+                } else {
+                    emit_progress(current);
                 }
             } else if (Clock::now() >= *deadline) {
                 kill(-pid, SIGKILL);
@@ -254,7 +275,7 @@ std::string checked_source(const std::filesystem::path& path, SourceFingerprint 
 }
 
 int execute(FileTaskStore& store, const std::filesystem::path& directory, const std::string& id,
-            const WorkerLease& lease, const CancellationCheck& cancelled) {
+            const WorkerLease& lease, const CancellationCheck& cancelled, bool stream_progress = false) {
     const auto task = store.find(id).value();
     print_status(task);
     try {
@@ -263,7 +284,8 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
             TemporaryDirectory staging(directory);
             store.remember_staging(id, staging.path().filename().string());
             const auto target = staging.path() / "transcript.json";
-            const auto status = wait_for_worker(start_transcriber(task, target, lease), store, id, cancelled);
+            const auto status = wait_for_worker(start_transcriber(task, target, lease), store, id, cancelled,
+                stream_progress ? staging.path() : std::filesystem::path{});
             if (cancelled() || status == 130) store.cancel(id);
             if (status == 0 && store.find(id).value().state == FileTaskState::Running) {
                 std::ifstream file(target, std::ios::binary);
@@ -311,12 +333,14 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     const std::string operation = argc >= 3 ? argv[2] : "";
     const bool run = operation == "run";
     bool no_speakers = false, valid = argc >= 4;
+    bool stream_progress = false;
     std::string prompt;
     std::string language = "auto";
     if (run) {
         for (int i = 4; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--no-speakers") no_speakers = true;
+            else if (option == "--progress") stream_progress = true;
             else if ((option == "-p" || option == "--prompt") && i + 1 < argc) prompt = argv[++i];
             else if ((option == "-l" || option == "--language") && i + 1 < argc) language = argv[++i];
             else { valid = false; break; }
@@ -326,7 +350,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     }
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "result") || !valid) {
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers]\n"
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--progress]\n"
                      "       asr-tool task {status|cancel|result|retry} TASK_ID\n";
         return operation.empty() || operation == "--help" ? 0 : 1;
     }
@@ -347,7 +371,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
             return execute(store, directory,
                            store.submit({input.string(), hash, no_speakers ? speakers_disabled : speakers_enabled,
                                          prompt, language}),
-                           lease, cancelled);
+                           lease, cancelled, stream_progress);
         }
         const auto original = store.find(argument);
         if (!original) throw std::runtime_error("Unknown task ID");
@@ -381,7 +405,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
         store.cancel(argument);
         print_status(store.find(argument).value());
     } else {
-        print_status(*task, read_progress(store, directory, *task));
+        print_status(*task, read_task_progress(store, directory, *task));
     }
     return 0;
 }

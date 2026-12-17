@@ -28,7 +28,7 @@ asr-tool task result TASK_ID > meeting.json
 asr-tool task retry TASK_ID
 ```
 
-`run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。窗口规划完成后，运行中的状态可附带 `progress`，包含 `phase`（`transcribing` 或 `reviewing`）、已完成窗口数 `completed` 和该阶段总窗口数 `total`。终态以 `state` 为准。任务入口复用 `-p` 术语提示、`-l` 指定语言和 `--no-speakers`。已知录音语言时可用 `-l en` 或 `-l zh`，默认自动识别。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹、沿用选项并产生新 ID。控制器退出后遗留的 `queued` 任务也可显式重试，取得执行锁且原音指纹匹配后，旧任务转为 `cancelled` 并创建关联的新尝试。创建失败时旧任务仍可重试。
+`run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。窗口规划完成后，运行中的状态可附带 `progress`，包含 `phase`（`transcribing` 或 `reviewing`）、已完成窗口数 `completed` 和该阶段总窗口数 `total`。终态以 `state` 为准。`run --progress` 在首尾快照之间输出采样到的运行进度，供桌面和其他实时消费者读取。任务入口复用 `-p` 术语提示、`-l` 指定语言和 `--no-speakers`。已知录音语言时可用 `-l en` 或 `-l zh`，默认自动识别。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹、沿用选项并产生新 ID。控制器退出后遗留的 `queued` 任务也可显式重试，取得执行锁且原音指纹匹配后，旧任务转为 `cancelled` 并创建关联的新尝试。创建失败时旧任务仍可重试。
 
 每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/tasks/file_task_command.cpp)
 
@@ -80,7 +80,7 @@ python3 scripts/extract-paragraph.py meeting.json meeting.wav 0 excerpt.wav
 | 引擎 stdout → App | 每行一个 UTF-8 JSON 对象。`ready`、`run_start`、`capture_stopped`、`run_end`、`error` 表示进程或会话进展。转写事件复用 CLI 的 utterance 字段。候选已跑通严格 JSONL 回放。 [实测](../04-testing/03-acceptance-records.md) |
 | 桌面停录后的音频复核 | 停录后给音频复核 1 秒。到期时未完成的段落以流式原稿发出一次 `final`，原因为 `review_deadline`。引擎交付 `run_end` 后等待仍在执行的推理释放，再发下一轮 `ready` |
 | 引擎 stderr → App | 当前持续排空并丢弃。异常以事件、进程退出或前台超时向 App 报告，排障时应保留可复核且不含转写正文的错误类型 |
-| App → bundled CLI | 桌面用 `task run` 传文件和术语，按共享任务 ID 读取原稿。Swift 检查段落 ID 和源区间。可选纠错只修改导出稿正文，任务库保留 ASR 原稿 |
+| App → bundled CLI | 桌面用 `task run --progress` 传文件和术语，读取结构化进度，再按共享任务 ID 读取原稿。Swift 检查段落 ID 和源区间。可选纠错只修改导出稿正文，任务库保留 ASR 原稿 |
 
 设计提到版本化 JSONL。当前桌面命令、状态与文本事件没有显式协议版本，事件也未携带跨运行的会话 ID。Swift 用进程 generation 屏蔽旧进程事件，用 session ID 与 utterance generation 屏蔽旧纠错。现阶段将 helper 与 App 作为同一构建产物验证。需要演进事件字段时，先补一轮进程契约测试，再决定是否增加版本或会话标识。 [进程实现](../../src/desktop_service.cpp) · [Swift 解码](../../macos/Sources/ASRDictation/EngineService.swift)
 

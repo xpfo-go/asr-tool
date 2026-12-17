@@ -30,9 +30,12 @@ cat <<'JSON'
 JSON
     exit 0
 fi
+[ "$4" = --progress ] || exit 1
 printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"queued"}'
-echo '[INFO] 转写: 1/2 (50%)' >&2
-echo '[INFO] 转写: 2/2 (100%) [自动选优完成]' >&2
+echo '[INFO] 自动选优: 7/10' >&2
+printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"running","progress":{"phase":"transcribing","completed":1,"total":2}}'
+printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"running","progress":{"phase":"transcribing","completed":2,"total":2}}'
+printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"running","progress":{"phase":"reviewing","completed":1,"total":2}}'
 printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
 """#)
         let finished = expectation(description: "task result is published")
@@ -56,6 +59,8 @@ printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
         XCTAssertTrue(updates.contains("正在本地转写录音"))
         XCTAssertTrue(updates.contains("正在转写录音 50%"))
         XCTAssertTrue(updates.contains("正在转写录音 100%"))
+        XCTAssertTrue(updates.contains("正在复核录音 1/2"))
+        XCTAssertFalse(updates.contains("正在复核录音 7/10"))
     }
 
     func testCancellingWindowProgressStopsTheNativeTask() async throws {
@@ -67,8 +72,7 @@ printf '%s\n' '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
 #!/bin/sh
 trap 'echo stopped > "MARKER"; exit 130' TERM
 printf '%s\n' '{"id":"fedcba9876543210fedcba9876543210","state":"queued"}'
-printf '%s\n' '{"id":"fedcba9876543210fedcba9876543210","state":"running"}'
-echo '[INFO] 转写: 1/4 (25%)' >&2
+printf '%s\n' '{"id":"fedcba9876543210fedcba9876543210","state":"running","progress":{"phase":"transcribing","completed":1,"total":4}}'
 while :; do /bin/sleep 0.05; done
 """#.replacingOccurrences(of: "MARKER", with: marker.path))
         let finished = expectation(description: "cancellation reaches the task process")

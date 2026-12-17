@@ -1,28 +1,25 @@
 import Foundation
 import DictationCore
 
-enum FileTaskProgress {
-    private static let transcription = try! NSRegularExpression(
-        pattern: #"^\[INFO\] 转写: ([0-9]+)/([0-9]+) \(([0-9]+)%\)(?: \[自动选优完成\])?$"#)
-    private static let review = try! NSRegularExpression(
-        pattern: #"^\[INFO\] 自动选优: ([0-9]+)/([0-9]+)$"#)
+struct FileTaskProgress: Decodable {
+    enum Phase: String, Decodable {
+        case transcribing
+        case reviewing
+    }
 
-    static func message(from line: String) -> String? {
-        let range = NSRange(line.startIndex..<line.endIndex, in: line)
-        if let match = transcription.firstMatch(in: line, range: range),
-           let completed = Int(Range(match.range(at: 1), in: line).map { String(line[$0]) } ?? ""),
-           let total = Int(Range(match.range(at: 2), in: line).map { String(line[$0]) } ?? ""),
-           let percent = Int(Range(match.range(at: 3), in: line).map { String(line[$0]) } ?? ""),
-           total > 0, completed <= total, percent <= 100 {
+    let phase: Phase
+    let completed: Int
+    let total: Int
+
+    var message: String? {
+        guard total > 0, completed >= 0, completed <= total else { return nil }
+        switch phase {
+        case .transcribing:
+            let percent = Int((Double(completed) / Double(total) * 100).rounded(.down))
             return "正在转写录音 \(percent)%"
-        }
-        if let match = review.firstMatch(in: line, range: range),
-           let completed = Int(Range(match.range(at: 1), in: line).map { String(line[$0]) } ?? ""),
-           let total = Int(Range(match.range(at: 2), in: line).map { String(line[$0]) } ?? ""),
-           total > 0, completed <= total {
+        case .reviewing:
             return "正在复核录音 \(completed)/\(total)"
         }
-        return nil
     }
 }
 
@@ -31,6 +28,7 @@ final class FileTranscription {
     private struct TaskStatus: Decodable {
         let id: String
         let state: String
+        let progress: FileTaskProgress?
     }
 
     struct Output {
@@ -75,20 +73,19 @@ final class FileTranscription {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let source = folder.appendingPathComponent("meeting.json")
-                let statusFile = folder.appendingPathComponent("task.jsonl")
                 guard let binary = executable ?? Bundle.main.url(forAuxiliaryExecutable: "asr-tool") else {
                     throw ConfigurationError.unavailable
                 }
                 progress?("正在本地转写录音")
-                var arguments = ["task", "run", file.path]
+                var arguments = ["task", "run", file.path, "--progress"]
                 if !terms.isEmpty { arguments += ["-p", terms] }
-                try await execute(binary, arguments: arguments, output: statusFile)
-                let states = try String(contentsOf: statusFile, encoding: .utf8).split(separator: "\n").map {
-                    try JSONDecoder().decode(TaskStatus.self, from: Data($0.utf8))
+                let published = try await transcribe(binary, arguments: arguments)
+                guard FileManager.default.createFile(atPath: source.path, contents: nil) else {
+                    throw CocoaError(.fileWriteUnknown)
                 }
-                guard let published = states.last, published.state == "succeeded",
-                      states.first?.id == published.id else { throw CocoaError(.fileReadUnknown) }
-                try await execute(binary, arguments: ["task", "result", published.id], output: source)
+                let resultHandle = try FileHandle(forWritingTo: source)
+                defer { try? resultHandle.close() }
+                try await execute(binary, arguments: ["task", "result", published.id], output: resultHandle)
                 var document = try MeetingDocument(data: Data(contentsOf: source))
                 guard let sha256 = document.sourceSHA256 else { throw MeetingPlaybackError.audioUnavailable }
                 let recording = MeetingRecording(url: file, sha256: sha256)
@@ -124,37 +121,54 @@ final class FileTranscription {
         }
     }
 
-    private func execute(_ binary: URL, arguments: [String], output: URL) async throws {
-        try Task.checkCancellation()
-        guard FileManager.default.createFile(atPath: output.path, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
+    private func transcribe(_ binary: URL, arguments: [String]) async throws -> TaskStatus {
+        let pipe = Pipe()
+        let reader = Task { @MainActor in
+            let decoder = JSONDecoder()
+            var first: TaskStatus?
+            var last: TaskStatus?
+            var malformed = false
+            for try await line in pipe.fileHandleForReading.bytes.lines {
+                // Keep the pipe draining even after a malformed event.
+                guard !malformed, let status = try? decoder.decode(TaskStatus.self, from: Data(line.utf8)),
+                      first == nil || first?.id == status.id else {
+                    malformed = true
+                    continue
+                }
+                if first == nil { first = status }
+                last = status
+                if status.state == "running", self.task?.isCancelled == false, let message = status.progress?.message {
+                    self.progress?(message)
+                }
+            }
+            guard !malformed, let last, last.state == "succeeded" else { throw CocoaError(.fileReadUnknown) }
+            return last
         }
-        let handle = try FileHandle(forWritingTo: output)
-        defer { try? handle.close(); process = nil }
-        let diagnostics = Pipe()
+        defer {
+            reader.cancel()
+            try? pipe.fileHandleForWriting.close()
+            try? pipe.fileHandleForReading.close()
+        }
+        try await execute(binary, arguments: arguments, output: pipe)
+        return try await reader.value
+    }
+
+    private func execute(_ binary: URL, arguments: [String], output: Any) async throws {
+        try Task.checkCancellation()
+        defer { process = nil }
         let child = Process()
         child.executableURL = binary
         child.arguments = arguments
-        child.standardOutput = handle
-        child.standardError = diagnostics
+        child.standardOutput = output
+        child.standardError = FileHandle.nullDevice
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
         child.environment = environment
         process = child
-        let diagnosticReader = Task { @MainActor [weak self, readHandle = diagnostics.fileHandleForReading] in
-            do {
-                for try await line in readHandle.bytes.lines {
-                    if let message = FileTaskProgress.message(from: line) {
-                        self?.progress?(message)
-                    }
-                }
-            } catch {}
-        }
         let status: Int32 = try await withCheckedThrowingContinuation { continuation in
             child.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
             do { try child.run() } catch { continuation.resume(throwing: error) }
         }
-        await diagnosticReader.value
         try Task.checkCancellation()
         if status == 130 { throw CancellationError() }
         guard status == 0 else { throw CocoaError(.fileReadUnknown) }
