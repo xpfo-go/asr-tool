@@ -5015,3 +5015,51 @@ Paragraph CER was 353/1,072 and English WER was 82/168 for each policy.
 These results leave the 0.2 default in place. The experiment directory
 contains `paired-followup.py`, `build-temperature.py`, `temperature.py`,
 and the results and logs named by recording and policy.
+
+### Encoder Flash Attention with both reuse paths (2026-12-17)
+
+Seven ASCEND development recordings were replayed through the file-task CLI
+with networking denied and observed memory pressure level 2. Both builds
+used Turbo Q5, the current language detection and immediate retry reuse,
+five-beam retries, and four-thread speaker analysis. The candidate changes
+only the Metal encoder attention graph and keeps decoder DTW timing active.
+Each pair ran once and the order alternated by recording.
+
+| Encoder | Total wall time | First pass | Deferred review | Paragraph CER | English WER |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Existing | 102.91 s | 50.55 s | 21.20 s | 1,245/3,556 | 303/504 |
+| Flash Attention | 105.64 s | 46.94 s | 26.87 s | 939/3,556 | 205/504 |
+
+The candidate improved character scores on five files and increased errors
+by 8 and 2 on the other two. On the longest input, spk12 session 2, wall time
+rose from 39.90 to 49.01 s and character errors fell from 570 to 358. The
+remaining six files were each faster in their single observed pair. Paragraph
+DER improved on five files, stayed within 0.01 percentage points on one and
+increased from 21.15% to 21.19% on another. The aggregate speed result includes
+the effect of decisions made by the existing retry policy after each decode.
+Keep the candidate experimental pending full-meeting measurements.
+
+The patched source, link recipe, `flash.py`, logs, binary hashes and scores
+are under `.cache/evaluation/retry-policy-20261217/`.
+
+### Silero CPU thread count on one hour of PCM (2026-12-17)
+
+The isolated Whisper VAD probe ran twice each with one, two and four CPU
+threads on the same 60-minute ASCEND concatenation. The probe used mapped
+original PCM, a fresh model context per run, the production threshold and
+padding, and denied networking. The order was 2, 1, 4, 4, 1, 2. Pressure
+level 2 was observed before and after each run.
+
+| Threads | Paired wall time | Speech ranges |
+| --- | ---: | ---: |
+| 1 | 8.14 s and 8.20 s | 632 |
+| 2 | 9.34 s and 8.72 s | 632 |
+| 4 | 12.23 s and 12.21 s | 632 |
+
+All six ordered range lists had SHA-256
+`a2a57f0a5c7c7ca5d3b448d6d01f0b28345e2d11cdf1d291ce126fb650a2ede1`.
+The single-thread difference is small relative to full-file delivery.
+The result covers the original PCM and one VAD pass. The two-pass file
+pipeline and audio with different recording conditions remain unmeasured.
+Sources and paired logs are retained with `vad-threads-60m-summary.json`
+in `.cache/evaluation/retry-policy-20261217/`.

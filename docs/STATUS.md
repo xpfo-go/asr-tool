@@ -204,3 +204,5 @@ Apple Silicon 的文件转写已接入同窗重试的编码复用。60 分钟拼
 六条 ASCEND 标注录音上，三束重试比五束少 18 处整稿字符错误和 8 处英文词错误，累计交付用时从 68.69 秒降至 60.53 秒。跳过延迟复核会失去一处有效纠错。另测的两种温度回退策略未观察到提速。默认策略待整场会议配对验证。 [实验记录](EVALUATION.md#follow-up-with-accepted-reviews) · [温度实验](EVALUATION.md#whisper-temperature-fallback-step)
 
 同策略的 60 分钟分阶段回放用时 503.29 秒，稿件逐字节一致。扣去 87.04 秒重试调用仍超过 360 秒目标 56.25 秒，首轮解码和预处理仍是交付时限的优化重点。 [验收记录](04-testing/03-acceptance-records.md#2026-12-17-60-分钟文件转写分阶段计时)
+
+沿用两处编码复用后，Flash Attention 在七条混说录音上减少 306 处字符错误，首轮累计少用 3.61 秒，但延迟复核使完整交付累计慢 2.73 秒。单线程 Silero 在 60 分钟原始 PCM 的单次检测中约快 0.9 秒，六次检测的 632 个区间一致。当前继续用完整会议验证解码策略。 [编码器实验](EVALUATION.md#encoder-flash-attention-with-both-reuse-paths-2026-12-17) · [VAD 实验](EVALUATION.md#silero-cpu-thread-count-on-one-hour-of-pcm-2026-12-17)
