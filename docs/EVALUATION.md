@@ -5305,3 +5305,27 @@ queried Nemotron-3-Diarization repository. Hugging Face and GitHub codeload
 each failed at the TLS handshake through that proxy. The retained Nemotron
 reports contain aggregate scores without the predicted turns, so they cannot
 supply the alternative timeline for this diagnostic.
+
+#### Capacity of a two- or three-speaker overlap path
+
+An event sweep used the same two human timelines and the current acoustic
+speaker predictions. It allowed one speaker at each instant outside
+predicted overlap and varied the maximum inside regions with at least two
+predicted speakers. For each instant, the lower bound counts every reference
+speaker beyond that capacity as missed. It assumes perfect recovery up to
+the capacity, with zero false alarms and confusion.
+
+| Meeting | Predicted overlap precision / recall | Up to 2 in predicted overlap | Up to 3 in predicted overlap | Unlimited in predicted overlap |
+| --- | ---: | ---: | ---: | ---: |
+| R8001_M8004_MS801 | 82.97% / 71.12% | 11.38% | 7.30% | 6.77% |
+| R8007_M8010_MS803 | 92.66% / 77.85% | 18.91% | 9.26% | 8.08% |
+
+On R8007, the two-speaker path leaves only 1.09 percentage points for all
+other errors against the 20% target. Allowing two speakers everywhere still
+leaves 11.78% missed speaker time on that recording because three or more
+people speak at once. A 1 ms occupancy-grid calculation agreed with the event
+sweep within 0.01 percentage points for every condition. The data and scripts
+are in `.cache/evaluation/paragraph-attribution-bound-20261217/` as
+`overlap-capacity.json`, `overlap_capacity.py`, and `check_capacity.py`.
+The report SHA-256 is
+`9747c0b5b6b59875a17798cd0419a1b6386787a48456187c44cd3e1baf1cb76b`.
