@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.asrtool.dictation</string>
+<key>CFBundleName</key><string>ASR Dictation</string>
+<key>CFBundleDisplayName</key><string>ASR 听写</string>
+<key>CFBundleExecutable</key><string>ASRDictation</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>3.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>将你的语音在本机转为文字，录音不会发送至网络纠错服务。</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>

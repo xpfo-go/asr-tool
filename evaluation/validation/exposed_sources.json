@@ -1,0 +1,14 @@
+[
+  {"corpus":"ali", "split":"dev", "recording":"R8003_M8001_MS801"},
+  {"corpus":"ali", "split":"dev", "recording":"R8008_M8013_MS807"},
+  {"corpus":"ami", "split":"dev", "recording":"EN2002b"},
+  {"corpus":"ami", "split":"dev", "recording":"ES2004b"},
+  {"corpus":"ami", "split":"dev", "recording":"TS3003b"},
+  {"corpus":"ascend", "split":"dev", "recording":"spk17-ses1", "turns":[{"speaker":"ASCEND-spk17"}]},
+  {"corpus":"ascend", "split":"dev", "recording":"spk17-ses2"},
+  {"corpus":"ascend", "split":"dev", "recording":"spk17-ses3"},
+  {"corpus":"ascend", "split":"dev", "recording":"spk17-ses4"},
+  {"corpus":"ascend", "split":"dev", "recording":"spk3-ses1", "turns":[{"speaker":"ASCEND-spk3"}]},
+  {"corpus":"ascend", "split":"dev", "recording":"spk3-ses2"},
+  {"corpus":"ascend", "split":"dev", "recording":"spk3-ses3"}
+]

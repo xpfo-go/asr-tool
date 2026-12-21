@@ -1,10 +1,11 @@
 # Build
-build/
+/dist/
+/build/
 build-*/
 cmake-build-*/
 *.cmake
 !cmake/*.cmake
-!tests/*.cmake
+!tests/integration/*.cmake
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
@@ -31,13 +32,15 @@ compile_commands.json
 # Output files
 *.txt
 *.json
+!evaluation/validation/exposed_sources.json
+!evaluation/validation/frozen_development.json
 *.srt
 *.vtt
 
 # Keep project build config tracked
 !CMakeLists.txt
-!docs/THIRD_PARTY_NOTICES.txt
-!tests/evaluation/requirements.txt
+!docs/06-licensing/THIRD_PARTY_NOTICES.txt
+!evaluation/requirements.txt
 __pycache__/
 .venv*/
 *.jsonl
@@ -46,5 +49,6 @@ __pycache__/
 bin/
 
 # Native macOS build products
-macos/.build/
-macos/.swiftpm/
+apps/macos/.build/
+apps/macos/.swiftpm/
+.playwright-mcp/

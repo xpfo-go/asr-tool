@@ -1,0 +1,44 @@
+#pragma once
+
+#include <optional>
+#include <string>
+
+namespace asr::tasks {
+
+struct FileOptions {
+    bool no_speakers = false;
+    bool qwen = false;
+    bool meeting = false;
+    bool check_facts = false;
+    std::string prompt;
+    std::optional<std::string> language;
+
+    std::string effective_language() const {
+        // Qwen auto can translate Mandarin-led speech into English.
+        return language.value_or(qwen || meeting ? "zh" : "auto");
+    }
+
+    std::optional<std::string> error(bool (*supports_language)(const char*)) const {
+        if (check_facts && !qwen && !meeting) return "--check-facts requires --qwen or --qwen-meeting.";
+        if (meeting && (qwen || no_speakers))
+            return "--qwen-meeting cannot be combined with --qwen or --no-speakers.";
+        const auto code = effective_language();
+        const bool bilingual = qwen && code == "zh-en";
+        if ((meeting || qwen) && (!prompt.empty() ||
+            (!bilingual && code != "auto" && code != "en" && code != "zh")))
+            return "For Qwen use auto, zh or en without a prompt. zh-en requires --qwen.";
+        if (!bilingual && code != "auto" && (code == "zh-en" || !supports_language(code.c_str())))
+            return "不支持的语言: " + code;
+        return std::nullopt;
+    }
+
+    std::string settings_json() const {
+        std::string value = meeting || (!qwen && !no_speakers)
+            ? R"({"speakers":true)" : R"({"speakers":false)";
+        if (meeting || qwen) value += R"(,"qwen":true)";
+        if (check_facts) value += R"(,"check_facts":true)";
+        return value + "}";
+    }
+};
+
+}  // namespace asr::tasks

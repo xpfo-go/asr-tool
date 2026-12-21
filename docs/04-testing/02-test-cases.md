@@ -8,11 +8,11 @@
 | --- | --- | --- |
 | UX-01 | 让首次使用者拿到一份真实手机录音或工作视频，从产品入口发起转写并找到结果 | 能独立获得稿件或所选字幕。记录成功人数、卡点和首次设置时间 |
 | UX-02 | 转写长文件时查看窗口完成进度并取消，再重试。覆盖同名旧稿、无写权限、缺模型和损坏媒体 | 转写阶段显示窗口完成百分比，复核阶段显示窗口数。状态可解释，取消后的输出标记清楚，失败有可执行的下一步。原媒体和旧稿哈希保持一致 |
-| MTG-01 | 用普通室内录音和计划支持的困难录音做完整文件转写，分别核对人工逐字稿、归属、重叠与关键事实 | 对最终交付稿计分，文字、时间、归属和完整交付时限按目标判定 |
+| MTG-01 | 用普通室内录音和计划支持的困难录音做完整文件转写，分别核对人工逐字稿、归属、重叠与关键事实 | 按 ASR 原稿评文字，按离线成稿评时间定位与归属，记录耗时和资源 |
 | MTG-02 | 给人和 Agent 同一组「某人何时说了什么」的问题，包含两人插话和三人同时发言。打开引用核对各自的话与时间 | 两侧引用能定位同一段原音。独立发言可以分别定位和核对，即使区间相交。记录正确命中、明确错归、漏判、时间偏差和人工核对耗时 |
 | DCT-01 | 用真实右 Option 和麦克风在 TextEdit、Codex 草稿及无可写输入场景连续听写。覆盖近讲普通话、混说、发布前重复使用 | 边说边见字，松键停录，浮窗方式能取得文本。按开口、松键、停录和稳定结果时间及 400 轮可用率判定 |
 | DCT-02 | 对已有选区和草稿边听写边手动改字、切应用、移动光标。再做短按、组合键及下一轮输入 | 无误录、误发、越界覆盖或接管后回填。直接输入保留剪贴板，浮窗按约定复制有效结果 |
-| COR-01 | 用同一 ASR 原稿和参考稿，离线对照关闭与开启本地纠错。加入术语、数字、否定和本已正确的句子 | 对照可见原稿、建议与采用结果。准确率收益、误改和额外耗时分别过线，已正确关键事实零误改 |
+| COR-01 | 用同一 ASR 原稿和参考稿，离线对照关闭与开启本地纠错。加入术语、数字、否定和本已正确的句子 | 盲评原稿和交付稿。去掉“嗯，那个，我们，我们”中的填充和重复，保留“那个项目”的指代。条件、否定、语气、事实与发言人不得改变，回退计入分母 |
 | COR-02 | 在真实听写和文件任务中注入本地小模型不可用、超时、格式异常或迟到候选。下一轮切换开关 | 在约定时间交付原稿。旧任务响应无法覆盖用户编辑和新任务，断网可运行基础功能 |
 | AGT-01 | Agent 仅凭公开说明完成十项任务。覆盖普通文件、中英术语、字幕、结构化稿、纠错开关、查询长任务、取消、重试、可解释的失败和回听引用 | 十项预期行为均可独立完成。人只在用户本来要选择的事项提供输入。权限不足与实际失败都能明确解释 |
 | AGT-02 | 用桌面、API、MCP、CLI 中已交付的入口提交同一文件与有效选项，检查读稿、取消、重试和引用语义 | 段落、时间、说话人、原音定位及结果状态口径一致。成功、取消或失败结果可由各端正确读取 |
@@ -61,32 +61,32 @@
 | CLI-02 | 用同一段短音频分别生成 txt、JSON、SRT、VTT，再用不匹配的扩展名和显式 `-f` | 四类产物可读取，文字与时间语义一致。显式 `-f` 优先。缺省路径在原文件旁 |
 | CLI-03 | 将原文件及其链接设为输出目标。分别输入无效路径、损坏文件、缺 FFmpeg、缺模型和不可写输出路径 | 失败有正确退出码与提示。原音频哈希和已写的结果不受失败破坏。模型缺失路径未发起隐式下载 |
 | CLI-04 | 转写 S4 并检查 JSON、正文及 `--no-speakers` | 文本、切分范围和会议字段可复核，未知和重叠保留，标签没有真实姓名，近似时间不凭空分配说话人。停用归属时仍输出正文 |
-| CLI-05 | macOS 上用已准备模型的候选运行 `python3 tests/cli_cancel.py /path/asr-tool /path/speech.wav`，输入短语音样本。另在实际长音频的解码进度出现后按 `Ctrl-C` | 退出 130，FFmpeg 子进程已回收，无新成稿，无中间文件遗留。原音及已有稿件保持一致，同一原音可以重试 |
-| CLI-06 | macOS 上用已准备模型的候选运行 `python3 tests/file_task_cli.py /path/asr-tool /path/jfk.wav` | 独立进程可查运行状态并取消，忙碌时拒绝第二个执行，取消后回收 FFmpeg。重试产生新 ID，稿件原音指纹一致，素材改动后拒绝重试 |
+| CLI-05 | macOS 上用已准备模型的候选运行 `python3 tests/integration/cli_cancel.py /path/asr-tool /path/speech.wav`，输入短语音样本。另在实际长音频的解码进度出现后按 `Ctrl-C` | 退出 130，FFmpeg 子进程已回收，无新成稿，无中间文件遗留。原音及已有稿件保持一致，同一原音可以重试 |
+| CLI-06 | macOS 上用已准备模型的候选运行 `python3 tests/integration/file_task_cli.py /path/asr-tool /path/jfk.wav` | 独立进程可查运行状态并取消，忙碌时拒绝第二个执行，取消后回收 FFmpeg。重试产生新 ID，稿件原音指纹一致，素材改动后拒绝重试 |
 | LIVE-01 | 实机运行 `asr-tool --live -o <临时JSONL>`，用麦克风朗读 S2，再按 `Ctrl-C` | 采集结束，复核队列排空，事件 ID 和 revision 合规，每句 final 一次。分别记录采集受阻和单句复核失败的结果 |
 
 ### MCP 稿件回归
 
-运行 `uv run --with mcp==1.26.0 python tests/mcp_stdio_test.py`。官方客户端通过 stdio 核对工具发现、分页、无原音指纹的稿件、异常稿件及未经授权的稿件 ID。使用实际转写结果时，按 [MCP 读取稿件](../03-design/01-runtime-contracts.md#mcp-读取稿件) 配置，再以同一原音核验桌面和 CLI 的段落区间与指纹。
+运行 `uv run --with mcp==1.26.0 python tests/integration/mcp_stdio_test.py`。官方客户端通过 stdio 核对工具发现、分页、无原音指纹的稿件、异常稿件及未经授权的稿件 ID。使用实际转写结果时，按 [MCP 读取稿件](../03-design/01-runtime-contracts.md#mcp-读取稿件) 配置，再以同一原音核验桌面和 CLI 的段落区间与指纹。
 
 复用一个成功任务。用 CLI 的 `task result TASK_ID -f srt` 和 MCP 的 `read_file_task_subtitles` 取字幕，并复测 WebVTT。用播放器或 FFprobe 打开产物，核对字幕文本、时间、归属和重叠标记。未授权任务、取消任务及损坏区间应返回失败。CTest 的 `file_task_subtitles` 覆盖 CLI 回归。
 
 用 `read_file_task` 选取一段已完成任务的原音引用，再用 `read_file_task_audio` 取 WAV。将解码后的 PCM 与 CLI 截取结果以及原音的对应采样比较。另验证未授权任务、未授权录音、不存在的段落和指纹不符。
 
-给同一任务分别调用 `read_file_task` 和 `correct_file_task`。核对原稿读取无需模型调用，校对稿的段落 ID、说话人和引用一致，故障批次保留原文及回退标记。语料准确率按本地纠错基准另行计分。
+给同一任务分别调用 `read_file_task` 和 `correct_file_task`。核对原稿读取无需模型调用，校对稿的段落 ID、说话人和引用一致，故障批次保留原文及回退标记。整理效果按本地表达整理基准另行计分。
 
-macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/mcp_file_tasks.py /path/asr-tool /path/jfk.wav`，核对 MCP 提交、术语提示和说话人选项在重试后保留、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
+macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/acceptance/mcp_file_tasks.py /path/asr-tool /path/jfk.wav`，核对 MCP 提交、术语提示和说话人选项在重试后保留、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
 
 ### 桌面任务反馈
 
-`swift test --package-path macos` 覆盖 CLI 结构化进度映射、浮窗按钮 target-action、成功发布及收到进度后取消任务。签名 App 另以公开音频离线回放，确认状态确实送入桌面进度回调。AppKit 动作测试不能代替真实鼠标点按，最终手动操作按 [桌面实际操作](../04-testing/02-test-cases.md#真实-macos-操作) 执行。
+`swift test --package-path apps/macos` 覆盖 CLI 结构化进度映射、浮窗按钮 target-action、成功发布及收到进度后取消任务。签名 App 另以公开音频离线回放，确认状态确实送入桌面进度回调。AppKit 动作测试不能代替真实鼠标点按，最终手动操作按 [桌面实际操作](#真实-macos-操作) 执行。
 
 ### REPLAY-01
 
-用候选 `.app` 中的 `asr-engine` 回放 S1，传 `--replay <S1路径> --replay-realtime`。保持同一 helper 进程，等 `ready` 后发送 `START`，一次播完，另一次在约 2.5 秒发送 `STOP`。再等下一次 `ready`，发送 `QUIT`。完整一轮核对关键句及 `run_start → capture_stopped → run_end`，中途停止一轮核对音频未处理到文件末尾，后续会话可开始，进程正常退出。stdout 每一行应通过 JSON 解析，诊断写 stderr。记录等待 `ready` 和结束的耗时。测试用等待上限单独记录，避免把测试预算写成产品延迟指标。此用例覆盖 pipe、回放和本地推理，可搭配桌面 README 的 `--replay` 操作进一步验证 App 消费同一批事件。 [桌面诊断入口](../../macos/README.md#验证)
+用候选 `.app` 中的 `asr-engine` 回放 S1，传 `--replay <S1路径> --replay-realtime`。保持同一 helper 进程，等 `ready` 后发送 `START`，一次播完，另一次在约 2.5 秒发送 `STOP`。再等下一次 `ready`，发送 `QUIT`。完整一轮核对关键句及 `run_start → capture_stopped → run_end`，中途停止一轮核对音频未处理到文件末尾，后续会话可开始，进程正常退出。stdout 每一行应通过 JSON 解析，诊断写 stderr。记录等待 `ready` 和结束的耗时。测试用等待上限单独记录，避免把测试预算写成产品延迟指标。此用例覆盖 pipe、回放和本地推理，可搭配桌面 README 的 `--replay` 操作进一步验证 App 消费同一批事件。 [桌面诊断入口](../05-usage/macOS.md#验证)
 
 ```bash
-python3 tests/macos_replay.py "/path/ASR Dictation.app/Contents/MacOS/asr-engine" /path/jfk.wav
+python3 tests/acceptance/macos_replay.py "/path/ASR Dictation.app/Contents/MacOS/asr-engine" /path/jfk.wav
 ```
 
 ## 真实 macOS 操作
@@ -122,21 +122,21 @@ python3 tests/macos_replay.py "/path/ASR Dictation.app/Contents/MacOS/asr-engine
 | 编号 | 操作 | 通过条件与证据 |
 | --- | --- | --- |
 | BUILD-01 | CI 或目标平台构建 CLI，跑 CTest、Python 评测工具测试和安装脚本测试，校验发布包 `--version` | 有对应平台的构建与测试记录。安装包对应候选版本，平台依赖可定位。Linux/Windows 实录和 GPU 状态有独立证据才记通过 |
-| BUILD-02 | 以 `macos/**` 的单独改动验证 CI 触发。执行 `swift test --package-path macos`、helper 显式构建、`bash scripts/build-macos-app.sh` 和 `codesign --verify --deep --strict <App>` | CI 实际执行目标任务。签名通过，应用包含 Swift 程序、`asr-engine`、`asr-tool` 和许可文件。目标系统能打开构建产物并运行 `REPLAY-01` |
-| Q-01 | 用同一组公开参考样本比较 `v2.0.0-rc.2` 与候选。固定模型、术语、语言、输入及计分，记录最差样本 | 完整报告总分和单样本 CER/WER、原始和归属后 DER、未知与重叠。质量迭代按预先确定的目标和退化预算判定。 [复现命令](../EVALUATION.md) |
+| BUILD-02 | 以 `apps/macos/**` 的单独改动验证 CI 触发。执行 `swift test --package-path apps/macos`、helper 显式构建、`bash tools/build/build-macos-app.sh` 和 `codesign --verify --deep --strict <App>` | CI 实际执行目标任务。签名通过，应用包含 Swift 程序、`asr-engine`、`asr-tool` 和许可文件。目标系统能打开构建产物并运行 `REPLAY-01` |
+| Q-01 | 用同一组公开参考样本比较 `v2.0.0-rc.2` 与候选。固定模型、术语、语言、输入及计分，记录最差样本 | 完整报告总分和单样本 CER/WER、原始和归属后 DER、未知与重叠。质量迭代按预先确定的目标和退化预算判定。 [复现命令](04-benchmark.md) |
 | Q-02 | 跑一次 S4 短会和长会。逐条听音核对脚本中的数字、否定、术语、谁说了什么及时间位置 | 记录漏字、错字、错人和未知。无人工时间标注的长会记录错例与观察。含私密信息的原录音、逐字稿和详细日志留在本地 |
 | Q-03 | 同一机器上测 S2 至少 20 次，分开冷暖启动。对 S4 记录总耗时、实时因子和峰值 RSS | 固定硬件、麦克风、系统、模型、样本和纠错开关，记录 P50/P95、最大值、失败数及最差会话。使用本轮约定的性能预算判定 |
 
 ### 自动检查入口
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF
-cmake --build build --parallel 4
-ctest --test-dir build --output-on-failure
-bash tests/check_install_script_content.sh
+cmake -S . -B .cache/build/native -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF
+cmake --build .cache/build/native --parallel 4
+ctest --test-dir .cache/build/native --output-on-failure
+bash tests/integration/check_install_script_content.sh
 python -m unittest discover -s tests/evaluation -p 'test_*.py'
-swift test --package-path macos
-cmake --build build --target asr_desktop_service --parallel 4
+swift test --package-path apps/macos
+cmake --build .cache/build/native --target asr_desktop_service --parallel 4
 ```
 
-上面的 CMake 命令适用于本机 CPU/macOS 回归。Python 先按 CI 安装 `tests/evaluation/requirements.txt`，Swift 与 helper 两行在 macOS 运行。CUDA、Windows 打包及更多入口见 [CI 配置](../../.github/workflows/ci-build-all.yml) 和 [桌面验证](../../macos/README.md#验证)。
+上面的 CMake 命令适用于本机 CPU/macOS 回归。Python 先按 CI 安装 `evaluation/requirements.txt`，Swift 与 helper 两行在 macOS 运行。CUDA、Windows 打包及更多入口见 [CI 配置](../../.github/workflows/ci-build-all.yml) 和 [桌面验证](../05-usage/macOS.md#验证)。

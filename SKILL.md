@@ -12,17 +12,36 @@ metadata:
 ## 使用流程
 
 1. 文件转写使用用户提供的本地音频/视频路径；用户明确要求麦克风实时听写时使用 `--live`。
-2. 默认结果位于输入文件旁：`<输入文件名>.txt`。指定 `-o` 为 `.json`、`.srt` 或 `.vtt` 时自动选择格式；显式 `-f` 优先。
+2. 普通命令默认在输入文件旁输出 `<输入文件名>.txt`。指定 `-o` 为 `.json`、`.srt` 或 `.vtt` 时自动选择格式，显式 `-f` 优先。Mac 文件任务另按下节取稿。
 3. 若用户指定语言、术语、领域词或字幕格式，映射到对应参数。
-   术语直接传给 `-p`，保持简短；中英文混合录音保留默认 `auto`，不翻译。
+   普通命令用简短的 `-p` 提示术语。Qwen 文件任务省略语言时使用中文提示，适合普通话和中文为主混说。英文为主或未知语言显式使用 `auto`，用户要求原文时保留原语言，识别器仍可能把整段话误译。
 4. 执行 `asr-tool`，程序在本机自动选定结果；完成后直接交付输出文件，不增加人工校正或选择候选的使用步骤。
 5. 除非用户明确要求，不要把长转写全文直接贴进回复。
+
+## Mac 本地 Qwen 文件任务
+
+已配置 Qwen 且使用文件任务时，按用户描述选择识别语言。不要根据用户提问的语言猜录音语言。试用版用其目录内的 `asr-file` 代替下表的 `asr-tool`。Qwen 不接收 `-p`。
+
+| 录音场景 | `asr-tool task run FILE` 附加参数 | MCP `submit_file_task` 参数，另传授权的 `recording_id` |
+| --- | --- | --- |
+| 普通话或中文为主的中英混说 | `--qwen`（省略语言即 `zh`） | `{"qwen":true,"speakers":false,"language":"zh"}` |
+| 英文为主或语言未知 | `--qwen -l auto` | `{"qwen":true,"speakers":false,"language":"auto"}` |
+| 英文长段夹中文，需要额外核对 | `--qwen -l zh-en` | `{"qwen":true,"speakers":false,"language":"zh-en"}` |
+| 中文会议，需要试用匿名说话人编号 | `--qwen-meeting -l zh` | `{"qwen_meeting":true,"language":"zh"}` |
+
+自动识别可能把中文发言写成英文，强制中文也可能误译长段英文。`zh-en` 需要本地双语复核模型。检查 `warnings` 和复核记录（JSON 的 `language_checks`、MCP 的 `language_replacements`）。MCP 的可选字段 `qwen_language_mode` 仅记录识别设置，不能证明实际说了哪种语言。引用交付段落，保留未核实的疑点。
+
+- CLI 保留任务 ID，确认 `task status ID` 为 `succeeded` 后用 `task result ID` 取 JSON，或加 `-f srt`、`-f vtt`。导出失败时不要交付残稿，恢复空间后用原 ID 再取。若任务状态是 `failed` 且错误码为 `result_storage_failed`，稿件未保存，恢复空间后用 `task retry ID` 从头重试并返回新 ID。`task cancel ID` 可取消。
+- 若返回 `incomplete_audio`，先确认录音已完整导出、传输完毕且磁盘空间充足。不要把残缺文件转码后当成完整录音。重新取得完整原音后，若文件内容已变，提交新任务。
+- MCP 用 `list_recordings` 查授权 ID，提交后用 `file_task_status` 和 `read_file_task` 取稿。已有稿用 `read_transcript`。按 `next_paragraph` 翻页。引用附上时间与 `document_id#段落编号`，关键事实按权限调用 `read_file_task_audio` 或 `read_transcript_audio` 核听。`speaker_hint` 仅供回听，不据此认定发言人。
+- 核对句首的否定、金额或人名时，若听不清开头，在段落取音请求中加 `include_context: true`，前后各多听最多 1.5 秒。不要与 `fact_index` 同传。相邻发言可能来自其他人，引用仍用原段落的时间和编号。
 
 ## 命令
 
 ```bash
 asr-tool <输入文件> [-o <输出文件>] [-l <语言>] [-p <prompt>] [-m <模型目录>] [-f <格式>] [-v]
 asr-tool --live [-o <JSONL>] [-p <prompt>] [-m <模型目录>]
+asr-tool --live --x-asr [-o <JSONL>]
 ```
 
 ## 参数
@@ -57,7 +76,7 @@ asr-tool video.mov -f srt -o subtitles.srt
 - 用户要程序处理、时间戳或结构化数据：用 `json`
 - 说话人编号只在当前文件内有效，不代表真实姓名，也可能拆分或合并真人。JSON 的 `speaker: null` 表示不确定，`overlap` 表示重叠发言；`needs_review` 的原因见 `review_reasons`。时间对齐失效且全句说话人不一致时保留整句未知，不按插值分配观点。`timing_approximate` 不等于文字错误，token 分数不等于正确率。
 - 自动纠错仅通过本地音频重解码；`corrections` 保留变更。不要另用文本模型改写转写内容冒充识别结果。
-- `--live` 只使用本机麦克风和本地流式/复核模型；按 `Ctrl-C` 结束。实时模型由 `--prepare-models` 一并准备，用户无需编辑配置文件。
+- `--live` 只使用本机麦克风和本地流式/复核模型；按 `Ctrl-C` 结束。默认实时模型由 `--prepare-models` 一并准备。支持 `--x-asr` 的版本可选中英混说原稿，需已准备桌面 X-ASR 权重，省略 `-p`、`-m` 和语言选项，跳过复核。相邻非空 final 的后一段带 `join_previous: true` 时直接拼接。
 - 说话人标签和通顺文字不代表经过人工核实的事实；引用观点时保留不确定标记。
 
 ## 故障处理

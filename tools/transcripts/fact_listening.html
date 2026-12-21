@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src data:; base-uri 'none'; form-action 'none'">
+<title>会议核听 · 本地副本</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f5;color:#162d35;font:15px/1.6 -apple-system,"PingFang SC",sans-serif}
+main{max-width:820px;margin:auto;padding:4vh 22px}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,nav{justify-content:space-between}
+h1{font-size:25px;letter-spacing:.04em;margin:0}
+h2{font-size:18px;margin:0}
+p{margin:6px 0 14px}
+small,.dim,footer{color:#506671;font-size:13px}
+section{padding:22px 26px;margin:16px 0;background:white;border:1px solid #d7e1df;border-radius:16px}
+audio{width:100%;display:block;margin:16px 0}
+button,select,textarea{border:1px solid #bdcccf;background:white;border-radius:8px;padding:9px 13px;font:inherit;color:inherit;max-width:100%}
+button,select,summary{cursor:pointer}
+button:hover,summary:hover{color:#007067}
+button:disabled{opacity:.4;cursor:default}
+.accent{background:#08685f;border-color:#08685f;color:white}
+.accent:hover{background:#09524d;color:white}
+textarea{display:block;width:100%;resize:vertical;margin:6px 0 14px;min-height:74px}
+details{border-block:1px solid #e2e9e9;padding:14px 0;margin:16px 0}
+summary{color:#09685f;font-weight:600}
+.cue{display:grid;grid-template-columns:68px 1fr;gap:10px;margin:10px 0;overflow-wrap:anywhere}
+#position,#clock{font-variant-numeric:tabular-nums}
+progress{width:100%;height:6px;accent-color:#08685f;margin:12px 0}
+#position{font-size:14px}
+#jump{flex:1;min-width:170px}
+#msg{min-height:1.6em;color:#835512}
+@media(max-width:520px){main{padding:16px 12px}section{padding:16px}button,select{padding:8px 10px}h1{font-size:22px}.row>*{max-width:100%}}
+</style>
+<main>
+<header><h1>会议核听</h1><span id="count"></span></header>
+<progress id="progress" aria-label="已核听"></progress>
+<p class="dim" id="intro">只列出两份机器稿的部分分歧。两边都可能有误，未提示的内容也可能有遗漏。</p>
+<div class="row">
+<select id="filter" aria-label="按类别筛选"></select>
+<select id="jump" aria-label="选择核听位置"></select>
+</div>
+<section>
+<header><h2 id="clock"></h2><span id="position"></span></header>
+<audio id="audio" controls preload="metadata"></audio>
+<div class="row"><button id="again">从头播放</button><button id="slow">慢放 0.8×</button><small id="range"></small></div>
+<p id="warning" hidden style="color:#8c4c13;margin:10px 0">本段说话人未确定或可能有重叠，请另行核实发言人。</p>
+<details id="show"><summary>展开两份机器稿</summary>
+<div class="cue"><small>原稿片段</small><span id="primary" style="white-space:pre-wrap"></span></div>
+<div class="cue"><small>对照片段</small><span id="alternate"></span></div>
+<small>文字经过归一化，可能跨段或涉及多人。请以原音为准，勿据此认定发言人。</small>
+</details>
+<label for="note">我听到的内容</label>
+<textarea id="note" rows="2" maxlength="2000" placeholder="可选，记录数字、原话或仍有疑问的部分"></textarea>
+<div class="row"><label for="decision">判断</label>
+<select id="decision">
+<option value="pending">待核听</option>
+<option value="primary">更接近原稿</option>
+<option value="alternate">更接近对照稿</option>
+<option value="neither">两份都不符</option>
+<option value="uncertain">听不清或无法判断</option>
+</select></div>
+</section>
+<nav><button id="prev">上一处</button><button id="pending">跳到下一处待核听</button><button id="next" class="accent">下一处</button></nav>
+<section>
+<div class="row"><button id="save" class="accent">导出核听记录</button><button id="load">继续上次核听</button><input id="file" type="file" accept=".json" hidden></div>
+<p class="dim">记录只在本页暂存。关闭前请导出 JSON，下次打开此页可载入。不会修改转写稿。</p>
+<div role="status" id="msg"></div>
+</section>
+<footer>仅供本地使用。本页内含会议声音及文字，导出的记录包含你的备注，请妥善保管。</footer>
+</main>
+<script id="data" type="application/json">%%DATA%%</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const {document_id, rows, sample_seed} = JSON.parse(el('data').textContent);
+const sampling = sample_seed !== undefined;
+const version = sampling ? 2 : 1;
+const labels = {number:'数字、日期或币种', negation:'否定词', language:'中英混说'};
+const player = el('audio'), select = el('decision'), filter = el('filter'), jump = el('jump');
+const stamp = ms => [Math.floor(ms/3600000), Math.floor(ms/60000)%60, Math.floor(ms/1000)%60]
+  .map(value=>String(value).padStart(2,'0')).join(':');
+const key = r => sampling ? {start_ms:r.start_ms,end_ms:r.end_ms} :
+  {paragraph_id:r.paragraph_id,fact_index:r.fact_index};
+let notes = rows.map(r=>({...key(r),decision:'pending',note:''}));
+let current = 0, visible = [], dirty = false;
+if(sampling){
+  document.title=document.querySelector('h1').textContent='未提示区间抽听';
+  el('intro').textContent='从没有分歧提示的时段抽取原音。先听录音记下关键内容，再展开原稿，检查有没有漏字或改变原意。抽到静音也请记录。';
+  filter.hidden=true;
+  filter.add(new Option('全部抽听','all'));
+  el('show').querySelector('summary').textContent='展开附近原稿';
+  el('alternate').parentElement.style.display='none';
+  el('show').lastElementChild.textContent='列出与这段原音相交的完整段落，可能包含片段之外的文字。时间为估计值，请结合上下文判断。';
+  select.replaceChildren(...Object.entries({
+    pending:'待核听',consistent:'未听出明显差异',omitted:'疑似遗漏',changed:'疑似错写或改变原意',
+    inserted:'疑似多写',silent:'没有听到说话声',uncertain:'听不清或无法判断'
+  }).map(([value,label])=>new Option(label,value)));
+}else{
+  filter.add(new Option('全部分歧 · '+rows.length,'all'));
+  for(const [kind,name] of Object.entries(labels)){
+    const count=rows.filter(r=>r.kinds.includes(kind)).length;
+    if(count) filter.add(new Option(name+' · '+count,kind));
+  }
+}
+function title(i){
+  const r=rows[i];
+  return (notes[i].decision==='pending'?'':'✓ ')+stamp(r.start_ms)+'　'+(sampling?'抽听 '+(i+1):
+    r.kinds.map(k=>labels[k]).join('、')+'　#'+r.paragraph_id+' · '+(r.fact_index+1));
+}
+function refresh(){
+  const count=notes.filter(n=>n.decision!=='pending').length;
+  el('count').textContent='已记录 '+count+' / '+rows.length;
+  el('progress').max=rows.length;
+  el('progress').value=count;
+  jump.options[jump.selectedIndex].text=title(current);
+  el('pending').disabled=!visible.some(i=>notes[i].decision==='pending' && i!==current);
+}
+function openRow(i){
+  player.pause();
+  current=i;
+  const r=rows[i], index=visible.indexOf(i);
+  jump.value=String(i);
+  el('clock').textContent=stamp(r.start_ms)+' – '+stamp(r.end_ms);
+  el('position').textContent=(index+1)+' / '+visible.length+
+    (sampling?'':'　段落 #'+r.paragraph_id+' · 提示 '+(r.fact_index+1));
+  el('range').textContent=sampling?'按时间随机抽听':r.whole?'整段与上下文':'分歧附近原音';
+  el('warning').hidden=!r.uncertain;
+  el('show').open=false;
+  el('primary').textContent=sampling&&!r.paragraph_ids.length?'此时段没有对应正文':r.primary;
+  el('alternate').textContent=r.alternate||'';
+  el('note').value=notes[i].note;
+  select.value=notes[i].decision;
+  player.src='data:audio/wav;base64,'+r.wav;
+  el('prev').disabled=index===0;
+  el('next').disabled=index===visible.length-1;
+  el('msg').textContent='';
+  refresh();
+}
+function rebuild(){
+  visible=rows.map((_,i)=>i).filter(i=>filter.value==='all'||rows[i].kinds.includes(filter.value));
+  jump.replaceChildren(...visible.map(i=>new Option(title(i),String(i))));
+  openRow(visible.includes(current)?current:visible[0]);
+}
+filter.onchange=rebuild;
+jump.onchange=()=>openRow(Number(jump.value));
+el('prev').onclick=()=>openRow(visible[visible.indexOf(current)-1]);
+el('next').onclick=()=>openRow(visible[visible.indexOf(current)+1]);
+el('pending').onclick=()=>{
+  const n=visible.indexOf(current)+1;
+  const target=visible.slice(n).concat(visible.slice(0,n)).find(i=>notes[i].decision==='pending');
+  if(target!==undefined) openRow(target);
+};
+function play(rate){
+  player.currentTime=0;
+  player.playbackRate=rate;
+  player.play().catch(()=>{el('msg').textContent='无法播放，请使用音频控件重试。'});
+}
+el('again').onclick=()=>play(1);
+el('slow').onclick=()=>play(.8);
+select.onchange=el('note').oninput=()=>{
+  dirty=true;
+  notes[current].decision=select.value;
+  notes[current].note=el('note').value;
+  el('msg').textContent='';
+  refresh();
+};
+el('save').onclick=()=>{
+  const result=JSON.stringify({version,document_id,sample_seed,notes},null,2);
+  const url=URL.createObjectURL(new Blob([result],{type:'application/json'}));
+  const a=document.createElement('a');
+  a.href=url;
+  a.download=(sampling?'抽听记录-':'核听记录-')+document_id.slice(0,12)+'.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  el('msg').textContent='已请求下载，请确认文件已保存。';
+  dirty=false;
+};
+el('load').onclick=()=>el('file').click();
+el('file').onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file) return;
+  event.target.value='';
+  try{
+    const record=JSON.parse(await file.text());
+    if(record.version!==version || record.sample_seed!==sample_seed ||
+       record.document_id!==document_id || !Array.isArray(record.notes) ||
+       record.notes.length!==rows.length) throw Error();
+    const loaded=record.notes.map((entry,i)=>{
+      const {decision,note}=entry;
+      if(Object.entries(key(rows[i])).some(([k,v])=>entry[k]!==v) ||
+         !Array.from(select.options).some(o=>o.value===decision) || typeof note!=='string' || note.length>2000) throw Error();
+      return {...key(rows[i]),decision,note};
+    });
+    if(dirty && !confirm('载入记录会替换本页尚未导出的修改。继续吗？')) return;
+    notes=loaded;
+    dirty=false;
+    current=Math.max(0,notes.findIndex(n=>n.decision==='pending'));
+    filter.value='all';
+    rebuild();
+    el('msg').textContent='已载入该稿件的核听记录。';
+  }catch{el('msg').textContent='无法载入，请选择本页导出的同版本记录。';}
+};
+window.onbeforeunload=event=>{if(dirty){event.preventDefault();event.returnValue=true;}};
+rebuild();
+</script>
+</html>

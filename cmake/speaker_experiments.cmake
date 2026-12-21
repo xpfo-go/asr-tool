@@ -10,24 +10,24 @@ if(ASR_BUILD_SPECTRAL_EXPERIMENT)
         URL_HASH SHA256=8f14e024c709d73afb40ae69cb22de4b73dba67cbce40f2e518813da8139ab56
         SOURCE_SUBDIR headers-only)
     FetchContent_MakeAvailable(asr_hclust)
-    add_library(spectral_clustering STATIC EXCLUDE_FROM_ALL tests/evaluation/spectral_clustering.cpp)
+    add_library(spectral_clustering STATIC EXCLUDE_FROM_ALL research/meetings/spectral_clustering.cpp)
     target_include_directories(spectral_clustering SYSTEM PRIVATE ${asr_eigen_SOURCE_DIR} ${asr_hclust_SOURCE_DIR})
     target_compile_definitions(spectral_clustering PRIVATE EIGEN_MPL2_ONLY EIGEN_DONT_PARALLELIZE)
     target_compile_options(spectral_clustering PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
         $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>)
-    add_executable(spectral_clustering_test tests/evaluation/spectral_clustering_test.cpp)
+    add_executable(spectral_clustering_test research/meetings/spectral_clustering_test.cpp)
     target_link_libraries(spectral_clustering_test PRIVATE spectral_clustering)
     add_test(NAME spectral_clustering COMMAND spectral_clustering_test)
-    add_executable(overlap_masks_test tests/evaluation/overlap_masks_test.cpp)
+    add_executable(overlap_masks_test research/meetings/overlap_masks_test.cpp)
     target_include_directories(overlap_masks_test SYSTEM PRIVATE ${asr_eigen_SOURCE_DIR})
     target_compile_definitions(overlap_masks_test PRIVATE EIGEN_MPL2_ONLY)
     add_test(NAME overlap_masks COMMAND overlap_masks_test)
-    add_executable(powerset_decode_test tests/evaluation/powerset_decode_test.cpp)
+    add_executable(powerset_decode_test research/meetings/powerset_decode_test.cpp)
     target_include_directories(powerset_decode_test SYSTEM PRIVATE ${asr_eigen_SOURCE_DIR})
     target_compile_definitions(powerset_decode_test PRIVATE EIGEN_MPL2_ONLY)
     add_test(NAME powerset_decode COMMAND powerset_decode_test)
-    add_executable(constrained_assignment_test tests/evaluation/constrained_assignment_test.cpp)
+    add_executable(constrained_assignment_test research/meetings/constrained_assignment_test.cpp)
     target_include_directories(constrained_assignment_test SYSTEM PRIVATE ${asr_eigen_SOURCE_DIR})
     target_compile_definitions(constrained_assignment_test PRIVATE EIGEN_MPL2_ONLY)
     add_test(NAME constrained_assignment COMMAND constrained_assignment_test)
@@ -37,9 +37,9 @@ if(ASR_BUILD_SPECTRAL_EXPERIMENT)
                 diarization_nme_turns_candidate diarization_hybrid_candidate
                 diarization_hybrid_dense_candidate)
             add_executable(${candidate} EXCLUDE_FROM_ALL
-                tests/evaluation/diarization_candidate.cpp tests/evaluation/spectral_adapter.cpp
-                src/audio.cpp src/meeting.cpp)
-            target_include_directories(${candidate} PRIVATE include)
+                research/meetings/diarization_candidate.cpp research/meetings/spectral_adapter.cpp
+                adapters/media/audio.cpp $<TARGET_OBJECTS:asr_rules>)
+            target_include_directories(${candidate} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
             target_link_libraries(${candidate} PRIVATE spectral_clustering asr_sherpa)
             target_compile_definitions(${candidate} PRIVATE ASR_CANDIDATE_SPECTRAL=1)
             target_compile_options(${candidate} PRIVATE -Wall -Wextra -Wpedantic)
@@ -55,9 +55,9 @@ if(ASR_BUILD_SPECTRAL_EXPERIMENT)
                 "ONNX Runtime library for the developer-only Sortformer candidate")
             foreach(candidate IN ITEMS sortformer_candidate sortformer_file_candidate)
                 add_executable(${candidate} EXCLUDE_FROM_ALL
-                    tests/evaluation/sortformer_candidate.cpp tests/evaluation/sortformer_state.cpp
-                    src/audio.cpp)
-                target_include_directories(${candidate} PRIVATE include)
+                    research/meetings/sortformer_candidate.cpp research/meetings/sortformer_state.cpp
+                    adapters/media/audio.cpp)
+                target_include_directories(${candidate} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
                 target_link_libraries(${candidate} PRIVATE "-framework Accelerate")
                 target_include_directories(${candidate} SYSTEM PRIVATE
                     ${ASR_EVALUATION_ONNX_INCLUDE_DIR})
@@ -89,9 +89,9 @@ if(ASR_BUILD_SPECTRAL_EXPERIMENT)
             endif()
             function(asr_add_pipeline_probe candidate override_directory)
                 add_executable(${candidate} EXCLUDE_FROM_ALL
-                    tests/evaluation/diarization_candidate.cpp tests/evaluation/spectral_adapter.cpp
-                    tests/evaluation/overlap_pipeline.cpp src/audio.cpp src/meeting.cpp)
-                target_include_directories(${candidate} PRIVATE include "${override_directory}")
+                    research/meetings/diarization_candidate.cpp research/meetings/spectral_adapter.cpp
+                    research/meetings/overlap_pipeline.cpp adapters/media/audio.cpp $<TARGET_OBJECTS:asr_rules>)
+                target_include_directories(${candidate} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${override_directory}")
                 target_include_directories(${candidate} SYSTEM PRIVATE
                     ${asr_eigen_SOURCE_DIR} ${ASR_EVALUATION_ONNX_INCLUDE_DIR}
                     ${asr_kaldi_headers_SOURCE_DIR} ${asr_kaldifst_headers_SOURCE_DIR}
