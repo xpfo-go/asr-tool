@@ -57,7 +57,8 @@ async def verify(binary, recording, folder):
     env.pop("ASR_HTTP_TOKEN", None)
     transcript = folder / "test 稿件.json"
     transcript.write_text(json.dumps(dict(duration=1, paragraphs=[
-        dict(id=0, start_ms=0, end_ms=1000, text="hello", overlap=False, timing="estimated")
+        dict(id=0, start_ms=0, end_ms=1000, text="hello", overlap=False, timing="estimated",
+             speaker_checks=[dict(start_ms=100, end_ms=400, candidate="speaker_2")])
     ])))
     params = StdioServerParameters(command=str(binary), args=["mcp", "--read-only", str(transcript)], env=env)
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
@@ -66,8 +67,13 @@ async def verify(binary, recording, folder):
         assert "submit_file_task" not in tools
         listing = (await client.call_tool("list_transcripts", {})).structuredContent
         doc = listing["transcripts"][0]["document_id"]
+        page = (await client.call_tool("read_transcript", {"document_id": doc})).structuredContent
+        assert page["speaker_check_paragraph_ids"] == [0]
+        assert page["paragraphs"][0].get("speaker") is None
+        assert page["paragraphs"][0]["speaker_checks"][0]["candidate"] == "speaker_2"
     async with http_service(binary, env, "--read-only", transcript) as (http, base):
         assert (await http.get("/v1/transcripts")).json() == listing
+        assert (await http.get(f"/v1/transcripts/{doc}")).json() == page
         assert (await http.get(f"/v1/transcripts/{doc}?query=hello")).json()["paragraphs"][0]["text"] == "hello"
         assert (await http.get(f"/v1/transcripts/{doc}?start=-1")).status_code == 400
         assert (await http.post("/v1/tasks", json={})).status_code == 404
@@ -75,6 +81,7 @@ async def verify(binary, recording, folder):
             async with ClientSession(reader, writer) as client:
                 await client.initialize()
                 assert (await client.call_tool("list_transcripts", {})).structuredContent == listing
+                assert (await client.call_tool("read_transcript", {"document_id": doc})).structuredContent == page
     assert not (folder / "tasks").exists()
     print("Read-only stdio, HTTP MCP and REST passed without creating a task store.")
     inbox = folder / "inbox"

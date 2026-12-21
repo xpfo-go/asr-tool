@@ -41,6 +41,20 @@ asr-tool task run datasets/meeting.m4a --qwen-meeting -l zh --check-facts --prog
 
 会议编号只在本场有效。多人同时说话时，结合[桌面回听](macOS.md#文件转写版)核对说话人。其他识别方案见[短会议与独立分窗实验](../07-research/local-scripts.md)。
 
+### 核对短句是谁说的
+
+有了中文 `--qwen-meeting` 生成的 JSON 和原录音，可以让 OpenMOSS 再听一遍。适合需要核对插话、问答的会议。它会单独写一份带提示的稿件，原稿、段号、时间和发言人都保留。按五分钟一窗处理，长会议需要额外推理时间。使用含此功能的源码构建。
+
+```bash
+asr-tool models download meeting
+view="$(asr-tool models path | python3 -c 'import json,sys; print(json.load(sys.stdin)["view"])')"
+"$view/qwen/venv/bin/python" "$view/qwen/asr/speaker_checks.py" \
+  datasets/meeting.m4a build/user-data/meeting.asr.json -o build/user-data/checked.json
+asr-tool mcp --read-only build/user-data/checked.json --audio datasets/meeting.m4a
+```
+
+MCP 的 `read_transcript` 和 [HTTP](http.md) 的 `GET /v1/transcripts/{document_id}` 返回 `speaker_check_paragraph_ids`。按段号查 `speaker_checks` 中的毫秒区间和候选人，短句建议用 `read_transcript_audio` 加 `include_context=true` 听前后文。引用时保留原稿的 `speaker`，有分歧的内容标为待核听。重叠段和缺少词时间的部分不猜人名。没有提示也可能有错归。
+
 ## 模型
 
 首次使用会联网下载缺少的文件。桌面版、CLI、MCP 按同一份[登记表](../../src/domains/models/registry/models.json)校验文件大小和 SHA-256。离线前先下载所需功能，再检查模型和 Python 依赖。

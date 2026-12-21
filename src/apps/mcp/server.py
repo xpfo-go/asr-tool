@@ -55,6 +55,14 @@ class FactCheck(BaseModel):
     clip: FactClip | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class SpeakerCheck(BaseModel):
+    model_config = ConfigDict(strict=True)
+    start_ms: int
+    end_ms: int
+    candidate: str = Field(pattern=r"^speaker_[1-9][0-9]*$",
+                           description="Unverified listening cue. Never use as attribution.")
+
+
 class Paragraph(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -68,6 +76,7 @@ class Paragraph(BaseModel):
     overlap: bool
     timing: Literal["estimated", "approximate"]
     text: str
+    speaker_checks: list[SpeakerCheck] | None = Field(default=None, exclude_if=lambda v: v is None)
     fact_checks: list[FactCheck] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
@@ -135,6 +144,12 @@ class Transcript(BaseModel):
                 raise ValueError(f"Invalid paragraph at index {index}")
             if paragraph.speaker_hint is not None and (not paragraph.overlap or paragraph.speaker is not None):
                 raise ValueError(f"Invalid overlap hint at index {index}")
+            previous = paragraph.start_ms
+            for cue in paragraph.speaker_checks or []:
+                if (paragraph.overlap or cue.candidate == paragraph.speaker
+                        or not previous <= cue.start_ms < cue.end_ms <= paragraph.end_ms):
+                    raise ValueError(f"Invalid speaker check at index {index}")
+                previous = cue.end_ms
             for check in paragraph.fact_checks or []:
                 clip = check.clip
                 if clip and not (offset <= clip.start_ms < clip.end_ms <= limit
@@ -250,6 +265,9 @@ class TranscriptPage(BaseModel):
     fact_review: dict[str, str | int] | None
     fact_paragraph_ids: list[int]
     overlap_paragraph_ids: list[int]
+    speaker_check_paragraph_ids: list[int] = Field(
+        default_factory=list, exclude_if=lambda ids: not ids,
+        description="All paragraphs with disputed or missing speaker assignments to verify against audio.")
     partial_timing_paragraph_ids: list[int] = Field(
         default_factory=list, exclude_if=lambda ids: not ids,
         description="Across all pages, paragraphs ending in an untimed word. Listen with include_context=true. "
@@ -290,6 +308,7 @@ def transcript_page(document_id: str, transcript: IndexedTranscript, start: int,
                           fact_review=transcript.fact_review,
                           fact_paragraph_ids=[p.id for p in transcript.paragraphs if p.fact_checks],
                           overlap_paragraph_ids=[p.id for p in transcript.paragraphs if p.overlap],
+                          speaker_check_paragraph_ids=[p.id for p in transcript.paragraphs if p.speaker_checks],
                           partial_timing_paragraph_ids=transcript.partial_timing_ids(),
                           language_replacements=transcript.replacements_for(visible + continuations),
                           paragraphs=visible, continuations=continuations,
@@ -381,7 +400,7 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         Keep query and pass next_paragraph as start for more hits. No hit cannot rule out speech.
         Pass a flagged ID as start or use read_file_task_audio. Alternatives are unverified.
         language_replacements shows previous automatic text for whole windows on this page. Cite only delivered paragraphs.
-        speaker_hint is only a listening cue. Never attribute a statement to that person based on it.
+        speaker_hint and speaker_checks are listening cues only. Never use candidates as attribution.
         """
         nonlocal last_document
         raw = await tasks.call("result", task_id)
@@ -540,7 +559,7 @@ def main():
         A missing source or a zero-length interval cannot be used for audio playback.
         overlap_paragraph_ids lists possible simultaneous speech across all pages.
         language_replacements shows previous automatic text for whole windows on this page. Cite only delivered paragraphs.
-        speaker_hint is only a listening cue. Never attribute a statement to that person based on it.
+        speaker_hint and speaker_checks are listening cues only. Never use candidates as attribution.
         Optional query finds case-insensitive substrings in saved text. Spaces between English
         letters and nonnumeric Han characters are optional. A continuation completes
         a possible match from ID minus one. Check both clips. Never infer shared attribution.
