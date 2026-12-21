@@ -1,0 +1,15 @@
+{
+  "corpus": "ali-manual",
+  "cases": "ali-*-full-dev",
+  "license": "CC-BY-SA-4.0",
+  "sources": {
+    "ali-test-00.parquet": {
+      "url": "https://huggingface.co/datasets/argmaxinc/ali-meetings/resolve/67b7506f0db35d211aca5d0fae7ff946439f1bea/data/test-00000-of-00020.parquet",
+      "sha256": "6568e322bd58cbe7148f9b43e0c94ea23c91f0c65ae101cfbb5ed65ff5516af3"
+    },
+    "Eval_Ali.tar.gz": {
+      "url": "https://speech-lab-share-data.oss-cn-shanghai.aliyuncs.com/AliMeeting/openlr/Eval_Ali.tar.gz",
+      "sha256": "dc47343b2474b5ebcf458927e878155f6ddeb59c85e685b3645c32a1f9578d92"
+    }
+  }
+}

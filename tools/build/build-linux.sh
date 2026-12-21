@@ -6,8 +6,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-BUILD_DIR="${PROJECT_ROOT}/.cache/build/linux"
-INSTALL_DIR="${PROJECT_ROOT}/dist/linux-x86_64"
+BUILD_DIR="$(python3 "$PROJECT_ROOT/tools/dev" path)"
+INSTALL_DIR="${ASR_RELEASE_HOME:-$HOME/Developer/asr-tool-releases}/linux-x86_64"
 
 info()  { echo -e "[INFO] $*"; }
 error() { echo -e "[ERROR] $*" >&2; }

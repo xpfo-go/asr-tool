@@ -10,7 +10,7 @@ import wave
 import numpy as np
 from rapidfuzz.distance import LCSseq
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapters/recognition/qwen"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"))
 try:
     import overlap_review as review
     from overlap_audio import independent_activity

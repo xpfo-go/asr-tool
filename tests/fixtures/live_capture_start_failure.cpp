@@ -1,4 +1,4 @@
-#include "adapters/platform/live_capture.hpp"
+#include "src/adapters/platform/live_capture.hpp"
 
 struct LiveCapture::Impl {};
 

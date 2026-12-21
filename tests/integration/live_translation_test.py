@@ -11,7 +11,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'adapters' / 'translation'))
+sys.path.insert(0, str(ROOT / 'src'))
 from live_translation import (BidirectionalTranslation, DeliveryTracker, LiveTranslation, translation_complete,
                               translation_repeats, unmatched_english_phrases, unmatched_years,
                               validate_model_direction)
@@ -188,7 +188,7 @@ class ModelDirectionTests(unittest.TestCase):
 
     def test_unsupported_thread_count_stops_before_loading_models(self):
         result = subprocess.run(
-            [sys.executable, ROOT / 'adapters/translation/live_translation.py',
+            [sys.executable, ROOT / 'src/live_translation.py',
              '--direction', 'both', '--model-dir', '/unused', '--cpu-threads', '0'],
             input='', capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 2)

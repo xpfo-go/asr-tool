@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Single entry for source builds, isolated evaluation and packaging."""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = (Path.home() / "Library/Caches" if sys.platform == "darwin" else
+         Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")) / "asr-tool"
+WORK = CACHE / "builds" / hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:16]
+BUILD = WORK / (sys.platform + "-" + platform.machine()) / "release"
+BINARY = BUILD / ("Release/asr-tool.exe" if os.name == "nt" else "asr-tool")
+LAB = Path(os.environ.get("ASR_LAB_HOME") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+           / "asr-tool/datasets").expanduser().absolute()
+RELEASE = Path(os.environ.get("ASR_RELEASE_HOME") or Path.home() / "Developer/asr-tool-releases")
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def build():
+    flags = ["-DCMAKE_BUILD_TYPE=Release"]
+    for var, key in (("ASR_SHERPA_ROOT", "ASR_SHERPA_ROOT"), ("ASR_WHISPER_SOURCE_DIR", "FETCHCONTENT_SOURCE_DIR_WHISPER"),
+                     ("ASR_SHERPA_HEADERS_SOURCE_DIR", "FETCHCONTENT_SOURCE_DIR_SHERPA_HEADERS")):
+        if os.getenv(var):
+            flags.append(f"-D{key}={os.environ[var]}")
+    offline = os.getenv("ASR_OFFLINE_BUILD") == "1"
+    if offline and not (BUILD / "CMakeCache.txt").exists() and not all(
+            os.getenv(name) for name in ("ASR_SHERPA_ROOT", "ASR_WHISPER_SOURCE_DIR", "ASR_SHERPA_HEADERS_SOURCE_DIR")):
+        raise SystemExit("Offline build needs cached dependencies. Run tools/dev build online first.")
+    flags.append("-DFETCHCONTENT_FULLY_DISCONNECTED=" + ("ON" if offline else "OFF"))
+    if sys.platform != "darwin":
+        flags.append("-DASR_ENABLE_CUDA=" + os.getenv("ASR_ENABLE_CUDA", "ON" if shutil.which("nvcc") else "OFF"))
+    if shutil.which("ccache"):
+        flags.extend(["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"])
+    run("cmake", "-S", ROOT, "-B", BUILD, *flags)
+    run("cmake", "--build", BUILD, "--config", "Release", "--parallel", "4")
+
+
+def evaluation_python():
+    if os.getenv("ASR_LAB_PYTHON"):
+        return Path(os.environ["ASR_LAB_PYTHON"]).absolute()
+    req = ROOT / "lab/requirements.txt"
+    env = CACHE / "envs" / ("lab-py312-" + hashlib.sha256(req.read_bytes()).hexdigest()[:16])
+    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.exists():
+        run("uv", "venv", "--python", "3.12", env)
+    if not (env / ".ready").exists():
+        run("uv", "pip", "install", "--python", python, "-r", req)
+        (env / ".ready").touch()
+    return python
+
+
+def evaluate(args):
+    manifest = ROOT / "lab/datasets/manifests" / (args.dataset + ".json")
+    spec = json.loads(manifest.read_text())
+    cmd = [evaluation_python(), "-B", "-m", "lab.benchmarks.evaluate"]
+    run(*cmd, "prepare", "--corpus", spec["corpus"], *([] if args.offline else ["--download"]))
+    if args.prepare_only:
+        return
+    binary = BINARY
+    build()
+    no_speakers = args.dataset in {"controls", "ascend", "fleurs"}
+    run(binary, "models", "download", "native" if no_speakers else "native-meeting")
+    paths = json.loads(subprocess.check_output([binary, "models", "path"]))
+    label = args.dataset + "-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    run(*cmd, "run", "--cases", spec["cases"], "--label", label, "--binary", binary,
+        "--model-dir", Path(paths["view"]) / "native", *(["--no-speakers"] if no_speakers else []), *(["--deny-network"] if sys.platform == "darwin" else []))
+    print(LAB / label)
+
+
+def main():
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="action", required=True)
+    for name in ("path", "build", "doctor", "test", "check"):
+        commands.add_parser(name)
+    package = commands.add_parser("package")
+    package.add_argument("--output", type=Path, default=RELEASE / "v3.0.0")
+    cache = commands.add_parser("cache")
+    cache.add_argument("operation", choices=["status"])
+    clean = commands.add_parser("clean")
+    clean.add_argument("--build", action="store_true", required=True)
+    clean.add_argument("--dry-run", action="store_true")
+    lab = commands.add_parser("eval")
+    lab.add_argument("--dataset", choices=sorted(p.stem for p in (ROOT / "lab/datasets/manifests").glob("*.json")), required=True)
+    lab.add_argument("--offline", action="store_true")
+    lab.add_argument("--prepare-only", action="store_true")
+    args = parser.parse_args()
+    if args.action == "path":
+        print(BUILD)
+    elif args.action == "build":
+        build()
+    elif args.action in ("doctor", "cache"):
+        print("Build", BUILD, "\nDatasets", LAB, "\nDelivery", RELEASE)
+        print("Free GiB", shutil.disk_usage(ROOT).free // 2**30)
+        for name in ("cmake", "swift", "ffmpeg", "ffprobe", "uv", "ccache"):
+            print(name, shutil.which(name) or "unavailable")
+        if BINARY.exists():
+            run(BINARY, "models", "path")
+            run(BINARY, "models", "status")
+    elif args.action == "clean":
+        print("Build directory", BUILD)
+        if not args.dry_run and BUILD.exists():
+            if BUILD.is_symlink() or BUILD.resolve().parent.parent != WORK.resolve():
+                raise SystemExit("Refusing to remove a redirected build directory")
+            shutil.rmtree(BUILD)
+    elif args.action == "eval":
+        if args.offline:
+            os.environ.update(ASR_OFFLINE="1", UV_OFFLINE="1", ASR_OFFLINE_BUILD="1")
+        evaluate(args)
+    elif args.action == "package":
+        run("bash", "tools/build/package-macos.sh", BUILD, args.output.absolute())
+    else:
+        run(sys.executable, "-B", "tests/integration/check_layout.py")
+        if os.name != "nt":
+            run("bash", "tests/integration/check_install_script_content.sh")
+        run(evaluation_python(), "-B", "-m", "unittest", "discover", "-s", "tests/evaluation")
+        if args.action == "test":
+            build()
+            run("ctest", "--test-dir", BUILD, "-C", "Release", "--output-on-failure", "-j2")
+            if sys.platform == "darwin":
+                run("swift", "test", "--package-path", "src/apps/macos", "--scratch-path", BUILD / "swift", "-c", "release")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

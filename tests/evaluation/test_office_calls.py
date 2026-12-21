@@ -3,12 +3,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from evaluation.benchmarks.evaluate import score
-from evaluation.metrics.metrics import correction_scores, error_counts
-from evaluation.datasets.office_calls import parse, verify_blob
-from evaluation.metrics.office_facts import literal, screen, total
-from evaluation.validation.provenance import sha256, validate_case
-from evaluation.metrics.quality import compare
+from lab.benchmarks.evaluate import score
+from lab.metrics.metrics import correction_scores, error_counts
+from lab.datasets.office_calls import parse, verify_blob
+from lab.metrics.office_facts import literal, screen, total
+from lab.validation.provenance import sha256, validate_case
+from lab.metrics.quality import compare
 
 
 class CallTests(unittest.TestCase):
@@ -105,7 +105,7 @@ class FactTests(unittest.TestCase):
 
 class PlaybackTests(unittest.TestCase):
     def test_split_words_and_deleted_mentions(self):
-        from research.recognition.office_review import segment_intervals, hint
+        from lab.experiments.recognition.office_review import segment_intervals, hint
         raw = dict(text=" test worked", duration=7,
                    segments=[dict(start=0, end=1, text=" te"), dict(start=1, end=3, text="st"),
                              dict(start=5, end=7, text=" worked")])
@@ -120,7 +120,7 @@ class PlaybackTests(unittest.TestCase):
             segment_intervals(dict(raw, text="test worked"))
 
     def test_paired_checks(self):
-        from research.recognition.office_review import paired
+        from lab.experiments.recognition.office_review import paired
         row = dict(id="n", expected="one", kind="CARDINAL", begin=0, end=1,
                    literal_match=True, review_group="random")
         self.assertEqual(list(paired([row], [dict(row, literal_match=False)]))[0][2], "whisper_only")
@@ -131,7 +131,7 @@ class PlaybackTests(unittest.TestCase):
 
 class MoneyTests(unittest.TestCase):
     def test_decimal_conversion_is_conservative(self):
-        from research.recognition.money_probe import dollars
+        from lab.experiments.recognition.money_probe import dollars
         self.assertEqual(dollars(["$0.39"]), dollars(["39", "cents"]))
         self.assertEqual(dollars(["$8.07", "million"]), 8070000)
         self.assertEqual(dollars(["8.07", "million", "dollars"]), 8070000)
@@ -139,7 +139,7 @@ class MoneyTests(unittest.TestCase):
             self.assertIsNone(dollars(text.split()))
 
     def test_literal_value_and_missing_coverage_stay_separate(self):
-        from research.recognition.money_probe import numeric_mentions
+        from lab.experiments.recognition.money_probe import numeric_mentions
         ref = dict(untimed_tokens="at $0.39 per share".split())
         for words, status in [("$0.39", "literal"), ("39 cents", "equal_value"),
                               ("39 dollars", "different_value"), ("39", "unresolved"),
@@ -152,7 +152,7 @@ class MoneyTests(unittest.TestCase):
 
 class NegationTests(unittest.TestCase):
     def test_negation_disagreements(self):
-        from research.recognition.negation_review import differences, tokens
+        from lab.experiments.recognition.negation_review import differences, tokens
         for one, two in [("We don’t plan to ship", "We plan to ship"), ("不要 approve", "要 approve")]:
             row, = differences(tokens(one), tokens(two))
             self.assertEqual(len(row["whisper_cues"]), 1)
@@ -161,7 +161,7 @@ class NegationTests(unittest.TestCase):
 
     def test_mismatched_waveforms_are_rejected(self):
         from unittest.mock import patch
-        from research.recognition.negation_review import run
-        with patch("research.recognition.negation_review.load", side_effect=[{"id": ("w", "sha", {})}, {"id": ("q", "sha", {})}]):
+        from lab.experiments.recognition.negation_review import run
+        with patch("lab.experiments.recognition.negation_review.load", side_effect=[{"id": ("w", "sha", {})}, {"id": ("q", "sha", {})}]):
             with self.assertRaisesRegex(ValueError, "waveform"):
                 list(run("one", "two"))

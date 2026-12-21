@@ -118,7 +118,7 @@ of the pinned Whisper translation unit. The production CLI and desktop helper
 linked successfully. A network-denied CoVoST 2 file task produced the same
 JSON as the baseline with automatic language selection. The integration tests
 cover automatic dispatch, explicit-language dispatch, and cancellation or
-failure during language preparation. [Build patch](../../../cmake/whisper-reuse-language-encoder.patch)
+failure during language preparation. [Build patch](../../../tools/cmake/whisper-reuse-language-encoder.patch)
 
 ## Reusing Whisper encoding for immediate retries (2026-12-17)
 

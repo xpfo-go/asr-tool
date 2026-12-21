@@ -6,7 +6,7 @@
 
 ## 本机正式版
 
-从仓库根目录打开 `dist/v3.0.0/`。请保留整个目录及其原路径。3.0.0 独立交付，不再维护旧版兼容。
+默认交付目录为 `~/Developer/asr-tool-releases/v3.0.0/`。两款 App 可以单独移动。使用 `asr-file` 时请将它和文件版 App 放在一起。3.0.0 独立交付，不再维护旧版兼容。
 
 | 想做什么 | 使用哪个入口 |
 | --- | --- |
@@ -16,7 +16,8 @@
 | 接入 Agent | 通过 `asr-file mcp` 明确提供可读取的音频或稿件，参见[授权与查询](docs/05-usage/macOS.md#共用本机文件版) |
 
 ```bash
-cd dist/v3.0.0
+cd "$HOME/Developer/asr-tool-releases/v3.0.0"
+./asr-file models download transcription
 ./asr-file verify
 ./asr-file task run "/path/to/录音.m4a" --qwen -l zh --progress
 ./asr-file task result TASK_ID
@@ -26,7 +27,18 @@ cd dist/v3.0.0
 
 ## 开发
 
-从[业务模块地图](docs/02-architecture/04-domain-map.md)定位代码，按[构建与测试](docs/04-testing/development.md)验证。构建写入 `.cache/build/`，开发录音和实验输出写入 `.cache/evaluation/`，正式交付放在 `dist/`。
+在 Apple Silicon Mac 上安装 Xcode 命令行工具、CMake、Python 3、FFmpeg 和 uv。从源码根目录执行以下命令。
+
+```bash
+tools/dev doctor
+tools/dev build
+tools/dev check
+tools/dev package
+```
+
+[业务模块地图](docs/02-architecture/04-domain-map.md)说明产品和研究的边界。[开发与评测](docs/04-testing/development.md)说明新机器如何获取数据集和复现测试。
+
+首次使用时按所选功能检查共享模型，缺失时联网下载并校验。已缓存的相同权重供同一用户的 App、CLI 和 Agent 复用。要求离线时设置 `ASR_OFFLINE=1`。详见[模型与存储](docs/05-usage/cli.md#模型)。
 
 ## 公开安装渠道
 

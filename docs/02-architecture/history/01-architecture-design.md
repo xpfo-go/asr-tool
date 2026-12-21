@@ -34,9 +34,9 @@ flowchart TD
 
 ## 最需要调整的边界
 
-1. **按会话建模。** 由可独立测试的听写会话负责开始、请求停止、等待本地收尾、等待纠错、用户中断和完成。它接收引擎、键盘与焦点事件，决定写入、显示和复制动作。`AppController` 负责装配与界面，计时、AX、剪贴板、进程和网络由现有系统组件执行。用「松键后编辑草稿，随后收到旧纠错」检查新边界。 [现状入口](../../../apps/macos/Sources/ASRDictation/AppController.swift) · [DESK-04](../../04-testing/02-test-cases.md#desk-04)
-2. **让两个纠错入口执行共同底线。** 实时和文件共用数字、否定和危险改写的最低保护。各自保留实时延迟与文件轻度编辑要求。`CorrectionClient` 负责请求、响应和传输异常，会话或文件用例在应用候选前调用规则。 [实时状态](../../../apps/macos/Sources/DictationCore/Dictation/Transcript.swift) · [文件规则](../../../apps/macos/Sources/DictationCore/Meetings/MeetingDocument.swift) · [NET-03](../../04-testing/02-test-cases.md#net-03)
-3. **让 CLI 与桌面共用实时复核规则。** 先抽取同一份候选判定，给定同一解码结果时，两端应作出同一决定。再把真正共享的本地引擎源码收拢为 CMake 内部目标，两个入口各自装配采集、协议和错误呈现。变更后比较 CLI JSONL、桌面 helper replay 和各平台构建结果。 [CLI 入口](../../../apps/cli/main.cpp) · [桌面辅助进程](../../../apps/engine/desktop_service.cpp) · [构建配置](../../../CMakeLists.txt)
+1. **按会话建模。** 由可独立测试的听写会话负责开始、请求停止、等待本地收尾、等待纠错、用户中断和完成。它接收引擎、键盘与焦点事件，决定写入、显示和复制动作。`AppController` 负责装配与界面，计时、AX、剪贴板、进程和网络由现有系统组件执行。用「松键后编辑草稿，随后收到旧纠错」检查新边界。 [现状入口](../../../src/apps/macos/Sources/ASRDictation/AppController.swift) · [DESK-04](../../04-testing/02-test-cases.md#desk-04)
+2. **让两个纠错入口执行共同底线。** 实时和文件共用数字、否定和危险改写的最低保护。各自保留实时延迟与文件轻度编辑要求。`CorrectionClient` 负责请求、响应和传输异常，会话或文件用例在应用候选前调用规则。 [实时状态](../../../src/apps/macos/Sources/DictationCore/Dictation/Transcript.swift) · [文件规则](../../../src/apps/macos/Sources/DictationCore/Meetings/MeetingDocument.swift) · [NET-03](../../04-testing/02-test-cases.md#net-03)
+3. **让 CLI 与桌面共用实时复核规则。** 先抽取同一份候选判定，给定同一解码结果时，两端应作出同一决定。再把真正共享的本地引擎源码收拢为 CMake 内部目标，两个入口各自装配采集、协议和错误呈现。变更后比较 CLI JSONL、桌面 helper replay 和各平台构建结果。 [CLI 入口](../../../src/apps/cli/main.cpp) · [桌面辅助进程](../../../src/apps/engine/desktop_service.cpp) · [构建配置](../../../CMakeLists.txt)
 
 ## 目录演进与验证顺序
 

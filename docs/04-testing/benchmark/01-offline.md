@@ -17,26 +17,26 @@
 在仓库根目录使用评测环境。用 `evaluate.py run --no-speakers --deny-network` 在同一开发组生成两份报告，关闭文本整理，固定音频、标注、术语和计分版本。比较模型时记录各自前处理和窗口策略。比较特定参数时只改这一项。实时另用原速流式回放与麦克风测时延、丢音和原稿，不运行归属。
 
 ```bash
-python evaluation/metrics/quality.py asr baseline/report.json candidate/report.json
+python lab/metrics/quality.py asr baseline/report.json candidate/report.json
 ```
 
 按场景分别运行。核对整组加权 CER、英文 WER 和逐条错误增减，正数表示候选多错。旧报告缺英文计分时不得声称英文无退步。出现方向冲突时回听错例，核对术语和关键事实后再选型。不得逐条用人工答案挑选模型。离线入围后恢复归属，分单人、双人重叠、三人以上重叠对照。以单人误插入、各路文字、最终稿 DER 和回听共同判定，保留未知，禁止用重复文字填补缺失发言。
 
 ### 复现 MLX 对照
 
-macOS 使用独立评测环境和 MLX 推理环境。前者安装 `evaluation/requirements.txt`，后者见 [离线原稿入口](../../../README.md)。样本由已有 prepare 工具准备。以下路径对应本机缓存，换机时指定本地目录。每个条件使用不同标签。
+macOS 使用独立评测环境和 MLX 推理环境。前者安装 `lab/requirements.txt`，后者见 [离线原稿入口](../../../README.md)。样本由已有 prepare 工具准备。以下路径对应本机缓存，换机时指定本地目录。每个条件使用不同标签。
 
 ```bash
 d="$PWD/.cache/evaluation"
-PATH="$d/mlx-audio-venv/bin:$PATH" "$d/eval-venv312/bin/python" evaluation/benchmarks/evaluate.py run \
-  --candidate qwen3-mlx-8bit --binary research/recognition/mlx_qwen_candidate.py \
+PATH="$d/mlx-audio-venv/bin:$PATH" "$d/eval-venv312/bin/python" lab/benchmarks/evaluate.py run \
+  --candidate qwen3-mlx-8bit --binary lab/experiments/recognition/mlx_qwen_candidate.py \
   --model-dir "$d/qwen3-asr-mlx-quant-20261218/q8" --window-seconds 60 \
   --no-speakers --deny-network --cases 'ascend-*-mixed-dev' --label mixed-q8-60-dev --resume
 ```
 
 评测默认 20 秒以兼容旧基线，独立转写入口默认 60 秒。4-bit 使用 `--candidate qwen3-mlx` 和对应目录。可加 `--pause-aware` 验证切窗前最多 4 秒内的连续低能量区间。每窗生成上限为每秒 32 token，最低 64，最高 8192。触达上限或返回多个内部片段时抛弃该候选，从同一采样点按一半长度重试。小于 4 秒仍失败时整条失败，禁止发布截断稿。`--resume` 核对运行清单、输入和已完成记录的分数、输出及日志哈希，按原顺序继续。更换构建或模型后必须换标签。资源紧张时串行执行。
 
-英文朗读复现使用 [固定 CoVoST 2 验证分片](../../07-research/experiments/08-stream.md#covost-2-english-to-chinese-development-screen-2026-12-17)，遵守 CC BY-NC 4.0。运行 `python evaluation/benchmarks/english_replay.py /path/to/en-zh-validation-00000.parquet`，再选择 `covost-english-qa-*-dev`。按 chronological WER 比较纯英文，混合组另报英文子序列 WER。
+英文朗读复现使用 [固定 CoVoST 2 验证分片](../../07-research/experiments/08-stream.md#covost-2-english-to-chinese-development-screen-2026-12-17)，遵守 CC BY-NC 4.0。运行 `python lab/benchmarks/english_replay.py /path/to/en-zh-validation-00000.parquet`，再选择 `covost-english-qa-*-dev`。按 chronological WER 比较纯英文，混合组另报英文子序列 WER。
 
 实时评测的 `onsets_with_change_within_1s_fraction` 以所有标注起点为分母，原速回放中未出字也计入。文本未变的端点事件不算新内容。该指标只测文本变化，正式验收仍需人工核实首段意思和真实开口时间。音频时钟空隙超过 1 毫秒时须有原始 PCM 证明为数字静音。
 
@@ -52,18 +52,18 @@ PATH="$d/mlx-audio-venv/bin:$PATH" "$d/eval-venv312/bin/python" evaluation/bench
   "clearer":true,"raw_ready":false,"ready_to_use":true,"fallback":false}]
 ```
 
-运行 `python evaluation/metrics/quality.py cleanup reviews.json`。有效整理率以全部预标需整理样本为分母，只有保意、保事实、更清楚且可直接使用才算成功。回退继续计入，未改原文不算提升。直接可用率以全样本为分母。单列失真 ID 和关键事实损坏数，逐条复核。没有需整理样本时有效整理率为空。脚本只汇总人工判断，不自动推断语义。
+运行 `python lab/metrics/quality.py cleanup reviews.json`。有效整理率以全部预标需整理样本为分母，只有保意、保事实、更清楚且可直接使用才算成功。回退继续计入，未改原文不算提升。直接可用率以全样本为分母。单列失真 ID 和关键事实损坏数，逐条复核。没有需整理样本时有效整理率为空。脚本只汇总人工判断，不自动推断语义。
 
 ### macOS 文件完整交付计时
 
-准备本机模型和 FFmpeg，在含 `evaluation/requirements.txt` 依赖的 Python 环境中运行。选用一个可读取时长的单音轨输入。输出目录须为新目录。独立录音先按[来源检查](../04-benchmark.md#独立验证前检查来源)核对授权与隔离。下方省略来源参数的用法只供开发或单独计时，独立组须在启动任务前[登记原音和参考稿](#独立录音的文件交付)。
+准备本机模型和 FFmpeg，在含 `lab/requirements.txt` 依赖的 Python 环境中运行。选用一个可读取时长的单音轨输入。输出目录须为新目录。独立录音先按[来源检查](../04-benchmark.md#独立验证前检查来源)核对授权与隔离。下方省略来源参数的用法只供开发或单独计时，独立组须在启动任务前[登记原音和参考稿](#独立录音的文件交付)。
 
 测量本机文件版时使用交付目录的 `asr-file`，必须明确选择 `--qwen-language zh` 或 `--qwen-language auto`。普通话和中文为主的混说选 `zh`，英文为主或语言未知选 `auto`。先核对包，再计时。
 
 ```bash
 trial="$PWD/dist/v3.0.0"
 "$trial/asr-file" verify &&
-python evaluation/benchmarks/file_delivery.py \
+python lab/benchmarks/file_delivery.py \
   --binary "$trial/asr-file" --qwen-language zh \
   --audio /path/to/meeting.wav \
   --output .cache/evaluation/delivery-mtg01
@@ -80,7 +80,7 @@ Qwen 另查 1.7B 8-bit 权重标识、解码语言、固定 60 秒窗、温度�
 已有交付稿可直接与同一录音的人工参考 JSON 计分，省去重新转写。
 
 ```bash
-python evaluation/benchmarks/evaluate.py score-delivery \
+python lab/benchmarks/evaluate.py score-delivery \
   /path/to/reference.json .cache/evaluation/delivery-mtg01 \
   > .cache/evaluation/delivery-mtg01/scores.json
 ```
@@ -97,9 +97,9 @@ py="$d/eval-venv312/bin/python"
 trial="$PWD/dist/v3.0.0"
 prior="$d/ramc-20261219/development.json"
 "$trial/asr-file" verify &&
-"$py" evaluation/benchmarks/file_delivery.py --binary "$trial/asr-file" --qwen-language zh \
+"$py" lab/benchmarks/file_delivery.py --binary "$trial/asr-file" --qwen-language zh \
   --stage validation --prior-sources "$prior" --reference "$ref" --audio "$audio" --output "$out" &&
-"$py" evaluation/benchmarks/evaluate.py score-delivery "$ref" "$out" > "$out/scores.json"
+"$py" lab/benchmarks/evaluate.py score-delivery "$ref" "$out" > "$out/scores.json"
 ```
 
 1. 先核对既往台账，再读取参考和原音。禁网 FFmpeg 以 16 kHz 单声道 float32 小端流计算整条 PCM 指纹。预检不计入交付耗时。参考文字不传给识别器。
@@ -113,10 +113,10 @@ prior="$d/ramc-20261219/development.json"
 保持同一包、媒体和语言，用新目录在上面的计时命令中增加 `--qwen-meeting`。只对已授权的单条音轨操作。以下示例假定试用包和参考指纹已经核验。
 
 ```bash
-python evaluation/benchmarks/file_delivery.py \
+python lab/benchmarks/file_delivery.py \
   --binary "$trial/asr-file" --qwen-language zh --qwen-meeting \
   --audio /path/to/meeting.wav --output .cache/evaluation/delivery-speakers &&
-python evaluation/benchmarks/evaluate.py score-delivery \
+python lab/benchmarks/evaluate.py score-delivery \
   /path/to/reference.json .cache/evaluation/delivery-speakers
 ```
 
@@ -135,18 +135,18 @@ out="$d/prefix-replay-new"
 mkdir "$out" || exit 1
 for k in ascend-spk12-ses1-mixed-dev ascend-spk7-ses2-mixed-dev ascend-spk7-ses3-mixed-dev; do
   /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-    "$d/mlx-audio-venv/bin/python" research/dictation/mlx_live_probe.py \
+    "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py \
     "$d/cases/$k/audio.wav" --model-dir "$d/qwen3-asr-mlx-quant-20261218/q8" \
     > "$out/$k.jsonl" || exit 1
 done
-"$d/eval-venv312/bin/python" evaluation/metrics/score_prefix.py "$out"/*.jsonl > "$out/report.json"
+"$d/eval-venv312/bin/python" lab/metrics/score_prefix.py "$out"/*.jsonl > "$out/report.json"
 ```
 
 `prefix_screen` 是检查首屏内容的辅助指标。略过标注未知项、开头的嗯、呃、um、uh，取归一化后前两个字符，检查新文字是否以它们开头。仅统计起点不早于标注前 100 毫秒的段，跨句延续的段可能漏计。英文只匹配两个字母也可能误判。结合逐条人工回看判断，不能替代首段语义验收。`boundaries_inside_clips` 统计落在片段内部的定稿边界，需回听判断是否断句有误。静音由拼接生成，计时结果不可外推至嘈杂环境。
 
 ### 普通话数字核对
 
-对 FLEURS 普通话开发组使用 `python evaluation/validation/number_audit.py .cache/evaluation/quality-final-mandarin .cache/evaluation/cases`。脚本核对整组文件、人工参考和字符错误数，在参考中取阿拉伯数字整数。要求两侧能找到唯一相同的短上下文，按原数字、中文同值写法、需复核和无法定位分组。仅列举部分标准读法，不猜测“一千二”等省略说法。
+对 FLEURS 普通话开发组使用 `python lab/validation/number_audit.py .cache/evaluation/quality-final-mandarin .cache/evaluation/cases`。脚本核对整组文件、人工参考和字符错误数，在参考中取阿拉伯数字整数。要求两侧能找到唯一相同的短上下文，按原数字、中文同值写法、需复核和无法定位分组。仅列举部分标准读法，不猜测“一千二”等省略说法。
 
 这项诊断保留原文和原始 CER。即使整数相同，单位、否定或上下文也可能不同。该实验不涵盖全部金额、日期和专名，不能用于认定关键事实保留率。复核时结合上下文及原音检查不一致和无法定位的样本。
 
@@ -161,7 +161,7 @@ done
 `score_prefix.py` 仍报告 `within_1s`，另统计一秒时仍匹配的 `visible_at_1s` 和一秒内开始匹配且直到定稿不再改变的 `stable_within_1s`。后两项要求对应识别段的起点和标注起点相差不超过 100 毫秒，避免把同一片段中途重启误认为开头。以每次变更前后归一化文本的最长公共前缀为界，旧稿中此后需要重绘的字符累计为 `withdrawn`，包括被替换后又恢复的后缀。这项计数不等同于识别错误数。
 
 ```bash
-python research/dictation/live_display.py --policy bounded "$out"/*.jsonl
+python lab/experiments/dictation/live_display.py --policy bounded "$out"/*.jsonl
 ```
 
 在已完成的原速事件上模拟显示。可选 `agreement`（首版直接显示，其后取相邻两版的一致前缀）、`large_edits`（暂缓会撤回至少四个原始字符的改写，下一次更新放行）和 `bounded`（大改写至多等 550 毫秒，模拟独立定时器）。端点和定稿立即放行。每个最终字符连同前面全部文字从此不再变化的时刻，与原始显示时刻相减得到额外稳定等待，可为负。该方法只评估历史事件上的显示策略，不证明实际界面时延。
@@ -174,9 +174,9 @@ python research/dictation/live_display.py --policy bounded "$out"/*.jsonl
 d="$PWD/.cache/evaluation"
 logs="$d/quality-live-prefix"
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$d/mlx-audio-venv/bin/python" research/dictation/endpoint_probe.py \
+  "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/endpoint_probe.py \
   "$logs" "$d/cases" "$d/qwen3-asr-mlx-17/q8" --language Chinese > "$d/endpoints-new.jsonl"
-"$d/eval-venv312/bin/python" evaluation/metrics/score_endpoints.py "$logs" "$d/endpoints-new.jsonl"
+"$d/eval-venv312/bin/python" lab/metrics/score_endpoints.py "$logs" "$d/endpoints-new.jsonl"
 ```
 
 再运行前缀实验，替换为同一 1.7B 模型目录，使用 `--first-frames 6 --second-frames 4 --final-language Chinese`。临时稿自动检测，端点才指定中文，始终只加载一个模型。若不传 `--final-language`，定稿沿用前缀配置。
@@ -192,17 +192,17 @@ d="$PWD/.cache/evaluation"
 py="$d/eval-venv312/bin/python"
 clips="$d/natural-new"
 logs="$d/natural-new-logs"
-"$py" evaluation/benchmarks/continuous_replay.py "$clips" || exit 1
+"$py" lab/benchmarks/continuous_replay.py "$clips" || exit 1
 mkdir "$logs" || exit 1
 for wav in "$clips"/*.wav; do
   /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-    "$d/mlx-audio-venv/bin/python" research/dictation/mlx_live_probe.py "$wav" \
+    "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
     --model-dir "$d/qwen3-asr-mlx-17/q8" --first-frames 6 --second-frames 4 \
     --final-language Chinese --max-preview-lag-ms 160 \
     > "$logs/$(basename "$wav" .wav).jsonl" || exit 1
 done
-"$py" evaluation/benchmarks/continuous_replay.py "$clips" --logs "$logs" > "$logs/report.json"
-"$py" research/dictation/preview_commit.py "$logs" "$clips"
+"$py" lab/benchmarks/continuous_replay.py "$clips" --logs "$logs" > "$logs/report.json"
+"$py" lab/experiments/dictation/preview_commit.py "$logs" "$clips"
 ```
 
 对照再用新日志目录，加入 `--adaptive --quiet-frames 4 --max-seconds 6`。按过去至多 50 帧的均方能量第 60 百分位估算局部音量，取对应 RMS 的 30%，阈值限制在 0.002 至 0.006。停顿判定由 640 改为 320 毫秒，最长段由 10 改为 6 秒。三项同时改变，只能评价组合效果。
@@ -215,9 +215,9 @@ done
 
 ```bash
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$d/mlx-audio-venv/bin/python" research/dictation/endpoint_probe.py --screen \
+  "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/endpoint_probe.py --screen \
   "$clips" "$d/qwen3-asr-mlx-17/q8" > "$logs/screen.jsonl" || exit 1
-"$py" evaluation/benchmarks/continuous_replay.py "$clips" --screen "$logs/screen.jsonl"
+"$py" lab/benchmarks/continuous_replay.py "$clips" --screen "$logs/screen.jsonl"
 ```
 
 预筛仅复用同一音频起止位置完全相同的识别结果。评分时再根据原始 PCM 重建每个分段。`zero_compute_matches` 假设切段瞬间即可定稿，表示该段文字固定时能准时匹配的字符数上限。真实解码耗时和积压只能通过原速回放测量。
@@ -227,7 +227,7 @@ done
 对同一组开发原音用 `--cases 'ali-R800[19]_M80[01][48]_*-full-dev' --no-speakers --deny-network --window-seconds 60 --mlx-language auto` 分别运行 0.6B 和 1.7B 8-bit。用 `quality.py asr` 比较两次的 report.json，再对每个结果目录运行以下命令。
 
 ```bash
-"$d/eval-venv312/bin/python" research/meetings/overlap_errors.py "$run" "$d/cases"
+"$d/eval-venv312/bin/python" lab/experiments/meetings/overlap_errors.py "$run" "$d/cases"
 ```
 
 该脚本复核 MLX 输出中的窗口逐采样连续性和生成预算。按每句被其他说话人覆盖的时长比例分为无重叠、部分重叠和至少一半重叠。统计归一化后至少 6 字的标注句，其中全文对齐后所有字符均为删除的记为整句漏识。这个筛选只用于定位错误，短句仍参与 CER 和漏字统计。重叠与重复可能改变对齐，关键发言需要回听确认。
@@ -237,8 +237,8 @@ done
 对同一模型、同一批开发录音重复上节命令，仅在候选中增加 `--mlx-max-tokens 640`，另存新目录。默认每次尝试最多生成 8,192 个 token，同时按输入秒数乘以 32 限制，最低预算 64。默认 60 秒窗实际为 1,920，30 秒为 960。新上限只影响超过 20 秒的尝试。达到上限会丢弃整个尝试并缩短输入重试，不可输出截断文字。逐窗比较应忽略预算值，保留文字、语言、起止、采样数、实际生成量及重试标志。
 
 ```bash
-"$d/eval-venv312/bin/python" evaluation/metrics/quality.py asr "$base/report.json" "$trial/report.json"
-"$d/eval-venv312/bin/python" research/meetings/overlap_errors.py "$trial" "$d/cases"
+"$d/eval-venv312/bin/python" lab/metrics/quality.py asr "$base/report.json" "$trial/report.json"
+"$d/eval-venv312/bin/python" lab/experiments/meetings/overlap_errors.py "$trial" "$d/cases"
 python3 - "$base" "$trial" <<'PY'
 import json, sys
 from pathlib import Path

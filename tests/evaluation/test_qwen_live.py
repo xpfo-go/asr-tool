@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapters/recognition/qwen"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"))
 try:
     from qwen_live import COUNT, LIMIT, MAX_REPLY, serve
 finally:

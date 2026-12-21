@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-ASR = Path(__file__).resolve().parents[2] / "adapters/recognition/qwen"
+ASR = Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"
 sys.path.insert(0, str(ASR))
 try:
     from compare_drafts import add_checks

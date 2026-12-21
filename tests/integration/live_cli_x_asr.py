@@ -18,8 +18,8 @@ import wave
 def link_cli(build, work):
     source = work / "capture.cpp"
     source.write_text("""
-#include "adapters/media/audio.hpp"
-#include "adapters/platform/live_capture.hpp"
+#include "src/adapters/media/audio.hpp"
+#include "src/adapters/platform/live_capture.hpp"
 #include <algorithm>
 #include <csignal>
 #include <cstdlib>
@@ -47,7 +47,7 @@ std::string LiveCapture::error_message() const { return {}; }
     subprocess.run(["/usr/bin/c++", "-O3", "-std=gnu++17", "-arch", "arm64", "-I",
                     root, "-c", source, "-o", obj], check=True)
     link = shlex.split((build / "CMakeFiles/asr_tool.dir/link.txt").read_text())
-    link[link.index("CMakeFiles/asr_tool.dir/adapters/platform/live_capture.mm.o")] = obj
+    link[link.index("CMakeFiles/asr_tool.dir/src/adapters/platform/live_capture.mm.o")] = obj
     binary = work / "asr-tool"
     link[link.index("-o") + 1] = binary
     subprocess.run(link, cwd=build, check=True)

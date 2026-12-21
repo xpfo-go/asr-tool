@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 import soundfile as sf
 
-from evaluation.benchmarks.mixed_replay import (LARGE_ID, RATE, assemble, language_error_counts, longest_run,
+from lab.benchmarks.mixed_replay import (LARGE_ID, RATE, assemble, language_error_counts, longest_run,
                           score_run, timed_row, verify_audio)
 
 
@@ -23,7 +23,7 @@ class MixedReplayTests(unittest.TestCase):
 
 
     def test_history_exhaustion_is_read_from_run_end_and_verified(self):
-        from evaluation.benchmarks.mixed_replay import history_exhaustions
+        from lab.benchmarks.mixed_replay import history_exhaustions
         records = [dict(history=3, history_tokens=32, history_preview=True), {}]
         owner = dict(utterance_id=1, start=0, received_samples=RATE, history_accepted=False)
         entry = dict(utterance_id=1, end_sample=RATE, final=True)
@@ -38,7 +38,7 @@ class MixedReplayTests(unittest.TestCase):
             history_exhaustions(records, [dict(owner, history_accepted=True)])
 
     def test_split_needs_a_local_reference_and_adjacent_finals(self):
-        from evaluation.benchmarks.mixed_replay import split_candidates
+        from lab.benchmarks.mixed_replay import split_candidates
         words = [dict(text="Environmental issues", start=0, end=2)]
         finals = [dict(text="environment。", end=1), dict(text="al impact", start=1)]
         self.assertEqual(len(split_candidates(words, finals)), 1)
@@ -80,8 +80,8 @@ class MixedReplayTests(unittest.TestCase):
                 verify_audio(wav, audio + 1)
 
     def test_mixed_settings_and_unrelated_pcm_are_rejected(self):
-        from evaluation.benchmarks.continuous_replay import verified_settings
-        from research.recognition.mlx_qwen_candidate import Q8_ID
+        from lab.benchmarks.continuous_replay import verified_settings
+        from lab.experiments.recognition.mlx_qwen_candidate import Q8_ID
         pcm = np.zeros(RATE, dtype="<f4")
         start = dict(paced=True, model=LARGE_ID, probe_sha256="a"*64,
                      pcm_f32_sha256=hashlib.sha256(pcm.tobytes()).hexdigest())
@@ -97,18 +97,18 @@ class MixedReplayTests(unittest.TestCase):
 
 class PauseScreenTests(unittest.TestCase):
     def test_silero_reactivation_cancels_pending_endpoint(self):
-        from research.recognition.pause_screen import endpoints, STEP
+        from lab.experiments.recognition.pause_screen import endpoints, STEP
         scores = [(i*STEP, p) for i, p in enumerate([.8, .2, .4, .6, .2, .4, .1, .2], 1)]
         self.assertEqual(list(endpoints(scores, 8*STEP, 64, 10)),
                          [(0, 7*STEP/RATE), (7*STEP/RATE, 8*STEP/RATE)])
 
     def test_limit_rounds_down_and_retains_unvoiced_tail(self):
-        from research.recognition.pause_screen import endpoints, STEP
+        from lab.experiments.recognition.pause_screen import endpoints, STEP
         scores = [(i*STEP, .1) for i in range(1, 63)] + [(32000, .1)]
         self.assertEqual(list(endpoints(scores, 32000, 128, 2)), [(0, 1.984), (1.984, 2)])
 
     def test_context_and_state_do_not_include_future_audio(self):
-        from research.recognition.pause_screen import probabilities, STEP
+        from lab.experiments.recognition.pause_screen import probabilities, STEP
 
         class Session:
             def run(self, names, inputs):

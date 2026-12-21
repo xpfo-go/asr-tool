@@ -1,5 +1,7 @@
 # Benchmark 方案
 
+新机器先按[开发与验证](development.md)准备指定数据集。以下原始实验命令中的 `.cache/evaluation` 指旧工作区，复现历史批次请显式设置 `ASR_LAB_HOME` 与样本根目录一致。
+
 从仓库根目录运行。评测与研究使用 Python 包导入，在运行各节命令前执行 `export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"`。下列模型、录音与产物目录为本机示例。
 
 本阶段按[普通录音研究计划](05-mono-research.md)执行三组来源隔离、随机与错误分层复核、cpCER、事实和语义诊断。旧实验各保留原始口径。
@@ -27,24 +29,24 @@ py="$d/eval-venv312/bin/python"
 mlx="$d/mlx-audio-venv/bin/python"
 offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
-"$py" evaluation/validation/split_guard.py "$d"/cases/{ali-*-full-dev,ascend-*-mixed-dev,fleurs-*-replay-dev,covost-*-dev} > "$m/development.json" || exit 1
+"$py" lab/validation/split_guard.py "$d"/cases/{ali-*-full-dev,ascend-*-mixed-dev,fleurs-*-replay-dev,covost-*-dev} > "$m/development.json" || exit 1
 for name in large-zh large-mandarin-v2 large-english far-large-pair; do
   base=("$d/cases" "$d/quality-$name" "$m/$name.draw.json")
-  "$py" evaluation/validation/mono_audit.py "${base[@]}" --seed 20261219 --random 25 || exit 1
+  "$py" lab/validation/mono_audit.py "${base[@]}" --seed 20261219 --random 25 || exit 1
   flags=()
   case "$name" in
     large-zh) flags=(--compare "$d/quality-full-firered-aed" --compare "$d/quality-full-whisper");;
     large-english) flags=(--compare "$d/quality-english-whisper");;
     far-large-pair) flags=(--headsets "$d/headsets-dev-20261219");;
   esac
-  "$py" evaluation/validation/mono_audit.py "${base[@]}" --export "$m/$name" --per-group 5 "${flags[@]}" || exit 1
-  "$py" research/meetings/mono_sensitivity.py "$d/cases" "$d/quality-$name" > "$m/$name/sensitivity.json" || exit 1
+  "$py" lab/validation/mono_audit.py "${base[@]}" --export "$m/$name" --per-group 5 "${flags[@]}" || exit 1
+  "$py" lab/experiments/meetings/mono_sensitivity.py "$d/cases" "$d/quality-$name" > "$m/$name/sensitivity.json" || exit 1
 done
 inputs=("$m/far-large-pair/blind" "$m/far-large-pair/near" "$m/large-mandarin-v2/blind")
-"${offline[@]}" "$mlx" evaluation/validation/audit_decode.py large "$d/qwen3-asr-mlx-17/q8" "${inputs[@]}" 2>"$m/large.log" || exit 1
-"${offline[@]}" "$d/starling-venv312/bin/python" evaluation/validation/audit_decode.py fr "$d/firered-aed-int8-models" "${inputs[@]}" 2>"$m/fr.log" || exit 1
+"${offline[@]}" "$mlx" lab/validation/audit_decode.py large "$d/qwen3-asr-mlx-17/q8" "${inputs[@]}" 2>"$m/large.log" || exit 1
+"${offline[@]}" "$d/starling-venv312/bin/python" lab/validation/audit_decode.py fr "$d/firered-aed-int8-models" "${inputs[@]}" 2>"$m/fr.log" || exit 1
 for name in large-mandarin-v2 far-large-pair; do
-  "$py" evaluation/validation/audit_evidence.py "$m/$name" "$m/fr.log" > "$m/$name/evidence.json" || exit 1
+  "$py" lab/validation/audit_evidence.py "$m/$name" "$m/fr.log" > "$m/$name/evidence.json" || exit 1
 done
 ```
 
@@ -58,22 +60,22 @@ done
 d="$PWD/.cache/evaluation"
 py="$d/eval-venv312/bin/python"
 prior="$d/ramc-20261219/development.json"
-"$py" evaluation/validation/split_guard.py --stage validation --prior "$prior"
+"$py" lab/validation/split_guard.py --stage validation --prior "$prior"
 ```
 
 完整台账包括 53 条开发输入。若需从现有开发目录重建，可在 zsh 中写入新文件，按源 ID 逐项核验，顺序不限。
 
 ```bash
 prior=$(mktemp "$d/development.XXXXXXXX") || exit 1
-"$py" evaluation/validation/split_guard.py \
+"$py" lab/validation/split_guard.py \
   "$d"/cases/{ali-*-full-dev,ascend-*-mixed-dev,fleurs-*-replay-dev,covost-*-dev,earnings21-*-dev,speechio-zh00000-*-dev} \
   "$d"/ramc-20261219/ramc-*-dev > "$prior" || exit 1
-"$py" evaluation/validation/split_guard.py --stage validation --prior "$prior" || exit 1
+"$py" lab/validation/split_guard.py --stage validation --prior "$prior" || exit 1
 ```
 
 `evaluate.py run` 默认只读开发组，独立验证时指定 `--validation --prior-sources "$prior"`。实机或其他独立脚本也应先核对来源。对于已获授权并登记的验证案例目录，在转写前给 `split_guard.py` 传入 `--stage validation --prior "$prior"` 和所有验证案例路径，将成功输出的累计台账另存到新文件。最终验收前用 `--stage acceptance --prior` 加累计台账检查，运行评测时传 `--acceptance --prior-sources` 和同一累计台账。仅有开发记录不能启动最终验收。
 
-[冻结指纹](../../evaluation/validation/frozen_development.json)按 ID 记录参与隔离检查的来源标识集合摘要。它能发现旧台账缺项和已登记标识的变化。另核对已曝光的历史保留组、同源关系、说话人、回放片段、文件及整条 PCM 摘要。未登记的裁切、跨库重编码和说话人别名仍可能漏检。验证组清单是否完整、样本是否有使用授权须另审。旧保留组只可查历史结果。
+[冻结指纹](../../lab/validation/frozen_development.json)按 ID 记录参与隔离检查的来源标识集合摘要。它能发现旧台账缺项和已登记标识的变化。另核对已曝光的历史保留组、同源关系、说话人、回放片段、文件及整条 PCM 摘要。未登记的裁切、跨库重编码和说话人别名仍可能漏检。验证组清单是否完整、样本是否有使用授权须另审。旧保留组只可查历史结果。
 
 ### 复核参考文本
 
@@ -82,7 +84,7 @@ prior=$(mktemp "$d/development.XXXXXXXX") || exit 1
 两人先独立盲听 blind 目录，记录第一次听写，再依据 review.json 的 ID、时间回到完整原音。对会议另听 near 的同名录音。查看 evidence.json 时注意 null 表示无法验证完整性。每人保存一份 JSON，字段 reviewer、review_sha256 和 decisions。decisions 按 review.json 里的单位 ID 索引，每条含 clip_sha256、cause、text（人工核定文字）和 evidence（初听、复听和理由）。分类可选 reference、not_spoken、number_format、oral_variant、order、asr、correct、unclear，后四类保留原文。缺项、争议和不确定均为 pending。两份文件的身份和独立性需要人工确认。只生成新的诊断结果，不回写原始文件。
 
 ```bash
-"$py" research/dictation/review_diagnostic.py "$d/cases" "$d/quality-$name" "$m/$name/review.json" \
+"$py" lab/experiments/dictation/review_diagnostic.py "$d/cases" "$d/quality-$name" "$m/$name/review.json" \
   "$m/first.json" "$m/second.json" "$m/diagnostic-v1.json"
 ```
 
@@ -97,12 +99,12 @@ for policy in fixed longest extended; do
   seconds=60
   if [[ "$policy" == longest ]]; then flags=(--longest-pause); fi
   if [[ "$policy" == extended ]]; then seconds=120; fi
-  "$py" evaluation/benchmarks/evaluate.py run --binary research/recognition/mlx_qwen_candidate.py \
+  "$py" lab/benchmarks/evaluate.py run --binary lab/experiments/recognition/mlx_qwen_candidate.py \
     --candidate qwen3-mlx-1.7b-8bit --model-dir "$d/qwen3-asr-mlx-17/q8" --window-seconds "$seconds" \
     --mlx-language Chinese --no-speakers --deny-network --cases 'ascend-*-mixed-dev' \
     --label "$(basename "$m")-$policy" "${flags[@]}" --resume > "$m/$policy.log" || exit 1
 done
-"$py" evaluation/metrics/quality.py asr "$m-fixed/report.json" "$m-extended/report.json"
+"$py" lab/metrics/quality.py asr "$m-fixed/report.json" "$m-extended/report.json"
 ```
 
 ## 样本与参考

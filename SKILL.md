@@ -20,7 +20,7 @@ metadata:
 
 ## Mac 本地 Qwen 文件任务
 
-已配置 Qwen 且使用文件任务时，按用户描述选择识别语言。不要根据用户提问的语言猜录音语言。试用版用其目录内的 `asr-file` 代替下表的 `asr-tool`。Qwen 不接收 `-p`。
+已配置 Qwen 且使用文件任务时，按用户描述选择识别语言。不要根据用户提问的语言猜录音语言。文件版用其目录内的 `asr-file` 代替下表的 `asr-tool`。Qwen 不接收 `-p`。
 
 | 录音场景 | `asr-tool task run FILE` 附加参数 | MCP `submit_file_task` 参数，另传授权的 `recording_id` |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ asr-tool --live --x-asr [-o <JSONL>]
 | `-f, --format <格式>` | `text`、`json`、`srt`、`vtt` |
 | `-v, --verbose` | 输出详细日志 |
 | `--no-speakers` | 跳过说话人分析，仅转写 |
-| `--prepare-models` | 显式下载本地 ASR、VAD、说话人和实时流式模型；正常转写不联网 |
+| `--prepare-models` | 预热原生模型。默认首次使用会自动补齐缺失的模型，严格离线时设置 `ASR_OFFLINE=1` |
 | `--live` | 使用 macOS 默认麦克风本地实时转写，输出 JSONL provisional/revision/final 事件 |
 
 ## 示例
@@ -76,7 +76,7 @@ asr-tool video.mov -f srt -o subtitles.srt
 - 用户要程序处理、时间戳或结构化数据：用 `json`
 - 说话人编号只在当前文件内有效，不代表真实姓名，也可能拆分或合并真人。JSON 的 `speaker: null` 表示不确定，`overlap` 表示重叠发言；`needs_review` 的原因见 `review_reasons`。时间对齐失效且全句说话人不一致时保留整句未知，不按插值分配观点。`timing_approximate` 不等于文字错误，token 分数不等于正确率。
 - 自动纠错仅通过本地音频重解码；`corrections` 保留变更。不要另用文本模型改写转写内容冒充识别结果。
-- `--live` 只使用本机麦克风和本地流式/复核模型；按 `Ctrl-C` 结束。默认实时模型由 `--prepare-models` 一并准备。支持 `--x-asr` 的版本可选中英混说原稿，需已准备桌面 X-ASR 权重，省略 `-p`、`-m` 和语言选项，跳过复核。相邻非空 final 的后一段带 `join_previous: true` 时直接拼接。
+- `--live` 只使用本机麦克风和本地流式/复核模型；按 `Ctrl-C` 结束。默认实时模型由 `--prepare-models` 一并准备。支持 `--x-asr` 的版本可选中英混说原稿，可用 `models download x-asr` 预热，省略 `-p`、`-m` 和语言选项，跳过复核。相邻非空 final 的后一段带 `join_previous: true` 时直接拼接。
 - 说话人标签和通顺文字不代表经过人工核实的事实；引用观点时保留不确定标记。
 
 ## 故障处理

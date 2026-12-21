@@ -59,7 +59,7 @@
 | --- | --- | --- |
 | CLI-01 | 用候选 CLI 在禁止网络的进程环境转写 S1，显式输出 JSON 并关闭说话人 | 退出 0，检测英语，关键句含 `not`，片段时间在总长内，`speakers_available=false`，原音频哈希一致 |
 | CLI-02 | 用同一段短音频分别生成 txt、JSON、SRT、VTT，再用不匹配的扩展名和显式 `-f` | 四类产物可读取，文字与时间语义一致。显式 `-f` 优先。缺省路径在原文件旁 |
-| CLI-03 | 将原文件及其链接设为输出目标。分别输入无效路径、损坏文件、缺 FFmpeg、缺模型和不可写输出路径 | 失败有正确退出码与提示。原音频哈希和已写的结果不受失败破坏。模型缺失路径未发起隐式下载 |
+| CLI-03 | 将原文件及其链接设为输出目标。分别输入无效路径、损坏文件、缺 FFmpeg、缺模型和不可写输出路径 | 失败有正确退出码与提示。原音频哈希和已写的结果不受失败破坏。显式离线时未发起下载 |
 | CLI-04 | 转写 S4 并检查 JSON、正文及 `--no-speakers` | 文本、切分范围和会议字段可复核，未知和重叠保留，标签没有真实姓名，近似时间不凭空分配说话人。停用归属时仍输出正文 |
 | CLI-05 | macOS 上用已准备模型的候选运行 `python3 tests/integration/cli_cancel.py /path/asr-tool /path/speech.wav`，输入短语音样本。另在实际长音频的解码进度出现后按 `Ctrl-C` | 退出 130，FFmpeg 子进程已回收，无新成稿，无中间文件遗留。原音及已有稿件保持一致，同一原音可以重试 |
 | CLI-06 | macOS 上用已准备模型的候选运行 `python3 tests/integration/file_task_cli.py /path/asr-tool /path/jfk.wav` | 独立进程可查运行状态并取消，忙碌时拒绝第二个执行，取消后回收 FFmpeg。重试产生新 ID，稿件原音指纹一致，素材改动后拒绝重试 |
@@ -79,7 +79,7 @@ macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tes
 
 ### 桌面任务反馈
 
-`swift test --package-path apps/macos` 覆盖 CLI 结构化进度映射、浮窗按钮 target-action、成功发布及收到进度后取消任务。签名 App 另以公开音频离线回放，确认状态确实送入桌面进度回调。AppKit 动作测试不能代替真实鼠标点按，最终手动操作按 [桌面实际操作](#真实-macos-操作) 执行。
+`swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release` 覆盖 CLI 结构化进度映射、浮窗按钮 target-action、成功发布及收到进度后取消任务。签名 App 另以公开音频离线回放，确认状态确实送入桌面进度回调。AppKit 动作测试不能代替真实鼠标点按，最终手动操作按 [桌面实际操作](#真实-macos-操作) 执行。
 
 ### REPLAY-01
 
@@ -122,7 +122,7 @@ python3 tests/acceptance/macos_replay.py "/path/ASR Dictation.app/Contents/MacOS
 | 编号 | 操作 | 通过条件与证据 |
 | --- | --- | --- |
 | BUILD-01 | CI 或目标平台构建 CLI，跑 CTest、Python 评测工具测试和安装脚本测试，校验发布包 `--version` | 有对应平台的构建与测试记录。安装包对应候选版本，平台依赖可定位。Linux/Windows 实录和 GPU 状态有独立证据才记通过 |
-| BUILD-02 | 以 `apps/macos/**` 的单独改动验证 CI 触发。执行 `swift test --package-path apps/macos`、helper 显式构建、`bash tools/build/build-macos-app.sh` 和 `codesign --verify --deep --strict <App>` | CI 实际执行目标任务。签名通过，应用包含 Swift 程序、`asr-engine`、`asr-tool` 和许可文件。目标系统能打开构建产物并运行 `REPLAY-01` |
+| BUILD-02 | 以 `src/apps/macos/**` 的单独改动验证 CI 触发。执行 `swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release`、helper 显式构建、`bash tools/build/build-macos-app.sh` 和 `codesign --verify --deep --strict <App>` | CI 实际执行目标任务。签名通过，应用包含 Swift 程序、`asr-engine`、`asr-tool` 和许可文件。目标系统能打开构建产物并运行 `REPLAY-01` |
 | Q-01 | 用同一组公开参考样本比较 `v2.0.0-rc.2` 与候选。固定模型、术语、语言、输入及计分，记录最差样本 | 完整报告总分和单样本 CER/WER、原始和归属后 DER、未知与重叠。质量迭代按预先确定的目标和退化预算判定。 [复现命令](04-benchmark.md) |
 | Q-02 | 跑一次 S4 短会和长会。逐条听音核对脚本中的数字、否定、术语、谁说了什么及时间位置 | 记录漏字、错字、错人和未知。无人工时间标注的长会记录错例与观察。含私密信息的原录音、逐字稿和详细日志留在本地 |
 | Q-03 | 同一机器上测 S2 至少 20 次，分开冷暖启动。对 S4 记录总耗时、实时因子和峰值 RSS | 固定硬件、麦克风、系统、模型、样本和纠错开关，记录 P50/P95、最大值、失败数及最差会话。使用本轮约定的性能预算判定 |
@@ -130,13 +130,13 @@ python3 tests/acceptance/macos_replay.py "/path/ASR Dictation.app/Contents/MacOS
 ### 自动检查入口
 
 ```bash
-cmake -S . -B .cache/build/native -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF
-cmake --build .cache/build/native --parallel 4
-ctest --test-dir .cache/build/native --output-on-failure
+cmake -S . -B "$(tools/dev path)" -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF
+cmake --build "$(tools/dev path)" --parallel 4
+ctest --test-dir "$(tools/dev path)" --output-on-failure
 bash tests/integration/check_install_script_content.sh
 python -m unittest discover -s tests/evaluation -p 'test_*.py'
-swift test --package-path apps/macos
-cmake --build .cache/build/native --target asr_desktop_service --parallel 4
+swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release
+cmake --build "$(tools/dev path)" --target asr_desktop_service --parallel 4
 ```
 
-上面的 CMake 命令适用于本机 CPU/macOS 回归。Python 先按 CI 安装 `evaluation/requirements.txt`，Swift 与 helper 两行在 macOS 运行。CUDA、Windows 打包及更多入口见 [CI 配置](../../.github/workflows/ci-build-all.yml) 和 [桌面验证](../05-usage/macOS.md#验证)。
+上面的 CMake 命令适用于本机 CPU/macOS 回归。Python 先按 CI 安装 `lab/requirements.txt`，Swift 与 helper 两行在 macOS 运行。CUDA、Windows 打包及更多入口见 [CI 配置](../../.github/workflows/ci-build-all.yml) 和 [桌面验证](../05-usage/macOS.md#验证)。

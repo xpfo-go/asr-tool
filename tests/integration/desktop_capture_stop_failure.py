@@ -20,7 +20,7 @@ def main(build, models):
         work = Path(temporary)
         source = work / "capture.cpp"
         source.write_text('''
-#include "adapters/platform/live_capture.hpp"
+#include "src/adapters/platform/live_capture.hpp"
 #include <utility>
 struct LiveCapture::Impl { bool failure = false; };
 LiveCapture::LiveCapture(Sink, LiveCaptureConfig) : impl_(std::make_unique<Impl>()) {}
@@ -37,7 +37,7 @@ std::string LiveCapture::error_message() const { return "injected drain failure"
                         "-I", str(root), "-c", str(source), "-o", str(capture)],
                        check=True)
         link = shlex.split((build / "CMakeFiles/asr_desktop_service.dir/link.txt").read_text())
-        link[link.index("CMakeFiles/asr_desktop_service.dir/adapters/platform/live_capture.mm.o")] = str(capture)
+        link[link.index("CMakeFiles/asr_desktop_service.dir/src/adapters/platform/live_capture.mm.o")] = str(capture)
         binary = work / "asr_desktop_service"
         link[link.index("-o") + 1] = str(binary)
         subprocess.run(link, cwd=build, check=True)

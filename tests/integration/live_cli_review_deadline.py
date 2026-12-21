@@ -32,9 +32,9 @@ def main(build, models, mode):
         subprocess.run(compile_args + [str(root / "tests/fixtures/live_capture_stop.cpp"), "-o", str(capture)],
                        check=True)
         link = shlex.split((build / "CMakeFiles/asr_tool.dir/link.txt").read_text())
-        link[link.index("CMakeFiles/asr_tool.dir/adapters/platform/live_capture.mm.o")] = str(capture)
+        link[link.index("CMakeFiles/asr_tool.dir/src/adapters/platform/live_capture.mm.o")] = str(capture)
         if mode == "uncooperative":
-            source = (root / "modules/dictation/live.cpp").read_text()
+            source = (root / "src/domains/dictation/live.cpp").read_text()
             call = "result = reviewer_(task.audio);"
             assert source.count(call) == 1
             source = source.replace(call, "std::this_thread::sleep_for(std::chrono::seconds(6));\n                " + call)
@@ -42,7 +42,7 @@ def main(build, models, mode):
             instrumented.write_text(source)
             live = work / "live.o"
             subprocess.run(compile_args + [str(instrumented), "-o", str(live)], check=True)
-            link[link.index("CMakeFiles/asr_tool.dir/modules/dictation/live.cpp.o")] = str(live)
+            link[link.index("CMakeFiles/asr_tool.dir/src/domains/dictation/live.cpp.o")] = str(live)
         else:
             delay_live_review(build, "asr_tool", work, link)
         link[link.index("-o") + 1] = str(binary)

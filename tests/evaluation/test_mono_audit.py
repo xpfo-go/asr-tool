@@ -4,9 +4,9 @@ from pathlib import Path
 import tempfile
 import wave
 
-from evaluation.validation.audit_evidence import describe
-from evaluation.validation.mono_audit import align, excerpt, flags, sample, select, stratum, write
-from evaluation.validation.split_guard import check_splits, exposed, frozen_development, source_digest, validate_prior
+from lab.validation.audit_evidence import describe
+from lab.validation.mono_audit import align, excerpt, flags, sample, select, stratum, write
+from lab.validation.split_guard import check_splits, exposed, frozen_development, source_digest, validate_prior
 
 
 class AuditTest(unittest.TestCase):
@@ -79,7 +79,7 @@ class SplitTest(unittest.TestCase):
         other = dict(id="b", corpus="office", recording="two", split="dev")
         frozen = {row["id"]: source_digest(row) for row in (original, other)}
         validation = dict(other, id="c", recording="independent", split="validation")
-        with patch("evaluation.validation.split_guard.frozen_development", return_value=frozen):
+        with patch("lab.validation.split_guard.frozen_development", return_value=frozen):
             reordered = dict(original, turns=original["turns"][::-1], source_clips=original["source_clips"][::-1])
             validate_prior([other, reordered], "validation")
             validate_prior([validation, original, other], "acceptance")
@@ -126,14 +126,14 @@ class SplitTest(unittest.TestCase):
 
 class DiagnosticTest(unittest.TestCase):
     def test_marker_does_not_absorb_neighbor_errors(self):
-        from research.meetings.mono_sensitivity import marker_counts
+        from lab.experiments.meetings.mono_sensitivity import marker_counts
         result = marker_counts("甲[UNK]乙", "前甲乙后", r"\[UNK\]")
         self.assertEqual(result["marked"], 3)
         self.assertEqual(result["delete"] + result["substitute"], 3)
         self.assertNotIn("insert", result)
 
     def test_order_does_not_change_speaker_stream(self):
-        from research.meetings.mono_sensitivity import midpoint
+        from lab.experiments.meetings.mono_sensitivity import midpoint
         a = dict(start=0., end=4., speaker="A")
         b = dict(start=.5, end=1., speaker="B")
         self.assertEqual(midpoint([a, b]), [1, 0])
@@ -141,7 +141,7 @@ class DiagnosticTest(unittest.TestCase):
             midpoint([a, dict(b, speaker="A")])
 
     def test_review_disagreement_unknown_and_missing_are_pending(self):
-        from research.dictation.review_diagnostic import consensus
+        from lab.experiments.dictation.review_diagnostic import consensus
         item = dict(group="random", text="甲", clip_sha256="a")
         decision = dict(cause="reference", evidence="audio", text="乙", clip_sha256="a")
         first = dict(reviewer="A", review_sha256="b", decisions={"k": decision})

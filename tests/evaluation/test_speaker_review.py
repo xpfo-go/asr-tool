@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapters/recognition/qwen"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"))
 try:
     import speaker_draft as draft
     import speaker_review as review

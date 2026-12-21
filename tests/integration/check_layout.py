@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import sys
+import subprocess
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
@@ -29,7 +30,7 @@ def body(path):
 
 
 def references():
-    files = [ROOT / "README.md", *DOCS.rglob("*.md"), *(ROOT / "apps").glob("*/README.md")]
+    files = [ROOT / "README.md", *DOCS.rglob("*.md"), *(ROOT / "src/apps").glob("*/README.md")]
     anchors = {}
     for file in files:
         ids = set()
@@ -60,14 +61,27 @@ def references():
 def boundaries():
     if sorted(p.name for p in DOCS.iterdir() if p.is_file() and not p.name.startswith(".")) != ["Index.md"]:
         yield "docs/Index.md must be the only document at the documentation root"
+    if (ROOT / ".git").exists():
+        tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        forbidden = {".safetensors", ".gguf", ".onnx", ".bin", ".pt", ".parquet", ".arrow",
+                     ".flac", ".m4a", ".mp3", ".mp4", ".mov", ".webm", ".wav", ".sqlite3",
+                     ".db", ".part", ".zip", ".gz", ".bz2", ".dmg", ".pyc", ".jsonl"}
+        for name in filter(None, tracked):
+            path = Path(name)
+            if path.suffix.lower() in forbidden or set(path.parts) & {".cache", "dist", ".build", ".venv"}:
+                yield f"Local artifacts cannot be shipped in Git: {name}"
+            if path.suffix == ".json" and not (name.startswith("lab/datasets/manifests/") or name in {
+                    "src/domains/models/registry/models.json", "lab/validation/exposed_sources.json",
+                    "lab/validation/frozen_development.json"}):
+                yield f"Check whether this JSON contains local data: {name}"
     for entry in ROOT.iterdir():
         if entry.name in {"build", "CMakeCache.txt", "CMakeFiles"} or entry.name.startswith(("build-", "cmake-build-")):
-            yield f"Move generated build output under .cache/build/ instead of {entry.name}"
-    for folder in ("modules", "contracts", "apps", "adapters"):
-        for file in (ROOT / folder).rglob("*"):
+            yield f"Use tools/dev path for generated output, found {entry.name}"
+    for folder in ("domains", "contracts", "apps", "adapters"):
+        for file in (ROOT / "src" / folder).rglob("*"):
             if ".build" in file.parts or file.suffix not in {".cpp", ".hpp", ".mm", ".py", ".swift"}:
                 continue
-            if re.search(r'^\s*(?:#include "|from |import )(?:research|evaluation)[./]', file.read_text(), re.M):
+            if re.search(r'^\s*(?:#include "|from |import )(?:lab)[./]', file.read_text(), re.M):
                 yield f"Product code imports experiments in {file.relative_to(ROOT)}"
 
 

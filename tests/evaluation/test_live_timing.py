@@ -1,6 +1,6 @@
 import unittest
 
-from evaluation.benchmarks.live_evaluate import score_live
+from lab.benchmarks.live_evaluate import score_live
 
 
 class LiveTimingTest(unittest.TestCase):
@@ -66,24 +66,24 @@ class LiveTimingTest(unittest.TestCase):
 
 class PrefixScheduleTests(unittest.TestCase):
     def test_only_digital_zeroes_can_be_skipped(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         self.assertEqual(list(schedule([0] * FRAME * 10)), [])
         self.assertEqual(list(schedule([.0001] * FRAME)), [(0, FRAME, True)])
 
     def test_trailing_zero_does_not_discard_pending_weak_audio(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         samples = [0] * FRAME + [.0001] * FRAME + [0] * FRAME
         self.assertEqual(list(schedule(samples)), [(FRAME, 3 * FRAME, True)])
 
     def test_prefix_and_endpoint_own_the_same_audio(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         waveform = [0] * FRAME + [1] * (6 * FRAME) + [0] * (9 * FRAME) + [1] * 3
         self.assertEqual(list(schedule(waveform)), [(FRAME, FRAME * 7, False),
                                                     (FRAME, FRAME * 15, True),
                                                     (16 * FRAME, len(waveform), True)])
 
     def test_text_change_does_not_establish_matching_prefix(self):
-        from evaluation.metrics.score_prefix import prefix_screen
+        from lab.metrics.score_prefix import prefix_screen
         units = [dict(start=1, end=3, text="嗯，我觉得"), dict(start=4, end=5, text="um hello")]
         first = dict(type="provisional", text="嗯。", utterance_id=1, start=.96,
                      end=1.44, emitted_seconds=1.55)
@@ -95,7 +95,7 @@ class PrefixScheduleTests(unittest.TestCase):
         self.assertEqual(result["within_1s"], 1)
 
     def test_prefix_retraction_and_late_restart_do_not_count_as_stable(self):
-        from evaluation.metrics.score_prefix import prefix_screen
+        from lab.metrics.score_prefix import prefix_screen
         units = [dict(start=1, end=3, text="Hello")]
         first = dict(type="provisional", text="Hello", utterance_id=1,
                      start=.96, end=1.44, emitted_seconds=1.6)
@@ -111,7 +111,7 @@ class PrefixScheduleTests(unittest.TestCase):
         self.assertEqual(prefix_screen(units, restarted)["stable_within_1s"], 0)
 
     def test_initial_wait_only_changes_first_update(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         samples = [1] * (FRAME * 20)
         self.assertEqual(list(schedule(samples, first_frames=10)),
                          [(0, 10 * FRAME, False), (0, 16 * FRAME, False), (0, 20 * FRAME, True)])
@@ -119,7 +119,7 @@ class PrefixScheduleTests(unittest.TestCase):
 
     def test_failed_prefix_preserves_previous_and_final_redecodes_all_audio(self):
         from unittest.mock import patch
-        from research.dictation.mlx_live_probe import replay, FRAME, IncompleteGeneration
+        from lab.experiments.dictation.mlx_live_probe import replay, FRAME, IncompleteGeneration
         from types import SimpleNamespace
         import numpy as np
         calls = []
@@ -131,7 +131,7 @@ class PrefixScheduleTests(unittest.TestCase):
                                        generation_tokens=max_tokens if len(calls) == 2 else 1)
 
         events = []
-        with patch("research.dictation.mlx_live_probe.time.sleep"):
+        with patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Decoder(), np.ones(13 * FRAME), lambda _: None, events.append)
         self.assertEqual(calls, [6 * FRAME, 12 * FRAME, 13 * FRAME])
         self.assertEqual([e["type"] for e in events], ["run_start", "provisional",
@@ -140,12 +140,12 @@ class PrefixScheduleTests(unittest.TestCase):
         self.assertEqual(events[-2]["received_samples"], FRAME * 13)
         calls.clear()
         events.clear()
-        with patch("research.dictation.mlx_live_probe.time.sleep"), self.assertRaises(IncompleteGeneration):
+        with patch("lab.experiments.dictation.mlx_live_probe.time.sleep"), self.assertRaises(IncompleteGeneration):
             replay(Decoder(), np.ones(12 * FRAME), lambda _: None, events.append)
         self.assertEqual([e["type"] for e in events], ["run_start", "provisional"])
 
     def test_withdrawals_ignore_punctuation_and_utterance_boundaries(self):
-        from evaluation.metrics.score_prefix import revisions
+        from lab.metrics.score_prefix import revisions
         rows = [dict(type=kind, utterance_id=key, text=text) for key, kind, text in [
             (1, "provisional", "ABC!"), (1, "provisional", "ab cd"),
             (1, "provisional", "abX"), (1, "final", "abx"),
@@ -156,7 +156,7 @@ class PrefixScheduleTests(unittest.TestCase):
 
 class DisplayTest(unittest.TestCase):
     def test_timer_releases_stale_preview_and_never_overwrites_a_final(self):
-        from research.dictation.live_display import display_events, compare_display
+        from lab.experiments.dictation.live_display import display_events, compare_display
         first = dict(type="provisional", utterance_id=1, text="hello", emitted_seconds=.4)
         second = dict(first, text="你好", emitted_seconds=.8)
         final = dict(second, type="final", emitted_seconds=2.)
@@ -169,7 +169,7 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(list(display_events([first, second, early], policy="bounded")), [first, early])
 
     def test_normal_growth_is_immediate_and_reverted_edit_can_be_suppressed(self):
-        from research.dictation.live_display import display_events
+        from lab.experiments.dictation.live_display import display_events
         first = dict(type="provisional", utterance_id=1, text="hello", emitted_seconds=.4)
         second = dict(first, text="你好", emitted_seconds=.8)
         third = dict(first, text="hello world", emitted_seconds=1.2)
@@ -178,7 +178,7 @@ class DisplayTest(unittest.TestCase):
                          [first, third, final])
 
     def test_second_preview_resets_at_each_endpoint(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         clip = [1] * (16 * FRAME) + [0] * (8 * FRAME)
         result = list(schedule(clip * 2, second_frames=4))
         self.assertEqual([end // FRAME for _, end, _ in result], [6, 10, 16, 24, 30, 34, 40, 48])
@@ -187,7 +187,7 @@ class DisplayTest(unittest.TestCase):
 
 class EndpointProbeTests(unittest.TestCase):
     def test_only_silent_gaps_are_allowed(self):
-        from research.dictation.endpoint_probe import segments
+        from lab.experiments.dictation.endpoint_probe import segments
         events = [dict(type="run_start", sample_rate=16000),
                   dict(type="provisional", utterance_id=1, reason="endpoint", start=.5, end=1),
                   dict(type="final", utterance_id=1), dict(type="run_end", received_samples=16000)]
@@ -201,7 +201,7 @@ class EndpointProbeTests(unittest.TestCase):
 class EndpointLanguageTests(unittest.TestCase):
     def test_only_final_decode_receives_the_override(self):
         from unittest.mock import patch
-        from research.dictation.mlx_live_probe import replay, FRAME
+        from lab.experiments.dictation.mlx_live_probe import replay, FRAME
         from types import SimpleNamespace
         import numpy as np
         calls = []
@@ -212,7 +212,7 @@ class EndpointLanguageTests(unittest.TestCase):
                 return SimpleNamespace(text="ok", segments=[{}], language=["English"], generation_tokens=1)
 
         rows = []
-        with patch("research.dictation.mlx_live_probe.time.sleep"):
+        with patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Decoder(), np.ones(13 * FRAME), lambda _: None, rows.append, final_language="Chinese")
         self.assertEqual(calls, [None, None, "Chinese"])
         self.assertEqual(rows[0]["final_language"], "Chinese")
@@ -222,7 +222,7 @@ class EndpointLanguageTests(unittest.TestCase):
         import numpy as np
         from types import SimpleNamespace
         from unittest.mock import patch
-        from research.dictation.mlx_live_probe import replay, FRAME
+        from lab.experiments.dictation.mlx_live_probe import replay, FRAME
 
         now = [0.]
         calls = []
@@ -237,8 +237,8 @@ class EndpointLanguageTests(unittest.TestCase):
                 return SimpleNamespace(text="ok", segments=[{}], language=["English"], generation_tokens=1)
 
         rows = []
-        with patch("research.dictation.mlx_live_probe.time.sleep", side_effect=advance), \
-                patch("research.dictation.mlx_live_probe.time.monotonic", side_effect=lambda: now[0]):
+        with patch("lab.experiments.dictation.mlx_live_probe.time.sleep", side_effect=advance), \
+                patch("lab.experiments.dictation.mlx_live_probe.time.monotonic", side_effect=lambda: now[0]):
             replay(Decoder(), np.ones(13 * FRAME), lambda _: None, rows.append, max_preview_lag_ms=160)
         self.assertEqual(calls, [6 * FRAME, 13 * FRAME])
         self.assertEqual(rows[-1]["stale_previews"][0]["end_sample"], 12 * FRAME)
@@ -248,7 +248,7 @@ class EndpointLanguageTests(unittest.TestCase):
 
 class ContinuousMeetingTests(unittest.TestCase):
     def test_excerpt_never_stops_during_an_overlapping_turn(self):
-        from evaluation.benchmarks.continuous_replay import excerpt_end
+        from lab.benchmarks.continuous_replay import excerpt_end
         words = [dict(start=58, end=63), dict(start=59, end=66), dict(start=65, end=68),
                  dict(start=69, end=73)]
         self.assertEqual(excerpt_end(words), 68.5 * 16000)
@@ -256,7 +256,7 @@ class ContinuousMeetingTests(unittest.TestCase):
             excerpt_end(words[:3])
 
     def test_unrelated_or_late_finals_cannot_get_timely_credit(self):
-        from evaluation.benchmarks.continuous_replay import deadline_counts
+        from lab.benchmarks.continuous_replay import deadline_counts
         words = [dict(start=0, end=2, text="甲乙"), dict(start=2, end=4, text="丙丁")]
         finals = [dict(start=0, end=2, emitted_seconds=4, text="甲"),
                   dict(start=2, end=5, emitted_seconds=6.01, text="乙丙")]
@@ -266,7 +266,7 @@ class ContinuousMeetingTests(unittest.TestCase):
 
 class EarlyCommitTests(unittest.TestCase):
     def test_conflicting_prefix_is_reported_without_rewriting_final(self):
-        from research.dictation.preview_commit import commit_screen
+        from lab.experiments.dictation.preview_commit import commit_screen
         events = [dict(type=kind, utterance_id=1, text=text, emitted_seconds=t)
                   for t, (kind, text) in enumerate([("provisional", "甲乙"), ("provisional", "甲乙丙"),
                                                     ("provisional", "甲乙丙丁"), ("final", "甲丙丁")])]
@@ -278,7 +278,7 @@ class EarlyCommitTests(unittest.TestCase):
             commit_screen(events[:-1], 2, 0)
 
     def test_extension_keeps_original_commit_time(self):
-        from research.dictation.preview_commit import commit_screen
+        from lab.experiments.dictation.preview_commit import commit_screen
         events = [dict(type=kind, utterance_id=1, text=text, emitted_seconds=t)
                   for t, (kind, text) in enumerate([("provisional", "甲乙"), ("provisional", "甲乙丙"),
                                                     ("provisional", "甲乙丙丁"), ("final", "甲乙丙丁")])]
@@ -287,7 +287,7 @@ class EarlyCommitTests(unittest.TestCase):
 
 class ReplayIntegrityTests(unittest.TestCase):
     def test_pause_deadline_starts_at_first_dip_and_cannot_slide(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         loud, low = [.2]*FRAME, [.01]*FRAME
         # The relative dip stays above the ordinary RMS endpoint threshold.
         samples = loud*10 + low*2 + loud*6 + low*2 + loud*40
@@ -299,7 +299,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         self.assertEqual(ends(loud*10 + low + loud*49, pause_deadline=True), [50, 60])
 
     def test_long_silence_closes_before_deadline_without_losing_next_onset(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         samples = ([.2]*8 + [0.0]*9 + [.1]*20)
         events = schedule([x for x in samples for _ in range(FRAME)], max_seconds=4,
                           quiet_frames=4, pause_deadline=True)
@@ -307,8 +307,8 @@ class ReplayIntegrityTests(unittest.TestCase):
 
 
     def test_intervals_must_follow_declared_policy(self):
-        from evaluation.benchmarks.continuous_replay import verify_intervals
-        from research.dictation.mlx_live_probe import RATE
+        from lab.benchmarks.continuous_replay import verify_intervals
+        from lab.experiments.dictation.mlx_live_probe import RATE
         samples = [.02] * (3 * RATE)
         clips = [dict(start=0, end=2), dict(start=2, end=3)]
         verify_intervals(clips, samples, RATE, dict(max_seconds=2))
@@ -318,7 +318,7 @@ class ReplayIntegrityTests(unittest.TestCase):
     def test_replay_settings_bind_pcm_and_ignore_duration(self):
         import hashlib
         import numpy as np
-        from evaluation.benchmarks.continuous_replay import verified_settings
+        from lab.benchmarks.continuous_replay import verified_settings
         pcm = np.array([0., .5], dtype="<f4")
         start = dict(duration=1, probe_sha256="b" * 64, pcm_f32_sha256=hashlib.sha256(pcm.tobytes()).hexdigest())
         self.assertEqual(verified_settings(start, pcm), verified_settings(dict(start, duration=2), pcm))
@@ -331,7 +331,7 @@ class ReplayIntegrityTests(unittest.TestCase):
 
     def test_historical_probe_requires_opt_in(self):
         import numpy as np
-        from evaluation.benchmarks.continuous_replay import verified_settings
+        from lab.benchmarks.continuous_replay import verified_settings
         pcm = np.zeros(2)
         with self.assertRaisesRegex(ValueError, "PCM"):
             verified_settings({}, pcm)
@@ -339,7 +339,7 @@ class ReplayIntegrityTests(unittest.TestCase):
                          dict(adaptive=False, quiet_frames=8, max_seconds=10))
 
     def test_soft_limit_uses_only_observed_pause_and_keeps_all_audio(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         loud, quiet = [.02] * FRAME, [.0001] * FRAME
         samples = loud * 15 + quiet * 2 + loud * 8 + quiet * 2 + loud * 37 + quiet + loud
         def ends(soft):
@@ -349,7 +349,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         self.assertEqual(ends(False), [(0, 50), (50, 66)])
 
     def test_relative_pause_is_causal_and_keeps_the_dip(self):
-        from research.dictation.mlx_live_probe import FRAME, schedule
+        from lab.experiments.dictation.mlx_live_probe import FRAME, schedule
         loud = [.1] * (19 * FRAME)
         softer = [.01] * FRAME
         for tail in ([.1] * FRAME, [.0001] * FRAME):
@@ -359,14 +359,14 @@ class ReplayIntegrityTests(unittest.TestCase):
         self.assertEqual(sum(final for _, _, final in schedule(loud + softer + softer)), 1)
 
     def test_context_suffix_requires_the_entire_previous_segment(self):
-        from research.recognition.context_score import suffix
+        from lab.experiments.recognition.context_score import suffix
         self.assertEqual(suffix("上周开会", "上周开会讨论预算", "预算", 4), "讨论预算")
         self.assertEqual(suffix("上周开会", "本周开会讨论预算", "预算", 4), "预算")
         self.assertEqual(suffix("上周开会", "上周开会", "预算", 4), "预算")
         self.assertEqual(suffix("好", "好再见", "预算", 4), "预算")
 
     def test_live_context_returns_original_suffix_or_falls_back(self):
-        from research.dictation.mlx_live_probe import context_tail
+        from lab.experiments.dictation.mlx_live_probe import context_tail
         self.assertEqual(context_tail("今天开会。", "今天，开会，明天不去！"), "明天不去！")
         self.assertIsNone(context_tail("今天开会。", "今天开会。"))
         self.assertIsNone(context_tail("今天不开会", "今天开会，明天不去！"))
@@ -376,7 +376,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         from argparse import Namespace
         from unittest.mock import patch
         import numpy as np
-        from research.dictation.mlx_live_probe import RATE, replay
+        from lab.experiments.dictation.mlx_live_probe import RATE, replay
         lengths = []
         events = []
 
@@ -386,7 +386,7 @@ class ReplayIntegrityTests(unittest.TestCase):
                 texts = {1: "今天开会。", 2: "今天开会，明天不去。", 3: "改了前文", 4: "后天出发。"}
                 return Namespace(text=texts[len(lengths)], segments=[{}], language=["Chinese"], generation_tokens=2)
 
-        with patch("research.dictation.mlx_live_probe.time.sleep"):
+        with patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), np.ones(6 * RATE), lambda _: None, events.append,
                    first_frames=30, max_seconds=2, use_context=True)
         finals = [e for e in events if e["type"] == "final"]
@@ -395,7 +395,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         self.assertEqual([e["context_accepted"] for e in finals], [False, True, False])
 
     def test_rollback_avoids_split_unicode_and_short_prefix(self):
-        from research.dictation.rollback_probe import retained
+        from lab.experiments.dictation.rollback_probe import retained
 
         class Tokenizer:
             def encode(self, text, add_special_tokens):
@@ -410,7 +410,7 @@ class ReplayIntegrityTests(unittest.TestCase):
             retained(Tokenizer(), "测试", 0)
 
     def test_native_control_requires_exact_nonoverlapping_coverage(self):
-        from research.dictation.native_endpoint_control import schedule
+        from lab.experiments.dictation.native_endpoint_control import schedule
         a = dict(type="provisional", reason="endpoint", utterance_id=1, start=0, end=1)
         b = dict(a, utterance_id=2, start=1, end=2)
         end = dict(type="run_end", received_samples=32000)
@@ -420,7 +420,7 @@ class ReplayIntegrityTests(unittest.TestCase):
                 schedule([a, changed, end], 32000)
 
     def test_onset_audit_excludes_retracted_and_early_matches(self):
-        from evaluation.validation.onset_audit import openings
+        from lab.validation.onset_audit import openings
         words = [dict(start=1, end=3, text="下午见"), dict(start=4, end=5, text="再见")]
         events = [dict(type=kind, utterance_id=1, start=0, end=3, text=text, emitted_seconds=t)
                   for kind, text, t in [("provisional", "下午", 1.5), ("provisional", "下次", 1.8),
@@ -432,7 +432,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         self.assertEqual(openings(words, events)[0]["status"], "early")
 
     def test_onset_audit_rejects_text_entirely_outside_speech(self):
-        from evaluation.validation.onset_audit import openings
+        from lab.validation.onset_audit import openings
         words = [dict(start=2, end=3, text="你好")]
         events = [dict(type="final", utterance_id=1, start=0, end=2, text="你好", emitted_seconds=2.1)]
         self.assertEqual(openings(words, events)[0]["status"], "outside_interval")
@@ -442,7 +442,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         from unittest.mock import patch
         import sys
         import numpy as np
-        from research.dictation.mlx_live_probe import RATE, replay, LARGE_ID, IncompleteGeneration
+        from lab.experiments.dictation.mlx_live_probe import RATE, replay, LARGE_ID, IncompleteGeneration
         events, calls = [], []
 
         class Model:
@@ -461,7 +461,7 @@ class ReplayIntegrityTests(unittest.TestCase):
 
         core = SimpleNamespace()
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("research.dictation.rollback_probe.continuation", continuation), patch("research.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation", continuation), patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), np.ones(8*RATE), lambda _: None, events.append, first_frames=30,
                    model_id=LARGE_ID, language="Chinese", final_language="Chinese", max_seconds=1.6, history=3,
                    history_tokens=32)
@@ -479,7 +479,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         from unittest.mock import patch
         import sys
         import numpy as np
-        from research.dictation.mlx_live_probe import FRAME, Q8_ID, replay
+        from lab.experiments.dictation.mlx_live_probe import FRAME, Q8_ID, replay
 
         events, sizes = [], []
         core = SimpleNamespace()
@@ -491,7 +491,7 @@ class ReplayIntegrityTests(unittest.TestCase):
             return prefix + "接着", 2
 
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("research.dictation.rollback_probe.continuation", continuation), patch("research.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation", continuation), patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(model, np.ones(30*FRAME), lambda _: None, events.append, model_id=Q8_ID,
                    language="Chinese", final_language="Chinese", history=3, history_preview=True,
                    max_seconds=1.8, first_frames=4)
@@ -503,7 +503,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         self.assertTrue(any(e.get("reason") == "streaming" and e["text"] == "接着" for e in events))
 
     def test_history_rejects_unknown_model_and_rollback_rejects_small_model(self):
-        from research.dictation.mlx_live_probe import Q8_ID, replay
+        from lab.experiments.dictation.mlx_live_probe import Q8_ID, replay
         for opts, reason in [(dict(model_id="unknown", history=3), "verified"),
                              (dict(model_id=Q8_ID, preview_rollback=5), "1.7B")]:
             with self.assertRaisesRegex(ValueError, reason):
@@ -514,7 +514,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         from unittest.mock import patch
         import sys
         import numpy as np
-        from research.dictation.mlx_live_probe import RATE, replay, LARGE_ID
+        from lab.experiments.dictation.mlx_live_probe import RATE, replay, LARGE_ID
         events, languages = [], []
 
         class Model:
@@ -527,7 +527,7 @@ class ReplayIntegrityTests(unittest.TestCase):
 
         core = SimpleNamespace()
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("research.dictation.rollback_probe.continuation") as continuation, patch("research.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation") as continuation, patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), np.ones(RATE), lambda _: None, events.append, first_frames=30,
                    model_id=LARGE_ID, language="Chinese", final_language="auto", history=3)
         self.assertEqual([e["final_language"] for e in events if e["type"] == "run_start"], ["auto"])
@@ -540,7 +540,7 @@ class ReplayIntegrityTests(unittest.TestCase):
         from unittest.mock import patch
         import sys
         import numpy as np
-        from research.dictation.mlx_live_probe import FRAME, replay, LARGE_ID
+        from lab.experiments.dictation.mlx_live_probe import FRAME, replay, LARGE_ID
         events = []
 
         class Model:
@@ -552,14 +552,14 @@ class ReplayIntegrityTests(unittest.TestCase):
         core = SimpleNamespace()
         audio = np.repeat([1.0] + [0.0]*25 + [1.0], FRAME)
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("research.dictation.rollback_probe.continuation") as continuation, patch("research.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation") as continuation, patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), audio, lambda _: None, events.append, model_id=LARGE_ID,
                    language="Chinese", final_language="Chinese", history=3, history_preview=True)
         continuation.assert_not_called()
         self.assertEqual([e["text"] for e in events if e["type"] == "final"], ["原音", "原音"])
 
     def test_overlap_audit_uses_half_open_speaker_intervals(self):
-        from evaluation.validation.onset_audit import openings
+        from lab.validation.onset_audit import openings
         words = [dict(start=0, end=2, text="上午", speaker="a"),
                  dict(start=1, end=2, text="下午", speaker="b"),
                  dict(start=2, end=3, text="明天", speaker="b")]

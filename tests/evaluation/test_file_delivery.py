@@ -6,10 +6,10 @@ import unittest
 from unittest import mock
 import wave
 
-from evaluation.benchmarks.file_delivery import measure_file_delivery, qwen_delivery_hypothesis, validate_transcript
-from research.recognition.mlx_qwen_candidate import LARGE_ID
-from evaluation.validation.provenance import sha256
-from evaluation.validation.split_guard import record, source_digest
+from lab.benchmarks.file_delivery import measure_file_delivery, qwen_delivery_hypothesis, validate_transcript
+from lab.experiments.recognition.mlx_qwen_candidate import LARGE_ID
+from lab.validation.provenance import sha256
+from lab.validation.split_guard import record, source_digest
 
 
 class QwenDeliveryTest(unittest.TestCase):
@@ -157,13 +157,13 @@ class FileDeliveryTest(unittest.TestCase):
         dev = dict(id="dev", split="dev", corpus="office", recording="development")
         prior = self.directory / "prior.json"
         prior.write_text(json.dumps([dev]))
-        frozen = mock.patch("evaluation.validation.split_guard.frozen_development", return_value={"dev": source_digest(dev)})
+        frozen = mock.patch("lab.validation.split_guard.frozen_development", return_value={"dev": source_digest(dev)})
         frozen.start()
         self.addCleanup(frozen.stop)
         return audio, dict(stage="validation", reference=ref, prior_sources=prior)
 
     def test_independent_delivery_freezes_reference_and_sources_before_running(self):
-        from evaluation.benchmarks.evaluate import score_delivery
+        from lab.benchmarks.evaluate import score_delivery
         audio, options = self.independent_inputs()
         report = measure_file_delivery(self.binary, audio, self.output, **options)
         ref = options["reference"]
@@ -191,7 +191,7 @@ class FileDeliveryTest(unittest.TestCase):
         for field in ("recording", "turns", "pcm_sha256", "audio_sha256"):
             row = dict(dev, **{field: current[field]})
             prior.write_text(json.dumps([row]))
-            with mock.patch("evaluation.validation.split_guard.frozen_development", return_value={"dev": source_digest(row)}), \
+            with mock.patch("lab.validation.split_guard.frozen_development", return_value={"dev": source_digest(row)}), \
                     self.subTest(field=field), self.assertRaisesRegex(ValueError, "Cross-split"):
                 measure_file_delivery(self.binary, audio, self.output, **options)
             self.assertFalse(self.output.exists())
@@ -204,7 +204,7 @@ class FileDeliveryTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_acceptance_carries_validation_sources_and_rejects_reuse(self):
-        from evaluation.benchmarks.evaluate import score_delivery
+        from lab.benchmarks.evaluate import score_delivery
         audio, options = self.independent_inputs()
         measure_file_delivery(self.binary, audio, self.output, **options)
         validation = self.output / "sources.json"
@@ -230,14 +230,14 @@ class FileDeliveryTest(unittest.TestCase):
 
     def test_failed_task_keeps_exposed_sources_without_publishing_a_report(self):
         audio, options = self.independent_inputs()
-        with mock.patch("evaluation.benchmarks.file_delivery.run_measured", side_effect=RuntimeError("interrupted")), \
+        with mock.patch("lab.benchmarks.file_delivery.run_measured", side_effect=RuntimeError("interrupted")), \
                 self.assertRaisesRegex(RuntimeError, "interrupted"):
             measure_file_delivery(self.binary, audio, self.output, **options)
         self.assertTrue((self.output / "sources.json").is_file())
         self.assertFalse((self.output / "report.json").exists())
 
     def test_legacy_result_cannot_be_promoted_to_independent_score(self):
-        from evaluation.benchmarks.evaluate import score_delivery
+        from lab.benchmarks.evaluate import score_delivery
         self.measure("meeting.wav")
         ref = self.directory / "reference.json"
         for stage in ("validation", "acceptance"):
@@ -258,7 +258,7 @@ class FileDeliveryTest(unittest.TestCase):
         self.assertEqual(json.loads((self.output / "report.json").read_text()), report)
 
     def test_slow_offline_result_is_still_measurable(self):
-        with mock.patch("evaluation.benchmarks.file_delivery.time.clock_gettime", side_effect=[10, 100, 1210, 1300]):
+        with mock.patch("lab.benchmarks.file_delivery.time.clock_gettime", side_effect=[10, 100, 1210, 1300]):
             report = self.measure("two-hours.wav")
         self.assertTrue(report["timing_comparable"])
         self.assertNotIn("within_delivery_limit", report)
@@ -270,7 +270,7 @@ class FileDeliveryTest(unittest.TestCase):
         self.assertNotIn("delivery_limit_seconds", report)
 
     def test_suspend_during_delivery_keeps_the_draft_and_invalidates_timing_verdict(self):
-        with mock.patch("evaluation.benchmarks.file_delivery.time.clock_gettime", side_effect=[10, 100, 14, 161]):
+        with mock.patch("lab.benchmarks.file_delivery.time.clock_gettime", side_effect=[10, 100, 14, 161]):
             report = self.measure("meeting.wav")
 
         self.assertEqual(report["delivery_seconds"], 61)

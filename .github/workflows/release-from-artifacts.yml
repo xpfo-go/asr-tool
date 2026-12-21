@@ -71,11 +71,12 @@ jobs:
 
           mkdir -p dist/release
           cp dist/linux/asr-tool-linux-x86_64.zip dist/release/asr-tool-linux-x86_64.zip
-          cp dist/macos/asr-tool dist/release/asr-tool-macos-arm64
-          cp dist/macos/THIRD_PARTY_NOTICES.txt dist/release/THIRD_PARTY_NOTICES.txt
+          cp dist/macos/*.zip dist/release/
+          cp dist/macos/macos-arm64/THIRD_PARTY_NOTICES.txt dist/release/THIRD_PARTY_NOTICES.txt
           cp dist/windows/asr-tool-windows-x86_64.zip dist/release/asr-tool-windows-x86_64.zip
           cp install.sh dist/release/install.sh
 
+          (cd dist/release && sha256sum *.zip install.sh THIRD_PARTY_NOTICES.txt > SHA256SUMS)
           release_flags=()
           if [[ "$TAG" == *-* ]]; then
             release_flags+=(--prerelease --latest=false)
@@ -84,13 +85,19 @@ jobs:
           notes_file="$RUNNER_TEMP/asr-release-notes.md"
           git show "origin/main:docs/releases/${TAG}.md" > "$notes_file"
           test -s "$notes_file"
-          gh release view "$TAG" >/dev/null 2>&1 || \
+          if state="$(gh release view "$TAG" --json isDraft --jq .isDraft)"; then
+            if [[ "$state" != true ]]; then
+              echo "Skipping already published release $TAG"
+              exit 0
+            fi
+          else
             gh release create "$TAG" --target "$SHA" --title "$TAG" \
               --draft --notes-file "$notes_file" "${release_flags[@]}"
+          fi
 
           gh release upload "$TAG" dist/release/asr-tool-linux-x86_64.zip --clobber
-          gh release upload "$TAG" dist/release/asr-tool-macos-arm64 --clobber
+          gh release upload "$TAG" dist/release/asr-tool-macos-arm64.zip dist/release/asr-desktop-macos-arm64.zip --clobber
           gh release upload "$TAG" dist/release/THIRD_PARTY_NOTICES.txt --clobber
           gh release upload "$TAG" dist/release/asr-tool-windows-x86_64.zip --clobber
           gh release upload "$TAG" dist/release/install.sh --clobber
-          gh release edit "$TAG" --draft=false --notes-file "$notes_file" "${release_flags[@]}"
+          gh release upload "$TAG" dist/release/SHA256SUMS --clobber

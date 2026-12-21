@@ -15,19 +15,19 @@ n="$r/negation"
 mkdir "$r" "$g" "$e" "$v" "$n"
 for key in "${four[@]}"; do
   set_beam_source "$key"
-  "$py" research/microphone_array/beam_context.py "$src/$key.wav" "$grid/$key.npy" "$u/$key" "$r/$key"
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$r/$key" "$large" --reuse "$u/$key/decode.jsonl" > "$r/$key/decode.jsonl"
-  "${offline[@]}" "$py" research/microphone_array/beam_realign.py "$c/$key" "$c/raw" "$r/$key" "$align" "$mlx" "$r/$key.jsonl"
-  "$py" research/microphone_array/beam_guard.py "$u/$key" "$r/$key" "$u" "$r" "$g/$key"
-  "$py" research/microphone_array/beam_extend.py "$src/$key.wav" "$grid/$key.npy" "$g/$key" "$g/$key.jsonl" "$e/$key"
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$e/$key" "$large" --reuse "$g/$key/decode.jsonl" > "$e/$key/decode.jsonl"
-  "${offline[@]}" "$py" research/microphone_array/beam_realign.py "$g/$key" "$g" "$e/$key" "$align" "$mlx" "$e/$key.jsonl"
-  "$py" research/microphone_array/beam_tail_gate.py "$src/$key.wav" "$grid/$key.npy" "$g/$key" "$e/$key" "$e" "$v/$key"
-  "$py" research/microphone_array/beam_negation.py "$u/$key" "$v/$key" "$u" "$n/$key"
+  "$py" lab/experiments/microphone_array/beam_context.py "$src/$key.wav" "$grid/$key.npy" "$u/$key" "$r/$key"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$r/$key" "$large" --reuse "$u/$key/decode.jsonl" > "$r/$key/decode.jsonl"
+  "${offline[@]}" "$py" lab/experiments/microphone_array/beam_realign.py "$c/$key" "$c/raw" "$r/$key" "$align" "$mlx" "$r/$key.jsonl"
+  "$py" lab/experiments/microphone_array/beam_guard.py "$u/$key" "$r/$key" "$u" "$r" "$g/$key"
+  "$py" lab/experiments/microphone_array/beam_extend.py "$src/$key.wav" "$grid/$key.npy" "$g/$key" "$g/$key.jsonl" "$e/$key"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$e/$key" "$large" --reuse "$g/$key/decode.jsonl" > "$e/$key/decode.jsonl"
+  "${offline[@]}" "$py" lab/experiments/microphone_array/beam_realign.py "$g/$key" "$g" "$e/$key" "$align" "$mlx" "$e/$key.jsonl"
+  "$py" lab/experiments/microphone_array/beam_tail_gate.py "$src/$key.wav" "$grid/$key.npy" "$g/$key" "$e/$key" "$e" "$v/$key"
+  "$py" lab/experiments/microphone_array/beam_negation.py "$u/$key" "$v/$key" "$u" "$n/$key"
   score_beam_folder "$n/$key" "$key"
-  "$py" research/microphone_array/beam_phrases.py "$d" "$n" "$n" "$key" > "$r/$key-phrases.json"
-  "$py" research/microphone_array/beam_changes.py "$c/negation/$key" "$u/$key" > "$u/$key-changes.json"
-  "$py" research/microphone_array/beam_changes.py "$c/negation/$key" "$n/$key" > "$r/$key-changes.json"
+  "$py" lab/experiments/microphone_array/beam_phrases.py "$d" "$n" "$n" "$key" > "$r/$key-phrases.json"
+  "$py" lab/experiments/microphone_array/beam_changes.py "$c/negation/$key" "$u/$key" > "$u/$key-changes.json"
+  "$py" lab/experiments/microphone_array/beam_changes.py "$c/negation/$key" "$n/$key" > "$r/$key-changes.json"
 done
 score_six_meetings "$n" > "$r/candidate.json"
 ```
@@ -45,13 +45,13 @@ mkdir "$p"
 dirs=()
 for key in "${four[@]}"; do
   set_beam_source "$key"
-  "$py" research/microphone_array/beam_relisten.py "$r/$key-changes.json" "$p/$key" --prepare "$src/$key.wav" "$grid/$key.npy"
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$p/$key" "$large" > "$p/$key/decode.jsonl"
+  "$py" lab/experiments/microphone_array/beam_relisten.py "$r/$key-changes.json" "$p/$key" --prepare "$src/$key.wav" "$grid/$key.npy"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$p/$key" "$large" > "$p/$key/decode.jsonl"
   dirs+=("$p/$key")
 done
-"${offline[@]}" "$mlx" research/microphone_array/beam_align.py "$align" "$p/raw" "${dirs[@]}"
+"${offline[@]}" "$mlx" lab/experiments/microphone_array/beam_align.py "$align" "$p/raw" "${dirs[@]}"
 for key in "${four[@]}"; do
-  "$py" research/microphone_array/beam_relisten.py "$r/$key-changes.json" "$p/$key" --report "$p/raw/$key.jsonl" > "$p/$key.json"
+  "$py" lab/experiments/microphone_array/beam_relisten.py "$r/$key-changes.json" "$p/$key" --report "$p/raw/$key.jsonl" > "$p/$key.json"
 done
 ```
 
@@ -64,9 +64,9 @@ done
 另检查时间接近的插话。对每个续句，允许移到相差不超过 80 至 400 毫秒的相邻新发言之前。遇到同方向或另一个续句即停止。只检查排序，不改原文和时间，未接入试稿入口。输出依次是固定单次、固定复核、自适应单次、自适应复核。每版三场。
 
 ```bash
-"$py" research/microphone_array/beam_order_audit.py "$d" "$n" "$n" "${four[@]}" > "$r/order-audit.jsonl"
+"$py" lab/experiments/microphone_array/beam_order_audit.py "$d" "$n" "$n" "${four[@]}" > "$r/order-audit.jsonl"
 for base in "$u/base" "$c/negation" "$u" "$n"; do
-  "$py" research/microphone_array/beam_cut_audit.py "$d" "$base" "${four[@]}"
+  "$py" lab/experiments/microphone_array/beam_cut_audit.py "$d" "$base" "${four[@]}"
 done > "$r/cut-audit.jsonl"
 ```
 
@@ -88,7 +88,7 @@ set_island_source() {
 }
 for key in "${four[@]}" "${two[@]}"; do
   set_island_source "$key"
-  "${offline[@]}" "$py" research/microphone_array/beam_islands.py "$src/$key.wav" "$grid/$key.npy" "$old" "$u" "$model" "$h/$key"
+  "${offline[@]}" "$py" lab/experiments/microphone_array/beam_islands.py "$src/$key.wav" "$grid/$key.npy" "$old" "$u" "$model" "$h/$key"
 done
 ```
 
@@ -103,17 +103,17 @@ for arm in extra long; do
   dirs=()
   for key in "${four[@]}" "${two[@]}"; do
     set_island_source "$key"
-    "$py" research/microphone_array/beam_fill.py "$extra/$key" --tail-frames "$frames" --prepare "$h/$key/islands.json" "$src/$key.wav" "$grid/$key.npy"
-    "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$extra/$key" "$large" > "$extra/$key/decode.jsonl"
+    "$py" lab/experiments/microphone_array/beam_fill.py "$extra/$key" --tail-frames "$frames" --prepare "$h/$key/islands.json" "$src/$key.wav" "$grid/$key.npy"
+    "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$extra/$key" "$large" > "$extra/$key/decode.jsonl"
     dirs+=("$extra/$key")
   done
-  "${offline[@]}" "$mlx" research/microphone_array/beam_align.py "$align" "$h/$arm-align" "${dirs[@]}"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/beam_align.py "$align" "$h/$arm-align" "${dirs[@]}"
   for key in "${four[@]}" "${two[@]}"; do
     ln -s "$h/$arm-align/$key.jsonl" "$extra/$key.jsonl"
     set_island_source "$key"
     raw="$n"
     if [[ "$old" != "$n/$key" ]]; then raw="$original_align"; fi
-    "$py" research/microphone_array/beam_gap_audit.py "$d" "$old" "$raw" "$extra/$key" "$key" >> "$h/$arm.jsonl"
+    "$py" lab/experiments/microphone_array/beam_gap_audit.py "$d" "$old" "$raw" "$extra/$key" "$key" >> "$h/$arm.jsonl"
   done
 done
 ```
@@ -129,12 +129,12 @@ score_island_draft() {
     raw="$n"
     if [[ "$old" != "$n/$key" ]]; then raw="$original_align"; fi
     dir="$filled/$(basename "$old")"
-    "$py" research/microphone_array/beam_fill.py "$dir" --merge "$old" "$raw" "$extra/$key" --margin "$threshold"
+    "$py" lab/experiments/microphone_array/beam_fill.py "$dir" --merge "$old" "$raw" "$extra/$key" --margin "$threshold"
     score_beam_folder "$dir" "$key"
   done
-  "$py" research/microphone_array/beam_candidate.py "$d" "$filled" "$filled" "$filled" --original "${two[@]}" --changed "${four[@]}" --pause-ms 960 > "$filled.json"
-  "$py" research/microphone_array/beam_phrases.py "$d" "$filled" "$filled" "${four[@]}" > "$filled-phrases.jsonl"
-  "$py" research/microphone_array/beam_phrases.py "$d" "$filled" "$filled" "${two[@]}" --suffix=-learned-full >> "$filled-phrases.jsonl"
+  "$py" lab/experiments/microphone_array/beam_candidate.py "$d" "$filled" "$filled" "$filled" --original "${two[@]}" --changed "${four[@]}" --pause-ms 960 > "$filled.json"
+  "$py" lab/experiments/microphone_array/beam_phrases.py "$d" "$filled" "$filled" "${four[@]}" > "$filled-phrases.jsonl"
+  "$py" lab/experiments/microphone_array/beam_phrases.py "$d" "$filled" "$filled" "${two[@]}" --suffix=-learned-full >> "$filled-phrases.jsonl"
 }
 score_island_draft extra selected .10
 score_island_draft long strict .15
@@ -147,12 +147,12 @@ score_island_draft long strict .15
 先在四人开发会上检查有标注的单句。首批包括所有无识别窗口的长句，以及按时间均匀抽取的重叠过半和无重叠对照。每场每类至少有六条符合要求才抽取六条。第二批每场再抽 30 条重叠过半的发言，时间与首批及同批其他片段不相交。后者只比原算法与保留原空间掩码的 MVDR。两个诊断都使用标注起止时间及已匹配方向，不能当作整场结果。
 
 ```bash
-"$py" research/microphone_array/beam_souden.py "$h/souden" --prepare "$d" "$n" --keys "${four[@]}"
-"${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$h/souden" "$large" > "$h/souden/decode.jsonl"
-"$py" research/microphone_array/beam_souden.py "$h/souden" > "$h/souden.json"
-"$py" research/microphone_array/beam_souden.py "$h/more" --followup --prepare "$d" "$n" --keys "${four[@]}"
-"${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$h/more" "$large" > "$h/more/decode.jsonl"
-"$py" research/microphone_array/beam_souden.py "$h/more" > "$h/more.json"
+"$py" lab/experiments/microphone_array/beam_souden.py "$h/souden" --prepare "$d" "$n" --keys "${four[@]}"
+"${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$h/souden" "$large" > "$h/souden/decode.jsonl"
+"$py" lab/experiments/microphone_array/beam_souden.py "$h/souden" > "$h/souden.json"
+"$py" lab/experiments/microphone_array/beam_souden.py "$h/more" --followup --prepare "$d" "$n" --keys "${four[@]}"
+"${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$h/more" "$large" > "$h/more/decode.jsonl"
+"$py" lab/experiments/microphone_array/beam_souden.py "$h/more" > "$h/more.json"
 ```
 
 最后回到自动分组。在没有加入独立弱发言的自适应复核稿上，每场从已分离、连续、未补尾音的 1.5 至 8 秒片段中按组号均匀抽 30 组。先逐采样点复现原音频，再替换分离算法。所有替换组强制重新对齐，未替换组逐个检查音频、文字和对齐项。双人三场保持不变。
@@ -163,14 +163,14 @@ mkdir "$trial"
 for key in "${four[@]}"; do
   set_island_source "$key"
   dir="$trial/$key"
-  "$py" research/microphone_array/beam_spatial_trial.py "$n/$key" "$dir" --prepare "$src/$key.wav" "$grid/$key.npy"
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$dir" "$large" --reuse "$n/$key/decode.jsonl" > "$dir/decode.jsonl"
-  "${offline[@]}" "$py" research/microphone_array/beam_realign.py "$n/$key" "$n" "$dir" "$align" "$mlx" "$trial/$key.jsonl" --changed-audio
-  "$py" research/microphone_array/beam_spatial_trial.py "$n/$key" "$dir" > "$trial/$key-changes.json"
+  "$py" lab/experiments/microphone_array/beam_spatial_trial.py "$n/$key" "$dir" --prepare "$src/$key.wav" "$grid/$key.npy"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$dir" "$large" --reuse "$n/$key/decode.jsonl" > "$dir/decode.jsonl"
+  "${offline[@]}" "$py" lab/experiments/microphone_array/beam_realign.py "$n/$key" "$n" "$dir" "$align" "$mlx" "$trial/$key.jsonl" --changed-audio
+  "$py" lab/experiments/microphone_array/beam_spatial_trial.py "$n/$key" "$dir" > "$trial/$key-changes.json"
   score_beam_folder "$dir" "$key"
 done
-"$py" research/microphone_array/beam_candidate.py "$d" "$room" "$original_align" "$trial" --original "${two[@]}" --changed "${four[@]}" --pause-ms 960 > "$h/trial.json"
-"$py" research/microphone_array/beam_phrases.py "$d" "$trial" "$trial" "${four[@]}" > "$h/trial-phrases.jsonl"
+"$py" lab/experiments/microphone_array/beam_candidate.py "$d" "$room" "$original_align" "$trial" --original "${two[@]}" --changed "${four[@]}" --pause-ms 960 > "$h/trial.json"
+"$py" lab/experiments/microphone_array/beam_phrases.py "$d" "$trial" "$trial" "${four[@]}" > "$h/trial-phrases.jsonl"
 ```
 
 ## 识别窗口覆盖与句内漏字位置
@@ -182,8 +182,8 @@ for key in "${four[@]}" "${two[@]}"; do
   set_island_source "$key"
   raw="$n"
   if [[ "$old" != "$n/$key" ]]; then raw="$original_align"; fi
-  "$py" research/microphone_array/beam_loss_map.py "$d" "$old" "$raw" "$key" >> "$h/loss-base.jsonl"
-  "$py" research/microphone_array/beam_loss_map.py "$d" "$h/strict/$(basename "$old")" "$h/strict" "$key" >> "$h/loss-strict.jsonl"
+  "$py" lab/experiments/microphone_array/beam_loss_map.py "$d" "$old" "$raw" "$key" >> "$h/loss-base.jsonl"
+  "$py" lab/experiments/microphone_array/beam_loss_map.py "$d" "$h/strict/$(basename "$old")" "$h/strict" "$key" >> "$h/loss-strict.jsonl"
 done
 ```
 

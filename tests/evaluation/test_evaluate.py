@@ -11,14 +11,14 @@ import tempfile
 import tarfile
 import time
 
-from evaluation.benchmarks import evaluate
-from evaluation.benchmarks.candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
-from evaluation.benchmarks.evaluate import annotation, diarization_scores, normalize, score, score_diarization
-from evaluation.datasets.fixtures import (ALI_MANUAL_CHOICES, ASCEND_SPEAKERS, alimeeting_textgrid,
+from lab.benchmarks import evaluate
+from lab.benchmarks.candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
+from lab.benchmarks.evaluate import annotation, diarization_scores, normalize, score, score_diarization
+from lab.datasets.fixtures import (ALI_MANUAL_CHOICES, ASCEND_SPEAKERS, alimeeting_textgrid,
                       prepare_alimeeting_manual, prepare_ascend_mixed, prepare_nonspeech_controls,
                       prepare_fleurs_mandarin, validate_selection)
-from evaluation.metrics.metrics import correction_scores, english_word_counts, error_counts, speaker_text_scores, summarize
-from evaluation.validation.provenance import (audio_frontend_fingerprint, finalize_resources, kernel_peak_rss,
+from lab.metrics.metrics import correction_scores, english_word_counts, error_counts, speaker_text_scores, summarize
+from lab.validation.provenance import (audio_frontend_fingerprint, finalize_resources, kernel_peak_rss,
                         memory_pressure_level, model_fingerprint, run_measured, sha256, validate_case)
 from praatio import textgrid
 import pyarrow as pa
@@ -58,7 +58,7 @@ class EvaluationTest(unittest.TestCase):
                          {"speaker_scoring_applicable": False})
 
     def test_score_qwen_delivery_preserves_raw_and_published_text_separately(self):
-        from research.recognition.mlx_qwen_candidate import LARGE_ID
+        from lab.experiments.recognition.mlx_qwen_candidate import LARGE_ID
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)
             audio_hash = "b" * 64
@@ -225,9 +225,9 @@ class EvaluationTest(unittest.TestCase):
                 return {"elapsed_seconds": 1}
 
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
-                    "evaluation.benchmarks.evaluate.model_fingerprint", return_value={}), mock.patch(
-                    "evaluation.benchmarks.evaluate.audio_frontend_fingerprint", return_value={}), mock.patch(
-                    "evaluation.benchmarks.evaluate.run_measured", side_effect=measured):
+                    "lab.benchmarks.evaluate.model_fingerprint", return_value={}), mock.patch(
+                    "lab.benchmarks.evaluate.audio_frontend_fingerprint", return_value={}), mock.patch(
+                    "lab.benchmarks.evaluate.run_measured", side_effect=measured):
                 evaluate.run(args)
             report = json.loads((cache / args.label / "report.json").read_text())[0]
             self.assertEqual(report["raw_diarization"]["der"], 0)
@@ -321,8 +321,8 @@ class EvaluationTest(unittest.TestCase):
     def test_fleurs_prepare_cli_routes_pinned_validation_source(self):
         args = Namespace(corpus="fleurs-mandarin", download=False)
         parquet = Path("fleurs.parquet")
-        with mock.patch("evaluation.benchmarks.evaluate.source", return_value=parquet) as source, mock.patch(
-                "evaluation.datasets.fixtures.prepare_fleurs_mandarin") as prepare:
+        with mock.patch("lab.benchmarks.evaluate.source", return_value=parquet) as source, mock.patch(
+                "lab.datasets.fixtures.prepare_fleurs_mandarin") as prepare:
             evaluate.prepare(args)
         source.assert_called_once_with("fleurs-cmn-validation.parquet", False)
         prepare.assert_called_once_with(evaluate.CACHE, parquet, *evaluate.SOURCES["fleurs-cmn-validation.parquet"])
@@ -341,7 +341,7 @@ class EvaluationTest(unittest.TestCase):
             args = Namespace(binary=Path("/usr/bin/true"), candidate="whisper", model_dir=cache, label="guard",
                              cases="fleurs-*", deny_network=False, no_speakers=True, prompt="", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
-                    "evaluation.benchmarks.evaluate.model_fingerprint", return_value={}):
+                    "lab.benchmarks.evaluate.model_fingerprint", return_value={}):
                 with self.assertRaisesRegex(ValueError, "reference changed"):
                     evaluate.run(args)
 
@@ -527,8 +527,8 @@ class EvaluationTest(unittest.TestCase):
             link = Path(root) / "ffmpeg"
             link.symlink_to(binary)
             version = subprocess.CompletedProcess([], 0, stdout="ffmpeg version test\nlibavfilter 10\n")
-            with mock.patch("evaluation.validation.provenance.shutil.which", return_value=str(link)), mock.patch(
-                    "evaluation.validation.provenance.subprocess.run", return_value=version):
+            with mock.patch("lab.validation.provenance.shutil.which", return_value=str(link)), mock.patch(
+                    "lab.validation.provenance.subprocess.run", return_value=version):
                 first = audio_frontend_fingerprint()
                 binary.write_bytes(b"rebuilt same version")
                 second = audio_frontend_fingerprint()
@@ -537,11 +537,11 @@ class EvaluationTest(unittest.TestCase):
             self.assertNotEqual(first["sha256"], second["sha256"])
 
     def test_audio_frontend_requires_available_identified_ffmpeg(self):
-        with mock.patch("evaluation.validation.provenance.shutil.which", return_value=None):
+        with mock.patch("lab.validation.provenance.shutil.which", return_value=None):
             with self.assertRaisesRegex(ValueError, "required"):
                 audio_frontend_fingerprint()
-        with mock.patch("evaluation.validation.provenance.shutil.which", return_value="/usr/bin/true"), mock.patch(
-                "evaluation.validation.provenance.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")):
+        with mock.patch("lab.validation.provenance.shutil.which", return_value="/usr/bin/true"), mock.patch(
+                "lab.validation.provenance.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")):
             with self.assertRaisesRegex(ValueError, "Unrecognized"):
                 audio_frontend_fingerprint()
 
@@ -558,9 +558,9 @@ class EvaluationTest(unittest.TestCase):
                              label="frontend-drift", cases="*", deny_network=False,
                              no_speakers=True, prompt="", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
-                    "evaluation.benchmarks.evaluate.model_fingerprint", return_value={}), mock.patch(
-                    "evaluation.benchmarks.evaluate.audio_frontend_fingerprint", side_effect=[{"sha256": "a"}, {"sha256": "b"}]), mock.patch(
-                    "evaluation.benchmarks.evaluate.run_measured", return_value={}) as measured, mock.patch("evaluation.benchmarks.evaluate.score") as score_case:
+                    "lab.benchmarks.evaluate.model_fingerprint", return_value={}), mock.patch(
+                    "lab.benchmarks.evaluate.audio_frontend_fingerprint", side_effect=[{"sha256": "a"}, {"sha256": "b"}]), mock.patch(
+                    "lab.benchmarks.evaluate.run_measured", return_value={}) as measured, mock.patch("lab.benchmarks.evaluate.score") as score_case:
                 with self.assertRaisesRegex(ValueError, "FFmpeg changed"):
                     evaluate.run(args)
                 score_case.assert_not_called()
@@ -618,7 +618,7 @@ class EvaluationTest(unittest.TestCase):
 
     def test_host_memory_pressure_stops_below_rss_limit(self):
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
-                "evaluation.validation.provenance.memory_pressure_level", return_value=2), mock.patch("os.killpg", wraps=os.killpg) as kill:
+                "lab.validation.provenance.memory_pressure_level", return_value=2), mock.patch("os.killpg", wraps=os.killpg) as kill:
             with self.assertRaisesRegex(MemoryError, "host memory pressure level 2"):
                 run_measured(["/bin/sleep", "5"], log, timeout=2,
                              max_rss_bytes=8 * 1024**3, stop_on_memory_pressure=True)
@@ -632,7 +632,7 @@ class EvaluationTest(unittest.TestCase):
             self.assertRegex(diagnostic, r"elapsed: \d+\.\d+ seconds")
 
     def test_memory_pressure_measurement_is_explicit(self):
-        with mock.patch("evaluation.validation.provenance.sys.platform", "darwin"), mock.patch("evaluation.validation.provenance.subprocess.run") as run:
+        with mock.patch("lab.validation.provenance.sys.platform", "darwin"), mock.patch("lab.validation.provenance.subprocess.run") as run:
             for level in (1, 2, 4):
                 run.return_value.stdout = f"{level}\n"
                 self.assertEqual(memory_pressure_level(), level)
@@ -642,11 +642,11 @@ class EvaluationTest(unittest.TestCase):
             run.side_effect = subprocess.CalledProcessError(1, "sysctl")
             with self.assertRaises(subprocess.CalledProcessError):
                 memory_pressure_level()
-        with mock.patch("evaluation.validation.provenance.sys.platform", "linux"), mock.patch("evaluation.validation.provenance.subprocess.run") as run:
+        with mock.patch("lab.validation.provenance.sys.platform", "linux"), mock.patch("lab.validation.provenance.subprocess.run") as run:
             self.assertIsNone(memory_pressure_level())
             run.assert_not_called()
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
-                "evaluation.validation.provenance.memory_pressure_level", return_value=1):
+                "lab.validation.provenance.memory_pressure_level", return_value=1):
             result = run_measured(["/bin/sleep", "0.1"], log, timeout=2, stop_on_memory_pressure=True)
             self.assertEqual(result["memory_pressure_peak_level"], 1)
             self.assertGreater(result["memory_pressure_samples"], 0)
@@ -727,6 +727,15 @@ class EvaluationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             native_hypothesis(raw)
 
+    @mock.patch.dict(os.environ, ASR_OFFLINE="1")
+    def test_offline_rejects_missing_dataset_without_download(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(evaluate, "CACHE", Path(root)), \
+                mock.patch.object(evaluate, "download_source") as fetch:
+            with self.assertRaisesRegex(ValueError, "Missing or invalid source"):
+                evaluate.source("ascend-test.parquet", True)
+            fetch.assert_not_called()
+
+    @mock.patch.dict(os.environ, ASR_OFFLINE="0", HF_HUB_OFFLINE="0")
     def test_failed_download_keeps_partial_for_a_fresh_resume(self):
         with tempfile.TemporaryDirectory() as root:
             cache = Path(root)
@@ -735,7 +744,7 @@ class EvaluationTest(unittest.TestCase):
             partial.write_bytes(b"partial")
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch.dict(
                     evaluate.SOURCES, {"source.bin": ("https://example.invalid/source", "not-used")}), mock.patch(
-                    "evaluation.benchmarks.evaluate.subprocess.run", side_effect=subprocess.CalledProcessError(28, "curl")) as run:
+                    "lab.benchmarks.evaluate.subprocess.run", side_effect=subprocess.CalledProcessError(28, "curl")) as run:
                 with self.assertRaises(subprocess.CalledProcessError):
                     evaluate.source("source.bin", True)
                 self.assertEqual(partial.read_bytes(), b"partial")
@@ -843,7 +852,7 @@ class EvaluationTest(unittest.TestCase):
             native_hypothesis(raw, "qwen3-mlx")
 
     def test_qwen_output_cannot_overwrite_source_or_draft(self):
-        from research.recognition.mlx_qwen_candidate import publish, transcript
+        from lab.experiments.recognition.mlx_qwen_candidate import publish, transcript
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "recording.wav"
             path.write_bytes(b"original")
@@ -856,7 +865,7 @@ class EvaluationTest(unittest.TestCase):
             self.assertEqual(set(Path(root).iterdir()), {path, draft})
 
     def test_mlx_cap_is_per_attempt_and_never_publishes_partial_text(self):
-        from research.recognition.mlx_qwen_candidate import decode_windows
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows
         attempts = []
 
         class Model:
@@ -876,7 +885,7 @@ class EvaluationTest(unittest.TestCase):
             evaluate.run(Namespace(candidate="whisper", mlx_max_tokens=640))
 
     def test_mlx_retries_exhausted_window_without_losing_audio(self):
-        from research.recognition.mlx_qwen_candidate import decode_windows
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows
 
         class Model:
             def generate(self, audio, max_tokens, **kwargs):
@@ -890,14 +899,14 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual("".join(w["result"]["text"] for w in windows), "abcdefghijklmnopqrst")
 
     def test_mlx_q8_identity_is_distinct_from_q4(self):
-        from research.recognition.mlx_qwen_candidate import Q8_ID
+        from lab.experiments.recognition.mlx_qwen_candidate import Q8_ID
         raw = {"duration": 1, "settings": {}, "model": Q8_ID, "windows": []}
         self.assertEqual(native_hypothesis(raw, "qwen3-mlx-8bit")["model"], Q8_ID)
         with self.assertRaisesRegex(ValueError, "identity"):
             native_hypothesis(raw, "qwen3-mlx")
 
     def test_qwen_model_size_must_match_declared_candidate(self):
-        from research.recognition.mlx_qwen_candidate import LARGE_ID, Q8_ID
+        from lab.experiments.recognition.mlx_qwen_candidate import LARGE_ID, Q8_ID
         raw = {"duration": 1, "settings": {}, "model": LARGE_ID, "windows": []}
         self.assertEqual(native_hypothesis(raw, "qwen3-mlx-1.7b-8bit")["model"], LARGE_ID)
         for model in (Q8_ID, None):
@@ -909,8 +918,8 @@ class EvaluationTest(unittest.TestCase):
 
     def test_mlx_digital_silence_keeps_timeline_and_quiet_speech(self):
         import numpy as np
-        from research.recognition.mlx_qwen_candidate import decode_windows, transcript
-        from research.meetings.overlap_errors import check_coverage
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows, transcript
+        from lab.experiments.meetings.overlap_errors import check_coverage
 
         for language in ("Chinese", "English", None):
             model = mock.Mock()
@@ -932,7 +941,7 @@ class EvaluationTest(unittest.TestCase):
                 self.assertEqual(w["result"], {"text": "", "lang": []})
 
     def test_mlx_retry_can_split_off_a_silent_prefix(self):
-        from research.recognition.mlx_qwen_candidate import decode_windows, transcript
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows, transcript
         model = mock.Mock()
         model.generate.side_effect = [
             Namespace(segments=[{}], generation_tokens=128, text="discard"),
@@ -944,7 +953,7 @@ class EvaluationTest(unittest.TestCase):
 
     def test_mlx_quiet_cut_preserves_all_audio_and_handles_silent_tail(self):
         import numpy as np
-        from research.recognition.mlx_qwen_candidate import decode_windows
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows
         audio = np.ones(2100, dtype=np.float32)
         audio[1700:1900] = 0
         audio[2000:] = 0
@@ -966,7 +975,7 @@ class EvaluationTest(unittest.TestCase):
 
     def test_mlx_longest_pause_preserves_pcm_and_prefers_latest_tie(self):
         import numpy as np
-        from research.recognition.mlx_qwen_candidate import decode_windows
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows
         pieces = []
 
         class Model:
@@ -987,7 +996,7 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(windows[0]["end"], 20)
 
     def test_mlx_unlabeled_speech_is_not_lost_or_given_a_language(self):
-        from research.recognition.mlx_qwen_candidate import decode_windows
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows
 
         calls = []
 
@@ -1012,7 +1021,7 @@ class EvaluationTest(unittest.TestCase):
             native_hypothesis(raw)
 
     def test_mlx_candidate_rejects_unverifiable_generation(self):
-        from research.recognition.mlx_qwen_candidate import validate_generation
+        from lab.experiments.recognition.mlx_qwen_candidate import validate_generation
         validate_generation(Namespace(segments=[{}], generation_tokens=8191), 8192)
         for result in (Namespace(segments=[{}], generation_tokens=8192),
                        Namespace(segments=[{}, {}], generation_tokens=2)):
@@ -1020,7 +1029,7 @@ class EvaluationTest(unittest.TestCase):
                 validate_generation(result, 8192)
 
     def test_mlx_candidate_decodes_bounded_audio_with_per_window_guard(self):
-        from research.recognition.mlx_qwen_candidate import decode_windows
+        from lab.experiments.recognition.mlx_qwen_candidate import decode_windows
         class FakeModel:
             def generate(self, audio, **kwargs):
                 self.lengths.append(len(audio))
@@ -1068,8 +1077,8 @@ class EvaluationTest(unittest.TestCase):
     def test_official_ali_prepare_cli_routes_pinned_source(self):
         args = Namespace(corpus="ali-manual", download=False)
         archive = Path("official.tar.gz")
-        with mock.patch("evaluation.benchmarks.evaluate.source", return_value=archive) as source, mock.patch(
-                "evaluation.datasets.fixtures.prepare_alimeeting_manual") as prepare:
+        with mock.patch("lab.benchmarks.evaluate.source", return_value=archive) as source, mock.patch(
+                "lab.datasets.fixtures.prepare_alimeeting_manual") as prepare:
             evaluate.prepare(args)
         source.assert_called_once_with("Eval_Ali.tar.gz", False)
         prepare.assert_called_once_with(evaluate.CACHE, archive, *evaluate.SOURCES["Eval_Ali.tar.gz"])
@@ -1124,7 +1133,7 @@ class EvaluationTest(unittest.TestCase):
             args = Namespace(candidate="whisper", no_speakers=False, binary=Path("/usr/bin/true"),
                              model_dir=cache, deny_network=False, label="replay", cases="ascend-*", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
-                    "evaluation.benchmarks.evaluate.model_fingerprint", return_value={}):
+                    "lab.benchmarks.evaluate.model_fingerprint", return_value={}):
                 with self.assertRaisesRegex(ValueError, "cannot establish diarization"):
                     evaluate.run(args)
 
@@ -1194,7 +1203,7 @@ class EvaluationTest(unittest.TestCase):
             args = Namespace(candidate="whisper", no_speakers=False, binary=Path("/usr/bin/true"),
                              model_dir=cache, deny_network=False, label="validation-run", cases="*",
                              acceptance=False, validation=True, prior_sources=ledger)
-            with mock.patch.object(evaluate, "CACHE", cache), mock.patch("evaluation.benchmarks.evaluate.run_measured") as measured:
+            with mock.patch.object(evaluate, "CACHE", cache), mock.patch("lab.benchmarks.evaluate.run_measured") as measured:
                 with self.assertRaisesRegex(ValueError, "frozen development"):
                     evaluate.run(args)
                 measured.assert_not_called()
@@ -1227,7 +1236,7 @@ class EvaluationTest(unittest.TestCase):
                 args.prior_sources.write_text(json.dumps([
                     dict(id="a", split="dev", corpus="office", recording="one"),
                     dict(id="b", split="validation", corpus="office", recording="two")]))
-                with mock.patch("evaluation.validation.split_guard.frozen_development", return_value={}), \
+                with mock.patch("lab.validation.split_guard.frozen_development", return_value={}), \
                         self.assertRaisesRegex(ValueError, "reference changed"):
                     evaluate.run(args)
 

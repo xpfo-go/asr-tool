@@ -47,7 +47,7 @@ bool LiveCapture::start() {
 
 
 def link(build, work):
-    source = Path(__file__).resolve().parents[2] / "adapters/platform/live_capture.mm"
+    source = Path(__file__).resolve().parents[2] / "src/adapters/platform/live_capture.mm"
     code = source.read_text()
     injected = work / source.name
     injected.write_text(code[:code.index("bool LiveCapture::start()")] + START +
@@ -62,7 +62,7 @@ def link(build, work):
     for target in ("asr_tool", "asr_desktop_service"):
         base = Path(f"CMakeFiles/{target}.dir")
         cmd = shlex.split((build / base / "link.txt").read_text())
-        cmd[cmd.index(str(base / "adapters/platform/live_capture.mm.o"))] = obj
+        cmd[cmd.index(str(base / "src/adapters/platform/live_capture.mm.o"))] = obj
         cmd[cmd.index("-o") + 1] = work / target
         subprocess.run(cmd, cwd=build, check=True)
 

@@ -66,7 +66,7 @@ legacy_backup_dir="$(backup_legacy_skill_dir "$legacy_skill_dir")"
 }
 rm -rf "$legacy_root"
 
-assert_eq "asr-tool-macos-arm64" "$(release_asset_name macOS arm64)"
+assert_eq "asr-tool-macos-arm64.zip" "$(release_asset_name macOS arm64)"
 assert_eq "asr-tool-linux-x86_64.zip" "$(release_asset_name Linux x86_64)"
 assert_eq "asr-tool-windows-x86_64.zip" "$(release_asset_name Windows x86_64)"
 assert_eq "asr-tool" "$(release_binary_name macOS)"
@@ -179,19 +179,13 @@ if b"^[[B" in capture:
 PY
 rm -f "$pty_capture_file"
 
-assert_eq "$temp_home/model cache/whisper" "$(XDG_CACHE_HOME="$temp_home/model cache/" model_cache_dir)"
-assert_eq "$temp_home/.cache/whisper" "$(XDG_CACHE_HOME= model_cache_dir)"
-assert_eq "$temp_home/windows user/.cache/whisper" "$(
+assert_eq "$temp_home/model cache/asr-tool/models" "$(XDG_CACHE_HOME="$temp_home/model cache/" model_cache_dir)"
+assert_eq "$temp_home/.cache/asr-tool/models" "$(XDG_CACHE_HOME= model_cache_dir)"
+assert_eq "$temp_home/windows user/.cache/asr-tool/models" "$(
   is_windows() { return 0; }
   XDG_CACHE_HOME= USERPROFILE="$temp_home/windows user" model_cache_dir
 )"
 mkdir -p "$temp_home/.local/bin"
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$@" > "$ASR_TEST_MODEL_ARGUMENTS"' > "$temp_home/.local/bin/asr-tool"
-chmod +x "$temp_home/.local/bin/asr-tool"
-ASR_TEST_MODEL_ARGUMENTS="$temp_home/model-arguments" \
-  XDG_CACHE_HOME="$temp_home/model cache" ensure_model
-assert_eq '--prepare-models' "$(cat "$temp_home/model-arguments")"
-
 (
   detect_os_arch() { printf 'macOS arm64\n'; }
   install_dir="$(binary_install_dir)"
@@ -206,10 +200,21 @@ assert_eq '--prepare-models' "$(cat "$temp_home/model-arguments")"
   fi
   assert_eq 'old binary' "$(cat "$install_dir/asr-tool")"
   assert_eq 'vold' "$(cat "$marker")"
-  download_file() { printf 'new payload\n' > "$2"; }
+  download_file() {
+    python3 - "$2" <<'PYTHON'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+    for path in ['asr-tool', 'THIRD_PARTY_NOTICES.txt', 'asr-resources/modelctl.py',
+                 'asr-resources/resource.key', 'asr-resources/domains/models/registry/models.json']:
+        archive.writestr(path, 'new payload')
+PYTHON
+  }
   install_or_update_binary vnew
   assert_eq 'new payload' "$(cat "$install_dir/asr-tool")"
   assert_eq 'vnew' "$(cat "$marker")"
+  : > "$install_dir/asr-resources/resource.key"
+  install_or_update_binary vnew
+  assert_eq 'new payload' "$(cat "$install_dir/asr-resources/resource.key")"
   : > "$install_dir/THIRD_PARTY_NOTICES.txt"
   install_or_update_binary vnew
   assert_eq 'new payload' "$(cat "$install_dir/THIRD_PARTY_NOTICES.txt")"

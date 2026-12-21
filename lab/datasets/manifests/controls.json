@@ -1,0 +1,6 @@
+{
+  "corpus": "nonspeech-controls",
+  "cases": "control-*-dev",
+  "license": "Synthetic",
+  "sources": {}
+}

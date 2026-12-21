@@ -12,7 +12,7 @@ import wave
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/transcripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/domains/transcripts"))
 try:
     from fact_listening import cues, export, unflagged
 finally:

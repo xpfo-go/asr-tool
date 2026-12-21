@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from evaluation.benchmarks.balanced_replay import MODELS, RATE, check, intervals, settings
+from lab.benchmarks.balanced_replay import MODELS, RATE, check, intervals, settings
 
 
 class BalancedReplayTest(unittest.TestCase):

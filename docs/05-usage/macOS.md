@@ -1,6 +1,6 @@
 # ASR 听写（macOS）
 
-本机正式版 [v3.0.0](../releases/v3.0.0.md) 的两个入口位于 `dist/v3.0.0/`。日常听写用 `ASR Dictation.app`，已有录音用 `ASR 文件转写.app`。
+本机正式版 [v3.0.0](../releases/v3.0.0.md) 的两个入口位于 `~/Developer/asr-tool-releases/v3.0.0/`。日常听写用 `ASR Dictation.app`，已有录音用 `ASR 文件转写.app`。
 
 原生菜单栏应用，当前本机构建需要 macOS 15 或更新版本，优先在 Apple Silicon 上使用。语音识别在本机完成，文字纠错可选。3.0.0 仅在本机发布，尚未纳入 release 安装脚本。
 
@@ -26,7 +26,7 @@
 在“中文会议”中勾选 Whisper 核对，或在会议稿中“对照另一稿…”并保存有分歧提示的 JSON。在仓库根目录用 Python 3.11 或更新版本与 FFmpeg 执行以下命令。第三个参数请使用未占用的文件名。
 
 ```bash
-python3 tools/transcripts/fact_listening.py "已核对的稿件.asr.json" "会议原音.mp4" "核听.html"
+python3 src/domains/transcripts/fact_listening.py "已核对的稿件.asr.json" "会议原音.mp4" "核听.html"
 ```
 
 用本机浏览器打开 HTML。先听原音，按需慢放，再展开两份机器稿。可选“听不清或无法判断”并记录原话。分歧片段可能跨发言人，缺少局部时间时播放所在段和前后最多各 1.5 秒。没有可播放的分歧时不生成页面。未提示的地方仍可能有错。
@@ -38,7 +38,7 @@ python3 tools/transcripts/fact_listening.py "已核对的稿件.asr.json" "会�
 两份稿件可能一起漏掉一句话。用已完成对照的 JSON 另生成一页，即使提示数为零也可使用。建议先听这页，再核对分歧。
 
 ```bash
-python3 tools/transcripts/fact_listening.py "已核对的稿件.asr.json" "会议原音.mp4" "抽听.html" --sample-unflagged 12 --seed 20261221
+python3 src/domains/transcripts/fact_listening.py "已核对的稿件.asr.json" "会议原音.mp4" "抽听.html" --sample-unflagged 12 --seed 20261221
 ```
 
 从音轨起点每 10 秒划一格，最后一格可能较短。去掉与分歧片段或其所在原段相交的格子，再按时间顺序把剩余格子尽量均分成 12 组，每组随机取一格。可指定 1 至 100 组，格子不足时按报错提示减少组数。使用相同稿件、组数和种子可重现抽样。静音、没有文字的时段也可能抽到。
@@ -57,25 +57,19 @@ python3 tools/transcripts/fact_listening.py "已核对的稿件.asr.json" "会�
 
 ### 从源码构建文件版
 
-在 Apple Silicon Mac 上准备 FFmpeg 和[本地 Qwen 文件转写环境](../../tools/setup/setup-qwen.sh)，再从仓库根目录运行以下命令。将示例目录改为已配置的 Qwen 根目录，其中应有 `venv`、`model` 和 `asr`。另配对齐模型才会显示会议模式。使用当前机器的静态 sherpa-onnx 构建配置。
-
-```bash
-ASR_FILE_TRIAL_QWEN_HOME="/absolute/path/to/qwen" bash tools/build/build-macos-app.sh .cache/build/file-trial
-open ".cache/build/file-trial/ASR 文件转写.app"
-```
-
-构建时会把该目录的绝对路径写入试用版 Info.plist，应用依赖本机外部模型和运行环境，不能仅复制应用到另一台电脑使用。直接调用包内 CLI 或源码 MCP 时仍需配置相同的 `ASR_QWEN_HOME`。试用版与听写应用的标识不同，两者沿用同一套文件任务目录规则。构建常规版时不设置 `ASR_FILE_TRIAL_QWEN_HOME`。
+在 Apple Silicon Mac 上按[开发说明](../04-testing/development.md)安装工具，执行 `tools/dev package`。两款 App 复用同一份模型缓存。将 App 拖到“应用程序”后仍能使用。
 
 ### 共用本机文件版
 
-本机使用 [v3.0.0](../releases/v3.0.0.md)。打开 `dist/v3.0.0/ASR 文件转写.app`，命令行和 Agent 使用同目录的 `asr-file`。不要移动该目录。文件版使用本机专用的 Qwen 运行环境。选择“中文会议”时，支持的音轨可并行进行识别和声纹分析，内存占用可能增加。[并行处理记录](../04-testing/records/01-2026-12-21.md#2026-12-21-会议并行处理)
+本机使用 [v3.0.0](../releases/v3.0.0.md)。打开 `~/Developer/asr-tool-releases/v3.0.0/ASR 文件转写.app`，命令行和 Agent 使用同目录的 `asr-file`。移动整个目录后请同步修改 Agent 启动命令。选择“中文会议”时，支持的音轨可并行进行识别和声纹分析，内存占用可能增加。[并行处理记录](../04-testing/records/01-2026-12-21.md#2026-12-21-会议并行处理)
 
 原音不在稿件旁时，点时间戳或回听选区会提示选择原音。通过指纹校验后继续播放。同一原音的已打开窗口可以复用这次选择，每次回听仍校验文件。最后一个相关窗口关闭后清除选择。
 
 在项目根目录运行以下命令，将示例文件名换成已有录音。第一条检查应用签名、文件清单、本地模型路径、MLX 和 FFmpeg。第二条启动任务，返回的 ID 可用于获取结果。
 
 ```bash
-trial="$PWD/dist/v3.0.0"
+trial="$HOME/Developer/asr-tool-releases/v3.0.0"
+"$trial/asr-file" models download transcription
 "$trial/asr-file" verify
 "$trial/asr-file" task run "/path/to/录音.m4a" --qwen -l zh --progress
 "$trial/asr-file" task result TASK_ID
@@ -86,7 +80,7 @@ trial="$PWD/dist/v3.0.0"
 在 Agent 的 stdio 配置里使用命令与参数的绝对路径。只传入愿意授权的文件或任务。下面第一条通过 uv 仅读取已有稿件并回听。第二条通过 `asr-file mcp` 允许 Agent 对所列原音提交转写，即使同时传入了已有稿件。启动服务本身不会转写。提交中文文件任务时使用 `qwen=true`、`language="zh"`、`speakers=false`。
 
 ```bash
-uv run --offline --script "$trial/apps/mcp/server.py" "/path/to/录音.asr.json" --audio "/path/to/录音.m4a"
+uv run --offline --script "$trial/ASR 文件转写.app/Contents/Resources/asr-resources/agent.py" "/path/to/录音.asr.json" --audio "/path/to/录音.m4a"
 "$trial/asr-file" mcp --audio "/path/to/录音.m4a"
 ```
 
@@ -98,7 +92,7 @@ uv run --offline --script "$trial/apps/mcp/server.py" "/path/to/录音.asr.json"
 "$trial/asr-file" mcp "/path/to/录音.asr.json" --task TASK_ID --audio "/path/to/录音.m4a"
 ```
 
-仍需本机对应版本的基础 Python、FFmpeg 和 FFprobe。MCP 另需 uv 和已缓存的 `mcp==1.26.0` 依赖，入口使用 `--offline`。事实核对、双语复核和说话人分析分别还需本机 Whisper、双语 Zipformer 和说话人模型。`verify` 不检查上述可选模型或 Agent 授权。若 Homebrew 升级移除了原 Python，请使用可用的专用环境重新构建到新目录。
+需要 Python 3、FFmpeg、FFprobe 和 uv。首次使用 `asr-file mcp` 时 uv 可联网准备依赖。离线前需预热 `mcp==1.26.0`。核对事实、双语复核和会议模式的[附加模型](cli.md#模型)可分别准备。`verify` 不检查可选项和 Agent 授权。
 
 ### Agent 校对与原稿核听
 
@@ -107,8 +101,8 @@ uv run --offline --script "$trial/apps/mcp/server.py" "/path/to/录音.asr.json"
 从项目根目录运行，替换任务 ID、授权录音和听写应用路径。使用与原任务相同的任务目录。下例也授权对所列录音提交新任务，只读任务文字时可省略 `--audio`。
 
 ```bash
-trial="$PWD/dist/v3.0.0"
-ASR_QWEN_HOME="$trial/qwen" uv run --offline --script "$PWD/apps/mcp/server.py" \
+trial="$HOME/Developer/asr-tool-releases/v3.0.0"
+uv run --offline --script "$PWD/src/agent.py" \
   --asr "$trial/ASR 文件转写.app/Contents/MacOS/asr-tool" \
   --task TASK_ID --audio "/path/to/录音.m4a" \
   --correction-helper "/path/to/ASR Dictation.app/Contents/MacOS/ASRDictation"
@@ -121,7 +115,7 @@ ASR_QWEN_HOME="$trial/qwen" uv run --offline --script "$PWD/apps/mcp/server.py" 
 同一场会议改了文件名，或两份授权录音重名时，可用文件版内置或源码版 MCP 直接核对原音指纹。在项目根目录启动以下只读服务，分别指定每份获准的原音，无需重新识别。
 
 ```bash
-uv run --offline --script "$PWD/dist/v3.0.0/apps/mcp/server.py" "/path/to/稿件.asr.json" \
+uv run --offline --script "$PWD/src/agent.py" "/path/to/稿件.asr.json" \
   --audio "/path/to/上午/会议录音.wav" --audio "/path/to/下午/会议录音.wav"
 ```
 
@@ -133,14 +127,13 @@ uv run --offline --script "$PWD/dist/v3.0.0/apps/mcp/server.py" "/path/to/稿件
 
 ### 构建本机文件版
 
-**开发构建。** 已有专用的本地 Qwen 1.7B 8-bit 与对齐模型配置时，可将模型和 Python 包复制到独立目录。输入目录内的模型文件与 site-packages 需为实体文件。推荐使用相同 APFS 卷，便于共享未改动的数据块。构建目录与交付目录分开，最后一个参数必须是尚不存在的目录。请勿将本机环境打包对外分发。
+在根目录运行 `tools/dev package`。默认交付目录已存在时，用 `--output` 指定新目录。用公开测试录音执行以下验收。
 
 ```bash
-mkdir -p dist
-ASR_RUN_TESTS=1 bash tools/build/build-local-file-trial.sh /absolute/path/to/qwen .cache/build/file-native dist/local-trial
-dist/local-trial/asr-file verify
-uv run --offline --with mcp==1.26.0 python tests/acceptance/qwen_file_task.py --local-trial \
-  --check-facts dist/local-trial/asr-file "/path/to/公开普通话短录音.wav"
+trial="$HOME/Developer/asr-tool-releases/v3.0.0"
+"$trial/asr-file" models download transcription native
+uv run --with mcp==1.26.0 python tests/acceptance/qwen_file_task.py --local-trial \
+  --check-facts "$trial/asr-file" "/path/to/公开普通话短录音.wav"
 ```
 
 如已有同一录音两次出稿的桌面 JSON，可直接检查新版任务与存稿是否一致、旧引用是否被拒绝、导出中断后能否完整取回。使用含 `tasks.sqlite3` 的测试任务目录、新版任务 ID 和两份未经编辑的存稿。脚本仅限制临时输出文件，不重新识别。
@@ -152,7 +145,7 @@ python3 tests/acceptance/local_file_references.py "$trial" /path/to/test-tasks T
 
 ## 使用
 
-打开 `ASR Dictation.app`，首次自动请求麦克风权限并打开所需的系统授权页面。启动时只加载本机模型。如果缺少模型，在设置里点“联网准备模型…”并确认下载，或按下方说明离线安装。授权完成且引擎就绪后即可使用右 Option，设置中的授权入口会自动收起。
+打开 `ASR Dictation.app`，首次自动请求麦克风权限并打开所需的系统授权页面。启动时会检查共享缓存并补齐当前听写模式缺少的模型。授权完成且引擎就绪后即可使用右 Option，设置中的授权入口会自动收起。
 每次听写开始前都会核对当前麦克风权限。如果等待授权时已松开右 Option，授权完成后请重新按住按键开始听写。
 每次打开或再次点击应用都会显示控制窗口，并展示本地识别的准备状态。授权辅助功能后快捷键自动生效。
 
@@ -187,11 +180,7 @@ python3 tests/acceptance/local_file_references.py "$trial" /path/to/test-tasks T
 
 连续听写遇到引擎分段时，桌面会把段首标点接回上文，并根据模型的词边界保留跨段英文单词和缩写。若纠错改动了相邻任一段，保留分段显示。这项改动不需要重新下载模型。
 
-从源码构建新版应用后，在仓库根目录单独运行以下命令。脚本会从 sherpa-onnx 官方发布页下载约 134 MB 的模型包，校验后解压到 `~/Library/Application Support/asr-tool/x-asr`，不会覆盖已有目录。已有[对应模型包](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2)时可以把本地包路径作为第一个参数，跳过下载。
-
-```bash
-bash tools/setup/setup-x-asr.sh
-```
+可在“模型管理…”选择 X-ASR，或运行 `asr-tool models download x-asr`。下载量约 134 MB。也可用 [setup-x-asr.sh](../../tools/setup/setup-x-asr.sh) 导入已有本地压缩包。
 
 重新打开应用，空闲时在菜单栏选择“中英混说原稿听写（试用）”，等引擎就绪。再点一次或退出应用即可恢复默认。此模式与两种 Qwen 听写模式互斥，不需要 Qwen 环境。它跳过流式热词、句末二次识别和分歧提示，**文字纠错仍按设置执行**。只想保留本地识别原稿时请关闭文字纠错。录音文件的转写方式不变。
 
@@ -199,13 +188,9 @@ bash tools/setup/setup-x-asr.sh
 
 ## 中文与混说听写复核
 
-Apple Silicon 源码试用版可用本地 Qwen3-ASR 0.6B 8-bit 对每个短段再听一次。先按[本地模型说明](cli.md#可选的中英混说离线原稿)准备虚拟环境和 0.6B 权重。在仓库根目录执行以下命令，替换两个路径。
+Apple Silicon 上可用 Qwen3-ASR 0.6B 8-bit 对短段复核。可提前运行 `asr-tool models download bilingual`。
 
-```bash
-bash tools/setup/setup-qwen.sh --live /path/to/venv /path/to/0.6b-8bit
-```
-
-配置脚本使用已有文件，默认写入 `~/Library/Application Support/asr-tool/qwen-live`，不会覆盖已有目录。自定义时给脚本和应用传同一个绝对路径 `ASR_QWEN_LIVE_HOME`。文件原稿的模型目录独立，可保留 1.7B。重开应用，空闲时勾选菜单栏“中文与混说听写复核（试用）”，等设置窗口显示已就绪。再点一次恢复默认复核。退出应用后选择失效。
+重开应用，空闲时勾选菜单栏“中文与混说听写复核（试用）”，等设置窗口显示已就绪。再点一次恢复默认复核。退出应用后选择失效。
 
 试用模式保留原流式出字，用禁网的常驻 Qwen 替换句末 Whisper 复核。术语表只传给流式模型。两份识别在数字或否定词等内容上有冲突时，引擎会尝试保留冲突分句的流式原文，只更新能可靠对齐且通过检查的其他分句。合并后仍需通过整句检查。复核失败、超出停录等待时间或整句仍未通过时保留流式文字。
 
@@ -217,15 +202,9 @@ bash tools/setup/setup-qwen.sh --live /path/to/venv /path/to/0.6b-8bit
 
 全程说英语时，空闲状态下点菜单栏“纯英文听写（试用）”，等引擎就绪。首稿使用英文 Zipformer，句末使用英文提示的本地 Qwen。它可能漏掉或翻译中文，中英交替时请切回混说模式。切换时会关闭中文连续听写。再点已勾选的模式即恢复默认 Whisper 复核，退出应用也会恢复默认。录音文件的转写模式单独选择。
 
-先用本版 `asr-tool --prepare-models` 联网准备英文流式模型（约 70 MB，命令也会准备其他缺失的模型），并按上节配置本版 Qwen 复核。已有旧版 Qwen 复核配置的用户可复用环境和权重。退出应用，在仓库根目录指定一个尚不存在的目录，替换环境和权重路径，再从同一终端启动已构建的新版应用。
+在“模型管理…”选择“英文听写”或运行 `asr-tool models download english`。
 
-```bash
-export ASR_QWEN_LIVE_HOME="$HOME/Library/Application Support/asr-tool/qwen-live-en"
-bash tools/setup/setup-qwen.sh --live /path/to/venv /path/to/0.6b-8bit
-".cache/build/macos-app/ASR Dictation.app/Contents/MacOS/ASRDictation"
-```
-
-以后使用自定义目录时仍需给应用传入同一个环境变量。缺英文模型或旧配置不支持英文时，引擎会提示失败，可取消勾选恢复默认。开发回放中漏词减少，但也出现多插词和数字写法差异。重要的金额、年份和否定表述请再核对。[同音频对照](../07-research/experiments/21-streaming.md#english-dictation-on-mac-2026-12-20)
+开发回放中漏词减少，但也出现多插词和数字写法差异。重要的金额、年份和否定表述请再核对。[同音频对照](../07-research/experiments/21-streaming.md#english-dictation-on-mac-2026-12-20)
 
 ### 核对最近听写
 
@@ -248,7 +227,7 @@ bash tools/setup/setup-qwen.sh --live /path/to/venv /path/to/0.6b-8bit
 - 配置本版适配器后，可在 Qwen 文件选择框勾选“用 Whisper 核对数字、否定词和中英混说（试用，需再识别一次）”。默认关闭。额外用本机 Whisper Turbo 识别整份录音，耗时增加。点“查看分歧”逐条定位，再点“核对原音”。提示只显示便于比较的片段，完整原稿、字幕与纯文本不变。JSON 重开后仍可查看。缺少 Whisper 模型会保留原稿并提示核对失败。两个模型可能同时听错，重复、音译和口语差异也可能触发提示。开发回放可用 `ASRDictation --qwen --check-facts --file-replay /path/to/recording.wav`。
 - “中文会议原稿（区分说话人，试用）…”在已安装本版适配器和对齐模型时显示。请另备本地说话人模型。原稿生成后再分析说话人，编号仅在本场有效。分析不可用时仍交付原稿。开发回放可用 `ASRDictation --qwen-meeting --file-replay /path/to/meeting.wav`。
   新版用现有 ERes2Net 复核可能被拆开的编号，保留重叠提示，不改文字。复核会延长“正在分析说话人”阶段。发言很少的人仍可能被误合并，引用前请按段落回听。[开发对照与限制](../07-research/experiments/22-meetings.md#whole-recording-speaker-review-2026-12-20)
-- 已有同一录音的两份 JSON 时，打开第一份并点“对照另一稿…”，选择第二份。需用本版 `tools/setup/setup-qwen.sh` 配置文件适配器，已有旧配置可在新的 `ASR_QWEN_HOME` 下配置。仅比较现有稿件，不再识别。原先的提示仍保留，新增提示写明“对照稿（未采纳）”。结果显示在新窗口，点“保存稿件…”另存。纯文本仍是第一份正文。若原音没有关联，先点“选择原录音…”。录音指纹不同会拒绝对照。
+- 已有同一录音的两份 JSON 时，打开第一份并点“对照另一稿…”，选择第二份。请先完成文件转写模型准备。仅比较现有稿件，不再识别。原先的提示仍保留，新增提示写明“对照稿（未采纳）”。结果显示在新窗口，点“保存稿件…”另存。纯文本仍是第一份正文。若原音没有关联，先点“选择原录音…”。录音指纹不同会拒绝对照。
 - 稿件和对照结果分别在独立窗口中打开。尚未保存时，关窗可选“返回稿件”或“放弃并关闭”。退出应用时会先回到尚未保存的稿件。请逐份保存或放弃，再退出。此保护适用于正常关窗和退出，强制退出或断电可能丢失未保存内容。
 
 - 核对范围包括常见币种、星期、月日及部分相对时间。若新版文件适配器配有对齐模型，“核对原音”会优先播放分歧附近的录音，悬停可看时间范围。录音可能包含其他人说的话。点段首时间仍可听整段。旧稿或缺少可靠时间时按原段回听。提示中的空格有时用于区分不同数字分组。
@@ -307,7 +286,7 @@ bash tools/setup/setup-overlap.sh /path/to/mlx-venv /path/to/1.7b-8bit /path/to/
 
 ```bash
 bash tools/build/build-macos-app.sh
-open ".cache/build/macos-app/ASR Dictation.app"
+open "$(tools/dev path)/ASR Dictation.app"
 ```
 
 已有缓存的离线示例
@@ -317,26 +296,26 @@ ASR_OFFLINE_BUILD=1 \
 ASR_SHERPA_ROOT="/path/to/sherpa-onnx-v1.13.8-osx-arm64-static-no-tts-lib" \
 ASR_SHERPA_HEADERS_SOURCE_DIR="/path/to/sherpa-onnx-headers" \
 ASR_WHISPER_SOURCE_DIR="/path/to/whisper.cpp" \
-bash tools/build/build-macos-app.sh .cache/build/macos-app
+bash tools/build/build-macos-app.sh
 ```
 
-启动或重新打开应用时复用本机模型。设置里的“联网准备模型…”在空闲时可用，确认后从 Hugging Face 和 GitHub 下载缺少的听写和会议模型，首次约 1.2 GB。离线安装可从已准备好的机器复制整个 `~/.cache/whisper` 目录到对应位置，再重新打开应用。Qwen 和 X-ASR 需单独配置。可将构建出的应用放入个人 `Applications` 目录。
+通过菜单栏“模型管理…”查看准备情况，或使用[共享模型命令](cli.md#模型)。
 
 ## 验证
 
 ```bash
-swift test --package-path apps/macos
-cmake --build .cache/build/macos-app --parallel 4
-ctest --test-dir .cache/build/macos-app --output-on-failure
+swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release
+cmake --build "$(tools/dev path)" --parallel 4
+ctest --test-dir "$(tools/dev path)" --output-on-failure
 ```
 
 以下开发入口不打开麦克风，不修改剪贴板；回放内容可能按已启用的 Codex 配置进行网络文字纠错，仅使用公开或合成测试资料：
 
 ```bash
-".cache/build/macos-app/ASR Dictation.app/Contents/MacOS/ASRDictation" --check-service
-".cache/build/macos-app/ASR Dictation.app/Contents/MacOS/ASRDictation" --replay /path/public.wav --replay-output /tmp/asr-replay.txt
-".cache/build/macos-app/ASR Dictation.app/Contents/MacOS/ASRDictation" --file-replay /path/public.wav
-".cache/build/macos-app/ASR Dictation.app/Contents/MacOS/ASRDictation" --ui-preview /tmp/asr-ui --preview-appearance light
+"$(tools/dev path)/ASR Dictation.app/Contents/MacOS/ASRDictation" --check-service
+"$(tools/dev path)/ASR Dictation.app/Contents/MacOS/ASRDictation" --replay /path/public.wav --replay-output /tmp/asr-replay.txt
+"$(tools/dev path)/ASR Dictation.app/Contents/MacOS/ASRDictation" --file-replay /path/public.wav
+"$(tools/dev path)/ASR Dictation.app/Contents/MacOS/ASRDictation" --ui-preview /tmp/asr-ui --preview-appearance light
 ```
 
 快捷键诊断入口 `--check-shortcut /tmp/asr-shortcut.json` 单独监听 10 秒，仅记录右 Option 的按下、松开及开始／结束动作次数和授权状态，不启动识别引擎、麦克风或联网纠错。用于验证应用隐藏时的真实全局按键链路。快捷键使用事件本身的左右 Option 标记，避免快速按下／松开排队后读取全局键盘状态造成漏触发；普通 Option 组合键仍保留。
@@ -347,9 +326,9 @@ ctest --test-dir .cache/build/macos-app --output-on-failure
 
 附加 `--replay-shortcut` 后不自动开始，而是等待真实全局右 Option；音频按实际时长回放，松开即可中断，始终不打开麦克风。可关闭设置窗口并实际点击目标输入框，再验证后台按住、连续更新和松开结束。与 `--replay-output` 合用时，完成后输出诊断并退出；省略输出参数可在同一进程连续验证多次听写。诊断包含实际写入次数、快捷键开始／结束次数、进程 ID，以及手动编辑时的 `input_interrupted=1`。正常听写也会将不含文本的最近一次诊断保存在应用偏好的 `lastInteractionDiagnostics` 中。
 
-`apps/macos/Tests/Fixtures/GroupedInputFixture.swift` 复现焦点停留在输入框外层容器的应用。用 `swiftc` 编译后，传入状态 JSON 的保存路径启动；该 JSON 提供进程 PID 和合成文本状态。以此 PID 回放公开音频，应保留原有前后缀，`input_attached`、`input_updated`、`microphone_indicator_shown` 为 1，`panel_shown`、`panel_visible`、`microphone_indicator_visible` 为 0。
+`src/apps/macos/Tests/Fixtures/GroupedInputFixture.swift` 复现焦点停留在输入框外层容器的应用。用 `swiftc` 编译后，传入状态 JSON 的保存路径启动；该 JSON 提供进程 PID 和合成文本状态。以此 PID 回放公开音频，应保留原有前后缀，`input_attached`、`input_updated`、`microphone_indicator_shown` 为 1，`panel_shown`、`panel_visible`、`microphone_indicator_visible` 为 0。
 
-`apps/macos/Tests/Fixtures/WebInputFixture.swift` 提供 WebKit 网页输入框，编译和回放方式相同，用于覆盖异步选区和网页编辑器的原位纠错。附加 `--empty` 从空白段落开始，覆盖首字写入后占位换行消失的情况；附加 `--paragraph` 验证已有段落的选区替换。三种情况都应保持 `input_attached=1`、`input_updated=1`、`panel_shown=0`。
+`src/apps/macos/Tests/Fixtures/WebInputFixture.swift` 提供 WebKit 网页输入框，编译和回放方式相同，用于覆盖异步选区和网页编辑器的原位纠错。附加 `--empty` 从空白段落开始，覆盖首字写入后占位换行消失的情况；附加 `--paragraph` 验证已有段落的选区替换。三种情况都应保持 `input_attached=1`、`input_updated=1`、`panel_shown=0`。
 
 输入框写入依赖应用提供可校验的 macOS Accessibility 文本范围。网页编辑器先等待选区确认，再定向发送带标记的文字输入事件；程序不会把自己的写入当作用户手动编辑，结束前会等待最后一次修正写入。空白网页段落的占位换行按空内容校验，已有文档中的换行保留。Codex 空框暴露的提示文字需要同时由 `placeholder` 子树确认，才能按空内容处理；不能仅依据提示标签判断，避免将用户输入的同名文字当作占位内容。网页输入框中各句以空格连接，不发送回车或 Tab 按键，避免触发消息发送或焦点跳转。原有文档不会整篇重写。成功写入输入框时不自动修改剪贴板；悬浮听写结束后自动复制。未提供可写范围的编辑器、密码框或无权限的应用自动使用悬浮窗，不发送盲目删除按键。
 

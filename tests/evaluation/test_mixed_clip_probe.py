@@ -1,6 +1,6 @@
 import unittest
 
-from research.recognition.mixed_clip_probe import score_report
+from lab.experiments.recognition.mixed_clip_probe import score_report
 
 
 class MixedClipProbeTests(unittest.TestCase):

@@ -6,8 +6,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-BUILD_DIR="${PROJECT_ROOT}/.cache/build/macos"
-INSTALL_DIR="${PROJECT_ROOT}/dist/macos-$(uname -m)"
+BUILD_DIR="$(python3 "$PROJECT_ROOT/tools/dev" path)"
+INSTALL_DIR="${ASR_RELEASE_HOME:-$HOME/Developer/asr-tool-releases}/macos-$(uname -m)"
 
 info()  { echo -e "[INFO] $*"; }
 error() { echo -e "[ERROR] $*" >&2; }
@@ -32,8 +32,4 @@ cmake --build "${BUILD_DIR}" -j"$(sysctl -n hw.ncpu)"
 cmake --install "${BUILD_DIR}" --prefix "${INSTALL_DIR}"
 info "构建完成: ${INSTALL_DIR}/bin/asr-tool"
 
-# 检查默认转写模型
-MODEL_PATH="${HOME}/.cache/whisper/ggml-large-v3-turbo-q8_0.bin"
-if [[ ! -s "${MODEL_PATH}" ]]; then
-    info "模型文件不存在，请运行 ${INSTALL_DIR}/bin/asr-tool --prepare-models"
-fi
+"${INSTALL_DIR}/bin/asr-tool" models path

@@ -4,8 +4,8 @@ import unittest
 
 import numpy as np
 
-from research.microphone_array.beam_align import ALIGN_ID, validated_times
-from research.microphone_array.beam_align_score import attach, clocks, order
+from lab.experiments.microphone_array.beam_align import ALIGN_ID, validated_times
+from lab.experiments.microphone_array.beam_align_score import attach, clocks, order
 from forced_qwen import alignment_index, playback_entry
 from draft_archive import pieces
 from fact_review import playback_hints
@@ -128,7 +128,7 @@ class ForcedAlignmentTests(unittest.TestCase):
 
 class InterleaveTests(unittest.TestCase):
     def test_preserve_characters_and_punctuation_when_inserting_a_reply(self):
-        from research.microphone_array.beam_interleave import interleave
+        from lab.experiments.microphone_array.beam_interleave import interleave
         groups = [dict(direction=0, text="等一下，我们走。", spans=[[0, 32000]],
                        starts=[0, .16, .32, .8, 1., 1.2]),
                   dict(direction=1, text="好。", spans=[[6400, 11200]], starts=[.08])]
@@ -141,7 +141,7 @@ class InterleaveTests(unittest.TestCase):
 
 class WordTimingTests(unittest.TestCase):
     def test_bridge_tests_the_unpadded_gap_and_keeps_times_in_original_audio(self):
-        from research.microphone_array.beam_words import word_spans
+        from lab.experiments.microphone_array.beam_words import word_spans
         items = [dict(text="好", start=0, end=.16), dict(text="的", start=.8, end=1.04)]
         spans = [[16000, 18000], [24000, 32000]]
         self.assertEqual(word_spans(items, "好的", spans, 560),
@@ -150,13 +150,13 @@ class WordTimingTests(unittest.TestCase):
         self.assertEqual(word_spans(items, "不行", spans, 960), (spans, True))
 
     def test_point_estimate_has_context_even_for_short_utterance(self):
-        from research.microphone_array.beam_words import word_spans
+        from lab.experiments.microphone_array.beam_words import word_spans
         original = [[123, 1147]]
         self.assertEqual(word_spans([dict(text="嗯", start=0, end=0)], "嗯", original, 560),
                          (original, False))
 
     def test_array_playback_uses_original_file_clock_without_modifying_segments(self):
-        from research.microphone_array.beam_align import playback_index
+        from lab.experiments.microphone_array.beam_align import playback_index
         group = dict(path="a", sha256="x", text="嗯", spans=[[16000, 24000]])
         row = dict(model=ALIGN_ID, transcript="log", path="a", sha256="x",
                    items=[dict(text="嗯", start=.16, end=.4)])
@@ -168,7 +168,7 @@ class WordTimingTests(unittest.TestCase):
 
 class JointCandidateTests(unittest.TestCase):
     def test_reply_gets_own_piece_without_overwriting_the_original_audio(self):
-        from research.microphone_array.beam_combined import combine
+        from lab.experiments.microphone_array.beam_combined import combine
         original = dict(directions=2, samples=32000, groups=[
             dict(direction=0, text="等一下，我们走。", spans=[[0, 32000]], path="a", sha256="x"),
             dict(direction=1, text="好。", spans=[[6400, 11200]], path="b", sha256="y")])
@@ -185,7 +185,7 @@ class JointCandidateTests(unittest.TestCase):
         self.assertEqual(original["groups"][0]["spans"], [[0, 32000]])
 
     def test_annotation_sensitivity_retains_original_words(self):
-        from research.microphone_array.beam_reference_order import adjacent_units
+        from lab.experiments.microphone_array.beam_reference_order import adjacent_units
         words = [dict(start=0, end=2, text="甲", speaker="a"),
                  dict(start=1, end=3, text="乙", speaker="b"),
                  dict(start=2, end=4, text="丙", speaker="a")]

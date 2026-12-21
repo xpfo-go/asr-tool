@@ -19,7 +19,7 @@ def main(build, models):
         work = Path(temporary)
         capture_source = work / "capture.cpp"
         capture_source.write_text('''
-#include "adapters/platform/live_capture.hpp"
+#include "src/adapters/platform/live_capture.hpp"
 #include <exception>
 #include <utility>
 struct LiveCapture::Impl { Sink sink; std::string error; };
@@ -40,7 +40,7 @@ std::string LiveCapture::error_message() const { return impl_->error; }
         subprocess.run(["/usr/bin/c++", "-O3", "-std=gnu++17", "-arch", "arm64",
                         "-I", str(root), "-c", str(capture_source),
                         "-o", str(capture)], check=True)
-        source_path = root / "adapters/recognition/zipformer/streaming.cpp"
+        source_path = root / "src/adapters/recognition/zipformer/streaming.cpp"
         source = source_path.read_text()
         marker = "void StreamingTranscriber::push(const float* samples, size_t count) {"
         assert source.count(marker) == 1
@@ -56,8 +56,8 @@ std::string LiveCapture::error_message() const { return impl_->error; }
         compile_command[compile_command.index("-o") + 1] = str(streaming)
         subprocess.run(compile_command, cwd=build, check=True)
         link = shlex.split((build / "CMakeFiles/asr_tool.dir/link.txt").read_text())
-        link[link.index("CMakeFiles/asr_tool.dir/adapters/platform/live_capture.mm.o")] = str(capture)
-        link[link.index("CMakeFiles/asr_tool.dir/adapters/recognition/zipformer/streaming.cpp.o")] = str(streaming)
+        link[link.index("CMakeFiles/asr_tool.dir/src/adapters/platform/live_capture.mm.o")] = str(capture)
+        link[link.index("CMakeFiles/asr_tool.dir/src/adapters/recognition/zipformer/streaming.cpp.o")] = str(streaming)
         binary = work / "asr-tool"
         link[link.index("-o") + 1] = str(binary)
         subprocess.run(link, cwd=build, check=True)

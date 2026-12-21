@@ -11,7 +11,7 @@ import tempfile
 import time
 
 
-ROOT = Path(__file__).resolve().parents[2] / "apps/macos"
+ROOT = Path(__file__).resolve().parents[2] / "src/apps/macos"
 # Force multiple keyboard deliveries, a space at the chunk boundary and a joined emoji.
 TEXT = "一" * 19 + " ASR 项目进度👩🏽‍💻\n请确认下周三下午的会议地点和时间。"
 DRIVER = """

@@ -25,7 +25,7 @@ def main(build, models):
                         str(root / "tests/fixtures/live_capture_start_failure.cpp"), "-o", str(capture)],
                        check=True)
         link = shlex.split((build / "CMakeFiles/asr_tool.dir/link.txt").read_text())
-        link[link.index("CMakeFiles/asr_tool.dir/adapters/platform/live_capture.mm.o")] = str(capture)
+        link[link.index("CMakeFiles/asr_tool.dir/src/adapters/platform/live_capture.mm.o")] = str(capture)
         link[link.index("-o") + 1] = str(binary)
         subprocess.run(link, cwd=build, check=True)
 

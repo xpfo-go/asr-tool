@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from research.microphone_array.beam_detector import features, folds
-from research.microphone_array.beam_levels import HOP
-from research.microphone_array.beam_transcript import write_groups
-from research.dictation.headset_control import direction_map, summarize
-from evaluation.validation.provenance import sha256
-from research.microphone_array.spatial_filter import BLOCK, FFT
-from research.microphone_array.spatial_meeting import CASES, OTHER_CASES, RATE
+from lab.experiments.microphone_array.beam_detector import features, folds
+from lab.experiments.microphone_array.beam_levels import HOP
+from lab.experiments.microphone_array.beam_transcript import write_groups
+from lab.experiments.dictation.headset_control import direction_map, summarize
+from lab.validation.provenance import sha256
+from lab.experiments.microphone_array.spatial_filter import BLOCK, FFT
+from lab.experiments.microphone_array.spatial_meeting import CASES, OTHER_CASES, RATE
 
 
 class HeadsetControlTests(unittest.TestCase):
@@ -88,7 +88,7 @@ class BeamDetectorTests(unittest.TestCase):
 
 class DirectionCoverageTests(unittest.TestCase):
     def test_coverage_excludes_other_voices_empty_text_and_touching_intervals(self):
-        from research.dictation.detector_replay import coverage
+        from lab.experiments.dictation.detector_replay import coverage
         w = dict(start=1, end=2, text="公交车", speaker="s")
         groups = [
             dict(direction=0, spans=[(0, RATE)], text="公交车"),
@@ -105,7 +105,7 @@ class DirectionCoverageTests(unittest.TestCase):
 
 class BeamVadTests(unittest.TestCase):
     def test_pool_preserves_frame_clock_and_checks_tail(self):
-        from research.microphone_array.beam_vad import pool
+        from lab.experiments.microphone_array.beam_vad import pool
         values = [.1, .3, .2, .6, .9]
         np.testing.assert_allclose(pool(values, 2*HOP+1), [.2, .4])
         with self.assertRaisesRegex(ValueError, "observations"):
@@ -114,7 +114,7 @@ class BeamVadTests(unittest.TestCase):
             pool(values[:-1]+[np.nan], 2*HOP+1)
 
     def test_trim_preserves_competing_directions_without_inventing_activity(self):
-        from research.microphone_array.beam_vad import trim
+        from lab.experiments.microphone_array.beam_vad import trim
         mask = np.ones((9, 2), dtype=bool)
         mask[2, 0] = False
         old = np.zeros_like(mask)
@@ -134,7 +134,7 @@ class BeamVadTests(unittest.TestCase):
 
 class TranscriptOrderTests(unittest.TestCase):
     def test_only_fixed_matches_outside_a_longest_ordered_subset_conflict(self):
-        from research.microphone_array.beam_timing import joint, order_conflicts
+        from lab.experiments.microphone_array.beam_timing import joint, order_conflicts
         self.assertEqual(order_conflicts([]), 0)
         self.assertEqual(order_conflicts([0, 0, 1, 1, 3]), 0)
         self.assertEqual(order_conflicts([0, 2, 2, 1, 1, 1, 3]), 2)
@@ -154,7 +154,7 @@ class TranscriptOrderTests(unittest.TestCase):
 
 class BeamRetimeTests(unittest.TestCase):
     def test_retiming_preserves_source_spans_and_restores_unsupported_group(self):
-        from research.microphone_array.beam_retime import retime
+        from lab.experiments.microphone_array.beam_retime import retime
         mask = np.ones((6, 2), dtype=bool)
         n = 6*HOP + 27
         original = dict(samples=n, directions=2, groups=[
@@ -176,7 +176,7 @@ class BeamRetimeTests(unittest.TestCase):
             retime(original, trimmed, trimmed)
 
     def test_protect_spans_keeps_a_short_reply_after_a_pause(self):
-        from research.microphone_array.beam_retime import retime
+        from lab.experiments.microphone_array.beam_retime import retime
         original = np.zeros((8, 2), dtype=bool)
         original[[0, 1, 2, 6], 0] = True
         meta = dict(samples=8*HOP, directions=2, groups=[
@@ -192,14 +192,14 @@ class BeamRetimeTests(unittest.TestCase):
 
 class PlaybackSeekTests(unittest.TestCase):
     def test_offsets_skip_silence_only_for_active_clock(self):
-        from research.microphone_array.beam_seek import estimate
+        from lab.experiments.microphone_array.beam_seek import estimate
         g = dict(text="甲乙，丙丁", spans=[[0, RATE], [3*RATE, 4*RATE]])
         self.assertEqual(estimate(g, 2), dict(group=0, uniform=2, active=3))
         with self.assertRaisesRegex(ValueError, "offset"):
             estimate(g, 4)
 
     def test_missed_prefix_and_cross_group_match_remain_in_denominator(self):
-        from research.microphone_array.beam_seek import seek, summary
+        from lab.experiments.microphone_array.beam_seek import seek, summary
         words = [dict(speaker="a", start=i, end=i+1, text=s)
                  for i, s in enumerate(("短", "甲乙丙丁戊己", "庚辛壬癸子丑", "寅卯辰巳午未"))]
         ref = dict(words=words)

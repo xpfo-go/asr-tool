@@ -2,7 +2,7 @@
 set -euo pipefail
 
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-build_dir="${1:-.cache/build/install-test}"
+build_dir="${1:-$(python3 "$source_dir/tools/dev" path)}"
 install_dir="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-install.XXXXXX")"
 trap 'rm -rf "$install_dir"' EXIT
 
@@ -59,7 +59,8 @@ if [[ ! -s "$install_dir/bin/THIRD_PARTY_NOTICES.txt" ]]; then
   exit 1
 fi
 
-version_output="$($expected_bin --version)"
+"$expected_bin" models list | grep 'native-meeting' >/dev/null
+version_output="$("$expected_bin" --version)"
 expected_version="$(sed -n 's/^ASR_APP_VERSION:INTERNAL=//p' "$build_dir/CMakeCache.txt")"
 expected_output="asr-tool ${expected_version}"
 

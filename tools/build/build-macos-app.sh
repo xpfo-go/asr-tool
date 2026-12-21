@@ -1,17 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/../.." && pwd)"
-build_dir="${1:-$repo_dir/.cache/build/macos-app}"
+build_dir="${1:-$(python3 "$repo_dir/tools/dev" path)}"
+scratch="$build_dir/swift"
+mkdir -p "$build_dir"
 app_dir="$build_dir/ASR Dictation.app"
 bundle_id=com.asrtool.dictation
-trial_root="${ASR_FILE_TRIAL_QWEN_HOME:-}"
-if [[ -n "$trial_root" ]]; then
-    if [[ "$trial_root" != /* || ! -x "$trial_root/venv/bin/python" || ! -r "$trial_root/asr/qwen_task.py" || ! -r "$trial_root/model/model.safetensors" ]]; then
-        echo "ASR_FILE_TRIAL_QWEN_HOME must point to an absolute local Qwen setup." >&2
-        exit 1
-    fi
+files_only="${ASR_FILES_ONLY:-0}"
+if [[ "$files_only" == 1 ]]; then
     app_dir="$build_dir/ASR 文件转写.app"
-    bundle_id=com.asrtool.filetrial
+    bundle_id=com.asrtool.files
 fi
 cmake_args=(-S "$repo_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF)
 if [[ -n "${ASR_SHERPA_ROOT:-}" ]]; then
@@ -61,7 +59,7 @@ if [[ "${ASR_RUN_TESTS:-0}" == 1 ]]; then
     # The desktop engine is intentionally excluded from the default target.
     # Build the two shipped helpers explicitly after the test gate.
     cmake --build "$build_dir" --target asr_desktop_service asr_tool --parallel 4
-    swift test --package-path "$repo_dir/apps/macos" --configuration release
+    swift test --scratch-path "$scratch" --package-path "$repo_dir/src/apps/macos" --configuration release
 else
     cmake --build "$build_dir" --target asr_desktop_service asr_tool --parallel 4
 fi
@@ -73,14 +71,20 @@ for helper in "$build_dir/asr_desktop_service" "$build_dir/asr-tool"; do
         exit 1
     fi
 done
-swift build --package-path "$repo_dir/apps/macos" -c release
+swift build --scratch-path "$scratch" --package-path "$repo_dir/src/apps/macos" -c release
+# Build a fresh bundle so retired payloads cannot enter a later release.
+previous=""
+if [[ -e "$app_dir" || -L "$app_dir" ]]; then
+    previous="$(mktemp -d "$build_dir/previous-app.XXXXXXXX")"
+    mv "$app_dir" "$previous/"
+fi
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 swift "$repo_dir/tools/build/generate-macos-icon.swift" "$build_dir/AppIcon.iconset"
 iconutil -c icns "$build_dir/AppIcon.iconset" -o "$app_dir/Contents/Resources/AppIcon.icns"
-cp "$repo_dir/apps/macos/.build/release/ASRDictation" "$app_dir/Contents/MacOS/ASRDictation"
+cp "$scratch/release/ASRDictation" "$app_dir/Contents/MacOS/ASRDictation"
 cp "$build_dir/asr_desktop_service" "$app_dir/Contents/MacOS/asr-engine"
 cp "$build_dir/asr-tool" "$app_dir/Contents/MacOS/asr-tool"
-cp "$repo_dir/apps/macos/Info.plist" "$app_dir/Contents/Info.plist"
+cp "$repo_dir/src/apps/macos/Info.plist" "$app_dir/Contents/Info.plist"
 plist="$app_dir/Contents/Info.plist"
 version="$(sed -n 's/^ASR_APP_VERSION:INTERNAL=//p' "$build_dir/CMakeCache.txt")"
 [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-rc\.([0-9]+))?($|-) ]] || {
@@ -92,16 +96,18 @@ build_number="${BASH_REMATCH[3]:-1}"
 plutil -replace CFBundleShortVersionString -string "$short_version" "$plist"
 plutil -replace CFBundleVersion -string "$build_number" "$plist"
 plutil -insert ASRVersion -string "$version" "$plist"
-if [[ -n "$trial_root" ]]; then
+if [[ "$files_only" == 1 ]]; then
     plutil -replace CFBundleIdentifier -string "$bundle_id" "$plist"
     plutil -replace CFBundleDisplayName -string 'ASR 文件转写' "$plist"
     plutil -replace CFBundleName -string 'ASR 文件转写' "$plist"
-    plutil -insert ASRFileDraftHome -string "$trial_root" "$plist"
+    plutil -insert ASRFilesOnly -bool true "$plist"
     plutil -remove LSUIElement "$plist"
     plutil -remove NSMicrophoneUsageDescription "$plist"
 fi
+resources="$app_dir/Contents/Resources/asr-resources"
+ditto "$build_dir/asr-resources" "$resources"
 cp "$repo_dir/docs/06-licensing/THIRD_PARTY_NOTICES.txt" "$app_dir/Contents/Resources/"
-install -m 644 "$repo_dir/apps/macos/.build/checkouts/TOMLDecoder/LICENSE.md" "$app_dir/Contents/Resources/TOMLDecoder-LICENSE.md"
+install -m 644 "$scratch/checkouts/TOMLDecoder/LICENSE.md" "$app_dir/Contents/Resources/TOMLDecoder-LICENSE.md"
 chmod +x "$app_dir/Contents/MacOS/ASRDictation" "$app_dir/Contents/MacOS/asr-engine" "$app_dir/Contents/MacOS/asr-tool"
 signing_identity="${ASR_CODESIGN_IDENTITY:-}"
 if [[ -z "$signing_identity" ]]; then
@@ -118,4 +124,7 @@ else
 fi
 codesign --verify --deep --strict "$app_dir"
 env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "$app_dir/Contents/MacOS/asr-tool" --version >/dev/null
+if [[ -n "${previous:-}" ]]; then
+    rm -rf -- "$previous"
+fi
 printf '%s\n' "$app_dir"

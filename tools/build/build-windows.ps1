@@ -4,8 +4,9 @@
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$BuildDir = Join-Path $ProjectRoot ".cache/build/windows"
-$InstallDir = Join-Path $ProjectRoot "dist\windows-x86_64"
+$BuildDir = python (Join-Path $ProjectRoot "tools/dev") path
+$ReleaseRoot = if ($env:ASR_RELEASE_HOME) { $env:ASR_RELEASE_HOME } else { Join-Path $HOME "Developer/asr-tool-releases" }
+$InstallDir = Join-Path $ReleaseRoot "windows-x86_64"
 
 function info($msg) { Write-Host "[INFO] $msg" }
 function error($msg) { Write-Host "[ERROR] $msg" -ForegroundColor Red }

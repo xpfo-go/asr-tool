@@ -1,9 +1,9 @@
 import unittest
 import numpy as np
 
-from evaluation.benchmarks.speechio_replay import blocks, replay, repeated_frames
-from evaluation.validation.split_guard import check_splits
-from research.dictation.replay_diagnostic import LARGE_ID, validate_decoder
+from lab.benchmarks.speechio_replay import blocks, replay, repeated_frames
+from lab.validation.split_guard import check_splits
+from lab.experiments.dictation.replay_diagnostic import LARGE_ID, validate_decoder
 
 
 class SpeechIOTests(unittest.TestCase):

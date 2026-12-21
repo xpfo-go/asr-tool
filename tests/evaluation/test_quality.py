@@ -1,8 +1,8 @@
 import unittest
 
-from research.recognition.offline_consensus import repair
-from research.recognition.offline_spacing import restore_spacing
-from evaluation.metrics.quality import compare, review
+from lab.experiments.recognition.offline_consensus import repair
+from lab.experiments.recognition.offline_spacing import restore_spacing
+from lab.metrics.quality import compare, review
 
 
 class QualityTests(unittest.TestCase):
@@ -67,14 +67,14 @@ class QualityTests(unittest.TestCase):
 
 class OverlapDiagnosisTests(unittest.TestCase):
     def test_repeat_screen_reports_without_mutating_speech(self):
-        from research.meetings.overlap_errors import repetition_flags
+        from lab.experiments.meetings.overlap_errors import repetition_flags
         window = dict(start=2, end=5, result=dict(text="就是，" * 12))
         self.assertEqual(repetition_flags([window]), [dict(start=2, end=5, period=2, characters=24)])
         self.assertEqual(window["result"]["text"], "就是，" * 12)
         self.assertEqual(repetition_flags([dict(window, result=dict(text="对对对，明天再讨论。"))]), [])
 
     def test_retry_coverage_requires_exact_samples_and_completed_generation(self):
-        from research.meetings.overlap_errors import check_coverage
+        from lab.experiments.meetings.overlap_errors import check_coverage
         w = dict(start=0, end=1, samples=16000, generation_tokens=8, token_budget=10, retried=True)
         tail = dict(w, start=1, end=2, retried=False)
         self.assertEqual(check_coverage([w, tail], 32000)["retried_windows"], 1)
@@ -83,14 +83,14 @@ class OverlapDiagnosisTests(unittest.TestCase):
                 check_coverage(windows, 32000)
 
     def test_full_utterance_deletion_excludes_short_interjections_and_partial_matches(self):
-        from research.meetings.overlap_errors import diagnose
+        from lab.experiments.meetings.overlap_errors import diagnose
         words = [dict(speaker="a", start=i, end=i+1, text=t)
                  for i, t in enumerate(["甲乙丙丁戊己", "嗯", "一二三四五六"])]
         ref = dict(words=words, turns=words, text=" ".join(w["text"] for w in words))
         self.assertEqual(diagnose(ref, "一")["long_units"]["none"], dict(units=2, fully_deleted=1))
 
     def test_overlap_uses_union_and_ignores_same_speaker(self):
-        from research.meetings.overlap_errors import overlap_group
+        from lab.experiments.meetings.overlap_errors import overlap_group
         word = dict(speaker="a", start=0, end=10)
         other = dict(speaker="b", start=2, end=6)
         self.assertEqual(overlap_group(word, [word]), "none")
@@ -98,7 +98,7 @@ class OverlapDiagnosisTests(unittest.TestCase):
         self.assertEqual(overlap_group(word, [other, dict(other, start=4, end=7)]), "majority")
 
     def test_reference_deletions_and_unassigned_insertions(self):
-        from research.meetings.overlap_errors import diagnose
+        from lab.experiments.meetings.overlap_errors import diagnose
         words = [dict(speaker="a", start=0, end=2, text="甲乙"),
                  dict(speaker="b", start=1, end=2, text="丙丁")]
         ref = dict(words=words, turns=words, text="甲乙 丙丁")
@@ -111,7 +111,7 @@ class OverlapDiagnosisTests(unittest.TestCase):
 class BilingualGuardTests(unittest.TestCase):
     def test_single_model_rechecks_only_english_on_identical_audio(self):
         from types import SimpleNamespace
-        from research.recognition.mixed_guard import LARGE_ID
+        from lab.experiments.recognition.mixed_guard import LARGE_ID
         from mixed_qwen import single_model_draft, attach_alternatives
         calls = []
         rows = [("Chinese", "纯中文"), ("English", "英文 and 中文"), ("French", "bonjour"),
@@ -148,7 +148,7 @@ class BilingualGuardTests(unittest.TestCase):
         self.assertFalse(result["checks"][1]["replaced"])
 
     def test_requires_mixed_backup_and_complete_script_loss(self):
-        from research.recognition.mixed_guard import choose
+        from lab.experiments.recognition.mixed_guard import choose
         backup = "我们介绍下一季度工作进展以及 project management tools"
         self.assertEqual(choose("Today we introduce the tools", backup), (backup, "missing_han"))
         self.assertEqual(choose("今天介绍工具", backup), (backup, "missing_latin"))
@@ -157,7 +157,7 @@ class BilingualGuardTests(unittest.TestCase):
         self.assertEqual(choose("tools", "今天给大家介绍下一季度的工作进展"), ("tools", None))
 
     def test_never_mix_different_time_intervals(self):
-        from research.recognition.mixed_guard import select, LARGE_ID, Q8_ID
+        from lab.experiments.recognition.mixed_guard import select, LARGE_ID, Q8_ID
         window = dict(start=0, end=2, samples=32000, result=dict(text="test"))
         primary = dict(model=LARGE_ID, windows=[window])
         alternate = dict(model=Q8_ID, windows=[dict(window, end=3)])
@@ -167,7 +167,7 @@ class BilingualGuardTests(unittest.TestCase):
             select(primary, dict(alternate, windows=[]))
 
     def test_selective_backup_preserves_original_and_interval(self):
-        from research.recognition.mixed_guard import review as review_mixed, LARGE_ID, Q8_ID
+        from lab.experiments.recognition.mixed_guard import review as review_mixed, LARGE_ID, Q8_ID
         one = dict(start=0, end=1, samples=16000, result=dict(text="中文 and English"))
         two = dict(start=1, end=2, samples=16000, result=dict(text="only English"))
         primary = dict(model=LARGE_ID, settings=dict(language="auto"), duration=2, windows=[one, two])

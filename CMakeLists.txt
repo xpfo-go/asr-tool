@@ -100,9 +100,10 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux") OR WIN32)
 endif()
 
 FetchContent_MakeAvailable(whisper)
-include(cmake/sherpa.cmake)
+include(tools/cmake/resources.cmake)
+include(tools/cmake/sherpa.cmake)
 if(APPLE AND SHERPA_ARCHITECTURE STREQUAL "arm64")
-    include(cmake/whisper_reuse.cmake)
+    include(tools/cmake/whisper_reuse.cmake)
 endif()
 
 # ============================================================
@@ -110,40 +111,40 @@ endif()
 # ============================================================
 # Only portable decisions and value types. Product and evaluation share these objects.
 add_library(asr_rules OBJECT
-    modules/dictation/live_review.cpp
-    modules/correction/review.cpp
-    modules/meetings/assignment.cpp
-    modules/transcription/windows.cpp
-    modules/transcripts/assembly.cpp
-    modules/transcripts/text.cpp)
+    src/domains/dictation/live_review.cpp
+    src/domains/correction/review.cpp
+    src/domains/meetings/assignment.cpp
+    src/domains/transcription/windows.cpp
+    src/domains/transcripts/assembly.cpp
+    src/domains/transcripts/text.cpp)
 target_include_directories(asr_rules PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(asr_rules PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>)
 
 set(ASR_FILE_SOURCES
-    adapters/media/audio.cpp
-    modules/transcription/transcriber.cpp
-    modules/transcription/speech_detector.cpp
-    modules/transcription/vad.cpp
-    adapters/recognition/whisper/whisper_decoder.cpp
-    adapters/speakers/sherpa/diarizer.cpp
-    modules/meetings/speaker_refinement.cpp
+    src/adapters/media/audio.cpp
+    src/domains/transcription/transcriber.cpp
+    src/domains/transcription/speech_detector.cpp
+    src/domains/transcription/vad.cpp
+    src/adapters/recognition/whisper/whisper_decoder.cpp
+    src/adapters/speakers/sherpa/diarizer.cpp
+    src/domains/meetings/speaker_refinement.cpp
     $<TARGET_OBJECTS:asr_rules>)
 set(ASR_ENGINE_SOURCES
     ${ASR_FILE_SOURCES}
-    adapters/platform/platform.cpp
-    modules/models/model_manager.cpp
-    modules/transcripts/output.cpp
-    modules/dictation/live.cpp
-    adapters/recognition/zipformer/streaming.cpp)
-add_executable(${ASR_TARGET_NAME} apps/cli/main.cpp ${ASR_ENGINE_SOURCES})
+    src/adapters/platform/platform.cpp
+    src/domains/models/model_manager.cpp
+    src/domains/transcripts/output.cpp
+    src/domains/dictation/live.cpp
+    src/adapters/recognition/zipformer/streaming.cpp)
+add_executable(${ASR_TARGET_NAME} src/apps/cli/main.cpp ${ASR_ENGINE_SOURCES})
 
 if(APPLE)
-    target_sources(${ASR_TARGET_NAME} PRIVATE adapters/platform/live_capture.mm)
-    set_source_files_properties(adapters/platform/live_capture.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(${ASR_TARGET_NAME} PRIVATE src/adapters/platform/live_capture.mm)
+    set_source_files_properties(src/adapters/platform/live_capture.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
-    target_sources(${ASR_TARGET_NAME} PRIVATE adapters/platform/live_capture.cpp)
+    target_sources(${ASR_TARGET_NAME} PRIVATE src/adapters/platform/live_capture.cpp)
 endif()
 
 set_target_properties(${ASR_TARGET_NAME} PROPERTIES
@@ -207,7 +208,7 @@ install(FILES docs/06-licensing/THIRD_PARTY_NOTICES.txt DESTINATION bin)
 
 if(APPLE)
     add_executable(asr_desktop_service EXCLUDE_FROM_ALL
-        apps/engine/desktop_service.cpp adapters/recognition/qwen/qwen_live.cpp adapters/platform/live_capture.mm
+        src/apps/engine/desktop_service.cpp src/adapters/recognition/qwen/qwen_live.cpp src/adapters/platform/live_capture.mm
         ${ASR_ENGINE_SOURCES})
     target_include_directories(asr_desktop_service PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(asr_desktop_service PRIVATE whisper asr_sherpa
@@ -219,14 +220,14 @@ endif()
 include(CTest)
 if(APPLE)
     find_package(SQLite3 3.38 REQUIRED)
-    add_library(asr_file_tasks STATIC adapters/persistence/sqlite/file_task_store.cpp)
+    add_library(asr_file_tasks STATIC src/adapters/persistence/sqlite/file_task_store.cpp)
     target_include_directories(asr_file_tasks PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(asr_file_tasks PRIVATE SQLite::SQLite3)
     target_compile_options(asr_file_tasks PRIVATE -Wall -Wextra -Wpedantic)
-    target_sources(${ASR_TARGET_NAME} PRIVATE apps/cli/file_task_command.cpp
-        apps/engine/file_task_runner.cpp adapters/platform/worker_process.cpp)
+    target_sources(${ASR_TARGET_NAME} PRIVATE src/apps/cli/file_task_command.cpp
+        src/apps/engine/file_task_runner.cpp src/adapters/platform/worker_process.cpp)
     target_link_libraries(${ASR_TARGET_NAME} PRIVATE asr_file_tasks)
 endif()
 if(BUILD_TESTING)
-    include(cmake/tests.cmake)
+    include(tools/cmake/tests.cmake)
 endif()

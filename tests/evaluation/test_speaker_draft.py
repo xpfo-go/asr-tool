@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from threading import Event
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapters/recognition/qwen"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"))
 try:
     import speaker_review
     from speaker_draft import analyze_draft, attach_speakers, background_analysis, labels, paragraphs_for

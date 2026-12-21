@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")" && pwd -P)"
+app="$root/ASR 文件转写.app"
+cli="$app/Contents/MacOS/asr-tool"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export PYTHONDONTWRITEBYTECODE=1
+case "${1:-}" in
+    task|models|--version|--help)
+        exec "$cli" "$@"
+        ;;
+    mcp)
+        shift
+        if [[ "${ASR_OFFLINE:-0}" == 1 || "${HF_HUB_OFFLINE:-0}" == 1 ]]; then export UV_OFFLINE=1; fi
+        exec uv run --script "$app/Contents/Resources/asr-resources/agent.py" --asr "$cli" "$@"
+        ;;
+    verify)
+        cd "$root"
+        codesign --verify --deep --strict "$app"
+        shasum -a 256 --check --quiet SHA256SUMS
+        "$cli" models verify transcription
+        "$cli" models ensure transcription --offline
+        ffmpeg -version >/dev/null
+        ffprobe -version >/dev/null
+        echo '文件版签名、资源清单、共享模型与 FFmpeg 检查通过。'
+        ;;
+    *)
+        echo 'Usage: asr-file verify | models ... | task ... | mcp [TRANSCRIPT ...] [--audio RECORDING] [--task ID]' >&2
+        exit 2
+        ;;
+esac

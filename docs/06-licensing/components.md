@@ -1,7 +1,14 @@
 # Third-Party Components
 
-The project links these components; model files are downloaded separately during
-explicit preparation and are not included in the repository.
+Models are downloaded separately on first use or during explicit preparation.
+The repository and application archives contain scripts and a [pinned registry](../../src/domains/models/registry/models.json).
+The model cards for the MLX Community [1.7B](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit),
+[0.6B](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit) and
+[forced aligner](https://huggingface.co/mlx-community/Qwen3-ForcedAligner-0.6B-8bit)
+exports list Apache-2.0. For experimental subtitle translation, Helsinki-NLP lists
+[English to Chinese](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) under Apache-2.0
+and [Chinese to English](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 | Component | Version/model | License | Source |
 |---|---|---|---|
@@ -21,14 +28,13 @@ explicit preparation and are not included in the repository.
 | simple-sentencepiece | v0.7 | Apache-2.0 | https://github.com/pkufool/simple-sentencepiece |
 
 Apple Silicon builds apply the language encoder reuse patch to a copy of
-Whisper's `whisper.cpp` in the CMake build directory. [Patch](../../cmake/whisper-reuse-language-encoder.patch)
+Whisper's `whisper.cpp` in the CMake build directory. [Patch](../../tools/cmake/whisper-reuse-language-encoder.patch)
 
 The Pyannote export includes a LICENSE, preserved as `segmentation-LICENSE` in
 the model directory. Voice embeddings are computed locally and are not saved.
 Full license texts, copyrights, and ONNX Runtime's dependency notices are in
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). CMake installs that file next
-to the executable. Linux and Windows archives include it; the macOS binary has
-a companion release asset which the installer downloads alongside it.
+to the executable. All CLI archives include it. Both Mac apps carry a copy in Resources.
 
 ## Local speaker review
 
@@ -56,9 +62,9 @@ exposes only those files to the loader. No upstream Python files are needed.
 The optional Mac X-ASR mode uses the
 [X-ASR-zh-en model](https://huggingface.co/GilgameshWind/X-ASR-zh-en)
 ([source](https://github.com/Gilgamesh-J/X-ASR), model card lists Apache-2.0).
-`tools/setup/setup-x-asr.sh` fetches the
+The model manager fetches the
 [sherpa-onnx 480 ms punctuated INT8 export](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2)
-only when explicitly run without an archive argument. SHA-256 is
+on demand. For manual imports with `tools/setup/setup-x-asr.sh`, the archive SHA-256 is
 `fa5f63d618e5a01526e275a358bb7772e403f84808a4769fba52cffd8160bf74`.
 The app checks all four runtime files at startup in this mode. No weights
 are included with the application.
@@ -68,15 +74,10 @@ The default live recognizer downloads five files directly from
 at revision `98590b7ed6443e77b714204da2757d75e1a642f4`: the int8 encoder and
 joiner, FP32 decoder, `tokens.txt`, and `bpe.vocab`. It uses the existing native
 sherpa runtime; no model weights are included in the binary or Git release.
-Evaluation manifests fingerprint the actual files. Preparation checks sizes
-and uses HTTPS, but does not provide cryptographic integrity verification.
-
-The runtime's Apache-2.0 license must not be interpreted as a grant for all
-separately downloaded weights. The export's model-card/license could not be
-retrieved during the RC audit, so its commercial weight-redistribution terms
-remain unverified. This RC does not claim those rights or redistribute the
-weights. Model provenance and redistribution clearance remain release work
-before a commercial deployment.
+Managed downloads verify file sizes and SHA-256 hashes. The bilingual and
+[English](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26)
+Zipformer model cards list Apache-2.0. Review upstream licensing separately
+before redistributing any model weights.
 
 ## Developer Experiments
 
@@ -97,7 +98,7 @@ A subsequent file-profile build uses the product-pinned 1.28.2 static library
 and reproduces the complete AMI screen's score. The product pin is unchanged.
 
 The C++ cache implementation adapts NVIDIA NeMo's Apache-2.0
-`nemo/collections/asr/modules/sortformer_modules.py`, retrieved on 2026-10-16
+`nemo/collections/asr/src/domains/sortformer_modules.py`, retrieved on 2026-10-16
 from the upstream main branch through jsDelivr. Its inspected SHA-256 is
 `ead9804248b45153a1abfbe54ba67fab3c1d418da904f025ade5500168e7ee7c`.
 The inspected feature reference, `nemo/collections/asr/parts/preprocessing/features.py`,

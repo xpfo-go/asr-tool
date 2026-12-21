@@ -1,0 +1,15 @@
+{
+  "corpus": "ascend-mixed",
+  "cases": "ascend-*-mixed-dev",
+  "license": "See CAiRE ASCEND terms",
+  "sources": {
+    "ascend-validation.parquet": {
+      "url": "https://huggingface.co/datasets/CAiRE/ASCEND/resolve/737e9800ae31be9932ba8464c80366559bd28424/main/validation-00000-of-00001.parquet",
+      "sha256": "3bdec53d2abfd3dd4f0d86a6df4e27e60f20660edc9b66055ae0ef8ec05cf7e2"
+    },
+    "ascend-test.parquet": {
+      "url": "https://huggingface.co/datasets/CAiRE/ASCEND/resolve/737e9800ae31be9932ba8464c80366559bd28424/main/test-00000-of-00001.parquet",
+      "sha256": "a4c81d2b5ed6124f052089a695972808c16e0ce0c365ec9773c5d1a8fcf043a7"
+    }
+  }
+}

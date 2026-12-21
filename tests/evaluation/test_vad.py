@@ -1,7 +1,7 @@
 import unittest
 from argparse import Namespace
 
-from evaluation.benchmarks.vad import run, speech_coverage
+from lab.benchmarks.vad import run, speech_coverage
 
 
 class SpeechCoverageTest(unittest.TestCase):

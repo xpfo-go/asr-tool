@@ -1,0 +1,126 @@
+#include "src/apps/cli/file_task_command.hpp"
+
+#include "src/adapters/speakers/sherpa/diarizer.hpp"
+#include "src/domains/models/model_manager.hpp"
+#include "src/adapters/recognition/zipformer/streaming.hpp"
+
+#include <whisper.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <charconv>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <string_view>
+
+namespace asr::tasks {
+namespace {
+
+// Private child of the network-denied MLX worker. Read the very same mono
+// PCM used by the aligner rather than decoding the recording a second time.
+int process_pcm(std::string_view length, bool bilingual) {
+    int count = 0;
+    const auto end = length.data() + length.size();
+    const auto parsed = std::from_chars(length.data(), end, count);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || count <= 0) return 1;
+    if (bilingual && count > 60 * LIVE_SAMPLE_RATE) return 1;
+    std::vector<float> audio;
+    float block[16384];
+    while (audio.size() < static_cast<size_t>(count)) {
+        const size_t n = std::min(std::size(block), static_cast<size_t>(count) - audio.size());
+        if (!std::cin.read(reinterpret_cast<char*>(block), n * sizeof(float))) return 1;
+        if (!std::all_of(block, block + n, [](float sample) { return std::isfinite(sample); })) return 1;
+        audio.insert(audio.end(), block, block + n);
+    }
+    if (std::cin.peek() != EOF) return 1;
+
+    std::string error, model;
+    const auto directory = get_default_model_path().parent_path();
+    if (bilingual) {
+        StreamingModel recognizer(directory / STREAMING_MODEL_DIRECTORY, "");
+        LiveReviewQueue queue([](const auto&) { return LiveReviewResult{}; }, [](const auto&) {});
+        StreamingTranscriber stream(recognizer, queue, [](const LiveEvent& event) {
+            if (event.reason == "endpoint") std::cout << event.text << '\n';
+        });
+        stream.push(audio.data(), audio.size());
+        stream.finish();
+        queue.finish();
+        return std::cout.flush() ? 0 : 1;
+    }
+    auto turns = diarize(audio, directory, error, model, [](size_t done, size_t total) {
+        std::cout << "progress " << done << ' ' << total << std::endl;
+    }, /*check_single_speaker=*/true);
+    if (turns.empty()) return 3;
+    refine_diarization(audio, directory, turns, error);
+    std::cout << "model " << model << '\n' << std::setprecision(15);
+    for (const auto& turn : turns) {
+        std::cout << "turn " << turn.start_ms / 1000 << ' ' << turn.end_ms / 1000
+                  << ' ' << turn.speaker << ' ' << turn.confidence << '\n';
+    }
+    return std::cout.flush() ? 0 : 1;
+}
+
+}  // namespace
+
+int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
+                          const CancellationCheck& cancelled) {
+    const std::string operation = argc >= 3 ? argv[2] : "";
+    if (operation == "_speaker-vectors" && argc == 4) {
+        const std::string_view arg(argv[3]);
+        size_t count = 0;
+        const auto end = arg.data() + arg.size();
+        const auto parsed = std::from_chars(arg.data(), end, count);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || count == 0 || count > 4096) return 1;
+        return stream_speaker_vectors(get_default_model_path().parent_path(), count,
+                                      std::cin, std::cout) ? 0 : 3;
+    }
+    if (operation == "_speaker-turns" && argc == 4) return process_pcm(argv[3], false);
+    if (operation == "_bilingual-preview" && argc == 4) return process_pcm(argv[3], true);
+    const bool run = operation == "run";
+    bool valid = argc >= 4, stream_progress = false;
+    OutputFormat result_format = OutputFormat::Json;
+    FileOptions options;
+    if (run) {
+        for (int i = 4; i < argc; ++i) {
+            const std::string option = argv[i];
+            if (option == "--no-speakers") options.no_speakers = true;
+            else if (option == "--check-facts") options.check_facts = true;
+            else if (option == "--qwen") options.qwen = true;
+            else if (option == "--qwen-meeting") options.meeting = true;
+            else if (option == "--progress") stream_progress = true;
+            else if ((option == "-p" || option == "--prompt") && i + 1 < argc) options.prompt = argv[++i];
+            else if ((option == "-l" || option == "--language") && i + 1 < argc) {
+                options.language = argv[++i];
+            }
+            else { valid = false; break; }
+        }
+    } else if (operation == "retry" && argc == 5 && std::string_view(argv[4]) == "--progress") {
+        stream_progress = true;
+    } else if (operation == "result" && argc == 6 &&
+               (std::string_view(argv[4]) == "-f" || std::string_view(argv[4]) == "--format")) {
+        const std::string_view format = argv[5];
+        if (format == "srt") result_format = OutputFormat::Srt;
+        else if (format == "vtt") result_format = OutputFormat::Vtt;
+        else valid = format == "json";
+    } else {
+        valid = argc == 4;
+    }
+    if ((!run && operation != "retry" && operation != "status" &&
+         operation != "cancel" && operation != "result") || !valid) {
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--qwen | --qwen-meeting] [--check-facts] [--progress]\n"
+                     "       asr-tool task {status|cancel} TASK_ID\n"
+                     "       asr-tool task retry TASK_ID [--progress]\n"
+                     "       asr-tool task result TASK_ID [-f json|srt|vtt]\n"
+                     "       --qwen-meeting: local MLX draft with experimental anonymous speaker labels and alignment.\n"
+                     "       --qwen: local MLX draft without speakers or prompt (default zh; auto, zh, en, zh-en).\n";
+        return operation.empty() || operation == "--help" ? 0 : 1;
+    }
+    if (const auto error = options.error([](const char* code) { return whisper_lang_id(code) >= 0; })) {
+        std::cerr << "[ERROR] " << *error << '\n';
+        return 1;
+    }
+    return run_file_task(operation, argv[3], options, stream_progress, result_format, fingerprint, cancelled);
+}
+
+}  // namespace asr::tasks

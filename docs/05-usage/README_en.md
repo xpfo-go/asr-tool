@@ -18,7 +18,7 @@ Built on whisper.cpp, Silero VAD, and sherpa-onnx. The default ASR model is `ggm
 
 ## Dependencies
 
-- Required: `ffmpeg` and prepared local models
+- Install FFmpeg, Python 3 and uv.
 - Model preparation requires `curl` and `tar`. Preparing the encoder for an experimental Core ML build also requires `unzip`.
 - Install `ffmpeg`: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, Windows `choco install ffmpeg`
 
@@ -41,8 +41,8 @@ The installer automatically:
 - The selector supports `Up/Down` to move, `Space` to toggle, `a` to toggle all, and `Enter` to confirm
 - Installs or updates each selected Skill directory to the GitHub `latest release`
 - Installs one shared binary at `~/.local/bin/asr-tool`
-- Reuses one shared model directory at `~/.cache/whisper/`
-- Prepares ASR, VAD, and speaker models during installation; inference works offline
+- Uses shared Hugging Face and asr-tool caches
+- Downloads missing models on first use. Prepared models work offline.
 - Tries to install `ffmpeg` automatically and falls back to manual instructions only if no package manager is available
 - Adds `~/.local/bin` to PATH automatically when needed
 
@@ -56,34 +56,14 @@ Notes:
 
 ## Model
 
-The installer prepares the models. After building from source, or when models are missing, run:
+Keep `asr-resources` beside the CLI. The two Mac apps carry their own scripts and share verified weights with the CLI. The Hub cache defaults to `~/.cache/huggingface/hub`. Other sources use `~/.cache/asr-tool/models`. Install uv for Hub downloads and the MLX runtime. Set `ASR_OFFLINE=1` after preparing the required profiles.
 
 ```bash
-asr-tool --prepare-models
+asr-tool models path
+asr-tool models status
+asr-tool models download native-meeting
+asr-tool models verify native-meeting
 ```
-
-Only model preparation downloads files. Transcription never downloads models or calls a cloud service. Copy the entire model directory to provision an offline machine.
-
-- Default model: `ggml-large-v3-turbo-q8_0.bin` (~800MB)
-- Live model: `streaming-zipformer-bilingual-zh-en-2023-02-20` (about 200MB), prepared by `--prepare-models`
-- Default directory: macOS/Linux `~/.cache/whisper/`, Windows `%USERPROFILE%\\.cache\\whisper\\`
-- Discovery strategy: prefer `ggml-large-v3-turbo-q8_0.bin`; if missing, auto-discover `ggml-large-v3*.bin` in the same directory
-- Additional models: `ggml-silero-v6.2.0.bin`, `segmentation.onnx`, and the default `3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`. Existing `wespeaker_en_voxceleb_resnet34_LM.onnx` files remain compatible.
-- Pass `-m /path/to/models` for both preparation and transcription to use a custom directory
-
-Manual download (macOS/Linux):
-```bash
-mkdir -p ~/.cache/whisper && curl -fL -o ~/.cache/whisper/ggml-large-v3-turbo-q8_0.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
-```
-
-For a Core ML comparison build, configure with `-DASR_ENABLE_COREML=ON` and run `asr-tool --prepare-models` to prepare the encoder. To switch an existing Core ML build directory to Metal, reconfigure with `-DASR_ENABLE_COREML=OFF`.
-
-Manual download (Windows PowerShell):
-```powershell
-$dir = "$env:USERPROFILE\.cache\whisper"; New-Item -ItemType Directory -Force -Path $dir | Out-Null; curl.exe -fL -o "$dir\ggml-large-v3-turbo-q8_0.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
-```
-
----
 
 ## Usage
 
@@ -163,10 +143,11 @@ File transcription retains original and normalized PCM, requiring about 440MiB p
 ## Build and Test
 
 ```bash
-cmake -B .cache/build/native -DCMAKE_BUILD_TYPE=Release
-cmake --build .cache/build/native --parallel 4
-ctest --test-dir .cache/build/native --output-on-failure
-.cache/build/native/asr-tool --prepare-models
+tools/dev build
+tools/dev test
+"$(tools/dev path)/asr-tool" models status
+
+
 ```
 
 Build dependencies are pinned. Models are excluded from Git. See [third-party licenses](../06-licensing/components.md) and [local meeting validation and limitations](../04-testing/meeting-validation.md).

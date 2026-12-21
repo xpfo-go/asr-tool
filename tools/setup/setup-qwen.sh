@@ -33,7 +33,7 @@ model="$(cd "$2" && pwd -P)"
 aligner=""
 if [[ $# == 3 ]]; then aligner="$(cd "$3" && pwd -P)"; fi
 variant="$(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$venv/bin/python" -I -B - "$repo/adapters/recognition/qwen" "$model" "$aligner" "$mode" "$hints" <<'PY'
+  "$venv/bin/python" -I -B - "$repo/src/adapters/recognition/qwen" "$model" "$aligner" "$mode" "$hints" <<'PY'
 from importlib.metadata import version
 from pathlib import Path
 import sys
@@ -66,17 +66,17 @@ mkdir "$root/asr"
 ln -s "$venv" "$root/venv"
 ln -s "$model" "$root/model"
 if [[ -n "$aligner" ]]; then ln -s "$aligner" "$root/aligner"; fi
-cp "$repo/adapters/recognition/qwen/"{qwen_mlx,draft_archive,forced_qwen}.py "$root/asr/"
+cp "$repo/src/adapters/recognition/qwen/"{qwen_mlx,draft_archive,forced_qwen}.py "$root/asr/"
 if [[ "$mode" == live ]]; then
-  cp "$repo/adapters/recognition/qwen/qwen_live.py" "$root/asr/"
+  cp "$repo/src/adapters/recognition/qwen/qwen_live.py" "$root/asr/"
   printf 'Local Qwen live worker ready in %s\n' "$root"
   exit 0
 fi
-cp "$repo/tools/transcripts/paragraph_audio.py" "$root/asr/"
-if [[ "$variant" == large ]]; then cp "$repo/adapters/recognition/qwen/bilingual.py" "$root/asr/"; fi
+cp "$repo/src/domains/transcripts/paragraph_audio.py" "$root/asr/"
+if [[ "$variant" == large ]]; then cp "$repo/src/adapters/recognition/qwen/bilingual.py" "$root/asr/"; fi
 if [[ -n "$hints" ]]; then
-  cp "$repo/adapters/recognition/qwen/"{moss_meeting,overlap_hints}.py "$root/asr/"
+  cp "$repo/src/adapters/recognition/qwen/"{moss_meeting,overlap_hints}.py "$root/asr/"
   ln -s "$hints" "$root/overlap-model"
 fi
-cp "$repo/adapters/recognition/qwen/"{qwen_task,speaker_draft,speaker_review,fact_review,compare_drafts}.py "$root/asr/"
+cp "$repo/src/adapters/recognition/qwen/"{qwen_task,speaker_draft,speaker_review,fact_review,compare_drafts}.py "$root/asr/"
 printf 'Local Qwen draft worker ready in %s\n' "$root"

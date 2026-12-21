@@ -3,11 +3,11 @@ import unittest
 
 import numpy as np
 
-from research.microphone_array.beam_context import support_gain
-from research.microphone_array.beam_guard import conflicts
-from research.microphone_array.beam_misses import changes
-from research.microphone_array.beam_seek_tail import prefix_only, probe
-from research.microphone_array.beam_words import word_spans
+from lab.experiments.microphone_array.beam_context import support_gain
+from lab.experiments.microphone_array.beam_guard import conflicts
+from lab.experiments.microphone_array.beam_misses import changes
+from lab.experiments.microphone_array.beam_seek_tail import prefix_only, probe
+from lab.experiments.microphone_array.beam_words import word_spans
 
 
 class ContextTests(unittest.TestCase):
@@ -91,14 +91,14 @@ class CrossTalkTests(unittest.TestCase):
 
 class ExtensionTests(unittest.TestCase):
     def test_extra_audio_stops_at_same_direction_or_file_boundary(self):
-        from research.microphone_array.beam_extend import extensions
+        from lab.experiments.microphone_array.beam_extend import extensions
         groups = [dict(direction=0, spans=[[0, 16000]], starts=[.84]),
                   dict(direction=1, spans=[[16000, 20000]], starts=[.16]),
                   dict(direction=0, spans=[[18000, 24000]], starts=[.32])]
         self.assertEqual(extensions(groups, 25000), [2000, 5000, 1000])
 
     def test_no_extension_for_uncertain_or_contiguous_segments(self):
-        from research.microphone_array.beam_extend import extensions
+        from lab.experiments.microphone_array.beam_extend import extensions
         groups = [dict(direction=0, spans=[[0, 16000]], starts=[.96]),
                   dict(direction=0, spans=[[16000, 20000]], starts=None),
                   dict(direction=0, spans=[[24000, 32000]], starts=[.24])]
@@ -110,7 +110,7 @@ class ExtensionTests(unittest.TestCase):
 
 class TimeConstrainedTests(unittest.TestCase):
     def test_same_text_too_far_away_counts_as_deletion_and_insertion(self):
-        from research.microphone_array.beam_timed_text import constrained
+        from lab.experiments.microphone_array.beam_timed_text import constrained
         words = [dict(start=0., end=.32, speaker="A", text="你好")]
         groups = [dict(direction=0, spans=[[48000, 64000]], text="你好", starts=[0, .16])]
         strict = constrained(words, groups, 1)
@@ -118,7 +118,7 @@ class TimeConstrainedTests(unittest.TestCase):
         self.assertEqual(constrained(words, groups, 5)["errors"], 0)
 
     def test_spoken_characters_share_token_clock_and_keep_failed_groups(self):
-        from research.microphone_array.beam_timed_text import characters
+        from lab.experiments.microphone_array.beam_timed_text import characters
         groups = [dict(direction=0, spans=[[0, 16000]], text="API。", starts=[.16]*3),
                   dict(direction=1, spans=[[16000, 32000]], text="好的。", starts=None)]
         rows = list(characters(groups))
@@ -131,7 +131,7 @@ class TimeConstrainedTests(unittest.TestCase):
 
 class TailGateTests(unittest.TestCase):
     def test_weak_or_silent_direction_cannot_add_a_phrase(self):
-        from research.microphone_array.beam_tail_gate import decision
+        from lab.experiments.microphone_array.beam_tail_gate import decision
         old = dict(direction=1, text="开")
         trial = dict(text="开会了", spans=[[0, 400]])
         for amplitude, result in ((0., "weak"), (.49, "weak"), (.5, "take")):
@@ -140,7 +140,7 @@ class TailGateTests(unittest.TestCase):
         self.assertEqual(decision(old, trial, [], np.zeros((2, 10)), 0.), "weak")
 
     def test_novel_text_is_compared_with_peers_over_the_extended_span(self):
-        from research.microphone_array.beam_tail_gate import decision
+        from lab.experiments.microphone_array.beam_tail_gate import decision
         old = dict(direction=0, text="明天", spans=[[0, 100]])
         trial = dict(text="明天再开会", spans=[[0, 400]])
         peer = dict(text="明天再开会吗", direction=1, spans=[[200, 300]])
@@ -150,7 +150,7 @@ class TailGateTests(unittest.TestCase):
 
 class PooledCandidateTests(unittest.TestCase):
     def test_weight_rates_by_reference_characters_and_speaker_seconds(self):
-        from research.microphone_array.beam_candidate import aggregate
+        from lab.experiments.microphone_array.beam_candidate import aggregate
 
         def report(key, length, seconds):
             return dict(id=key, chronological=dict(length=length, errors=1), cp=dict(errors=1),
@@ -167,7 +167,7 @@ class PooledCandidateTests(unittest.TestCase):
 
 class NegationReviewTests(unittest.TestCase):
     def test_local_polarity_edit_is_visible_even_if_another_marker_is_added(self):
-        from research.microphone_array.beam_negation import removed
+        from lab.experiments.microphone_array.beam_negation import removed
         self.assertEqual(removed("不会的，你线上", "会的，你线上"), [0])
         self.assertEqual(removed("我没有，明天到。", "我有，明天不到。"), [1])
         self.assertEqual(removed("不想去", "不想去了"), [])

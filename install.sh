@@ -86,7 +86,7 @@ detect_os_arch() {
 
 release_asset_name() {
   case "$1/$2" in
-    macOS/arm64) printf '%s\n' 'asr-tool-macos-arm64' ;;
+    macOS/arm64) printf '%s\n' 'asr-tool-macos-arm64.zip' ;;
     Linux/x86_64) printf '%s\n' 'asr-tool-linux-x86_64.zip' ;;
     Windows/x86_64) printf '%s\n' 'asr-tool-windows-x86_64.zip' ;;
     *) die "No release asset available for $1/$2" ;;
@@ -118,7 +118,7 @@ model_cache_dir() {
       cache_root="$HOME/.cache"
     fi
   fi
-  printf '%s\n' "${cache_root%/}/whisper"
+  printf '%s\n' "${cache_root%/}/asr-tool/models"
 }
 
 choose_shell_rc_file() {
@@ -589,7 +589,9 @@ install_or_update_binary() (
   marker_tag="$(cat "$marker_path" 2>/dev/null || true)"
 
   if [[ "$marker_tag" == "$1" && -f "$install_dir/$binary_name" &&
-        -s "$install_dir/THIRD_PARTY_NOTICES.txt" ]]; then
+        -s "$install_dir/asr-resources/modelctl.py" &&
+        -s "$install_dir/asr-resources/domains/models/registry/models.json" &&
+        -s "$install_dir/asr-resources/resource.key" && -s "$install_dir/THIRD_PARTY_NOTICES.txt" ]]; then
     if [[ "$os_name" == 'Windows' ]]; then
       write_windows_shim "$install_dir"
     fi
@@ -604,20 +606,14 @@ install_or_update_binary() (
   extract_dir="$temp_dir/extracted"
   mkdir -p "$extract_dir"
 
-  if [[ "$asset_name" == *.zip ]]; then
-    archive_path="$temp_dir/$asset_name"
-    log "Downloading ${asset_name}"
-    download_file "$download_url" "$archive_path" || return 1
-    extract_zip_archive "$archive_path" "$extract_dir" || return 1
-  else
-    log "Downloading ${asset_name}"
-    download_file "$download_url" "$extract_dir/asr-tool" || return 1
-    download_file "$(release_download_url "$1" 'THIRD_PARTY_NOTICES.txt')" \
-      "$extract_dir/THIRD_PARTY_NOTICES.txt" || return 1
-  fi
-
-  [[ -s "$extract_dir/$binary_name" && -s "$extract_dir/THIRD_PARTY_NOTICES.txt" ]] ||
-    die 'Release payload is missing its binary or third-party notices'
+  archive_path="$temp_dir/$asset_name"
+  log "Downloading ${asset_name}"
+  download_file "$download_url" "$archive_path" || return 1
+  extract_zip_archive "$archive_path" "$extract_dir" || return 1
+  [[ -s "$extract_dir/$binary_name" && -s "$extract_dir/THIRD_PARTY_NOTICES.txt" &&
+     -s "$extract_dir/asr-resources/modelctl.py" && -s "$extract_dir/asr-resources/resource.key" &&
+     -s "$extract_dir/asr-resources/domains/models/registry/models.json" ]] ||
+    die 'Release payload is missing its binary, notices or model resources'
   if [[ "$os_name" == 'Windows' ]]; then
     write_windows_shim "$extract_dir"
   else
@@ -628,11 +624,6 @@ install_or_update_binary() (
   printf '%s\n' "$1" > "$marker_path"
   log "Installed shared binary into $install_dir"
 )
-
-ensure_model() {
-  log 'Preparing local ASR, VAD, speaker, and live models'
-  "$(binary_install_dir)/asr-tool" --prepare-models
-}
 
 run_with_privilege() {
   if [[ "$(id -u)" -eq 0 ]]; then
@@ -776,6 +767,12 @@ main() {
     [[ -n "$target_entry" ]] || continue
     targets+=("$target_entry")
   done <<< "$prompt_output"
+  if is_windows; then
+    command_exists python || die 'Python 3 is required for model preparation'
+  else
+    command_exists python3 || die 'Python 3 is required for model preparation'
+  fi
+  command_exists uv || log 'Install uv for automatic Hugging Face downloads and macOS MLX runtime setup.'
   ensure_path_configuration
   ensure_ffmpeg
 
@@ -786,12 +783,12 @@ main() {
   done
 
   install_or_update_binary "$latest_tag"
-  ensure_model
 
   printf '\nInstall complete.\n'
   printf '  Skills installed: %d\n' "${#targets[@]}"
   printf '  Shared binary: %s\n' "$(binary_install_dir)/asr-tool"
-  printf '  Shared model dir: %s\n' "$(model_cache_dir)"
+  printf '  Local model store: %s\n' "$(model_cache_dir)"
+  printf '  Run asr-tool models path to see the Hub cache. Missing models download on first use.\n'
   printf 'Open a new terminal or source your shell rc file if the PATH change is not visible yet.\n'
 }
 

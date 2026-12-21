@@ -2,7 +2,7 @@ import itertools
 import unittest
 
 from rapidfuzz.distance import Levenshtein
-from research.meetings.segment_oracle import compare, minimum_errors
+from lab.experiments.meetings.segment_oracle import compare, minimum_errors
 
 
 class SegmentOracleTest(unittest.TestCase):

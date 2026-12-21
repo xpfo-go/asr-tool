@@ -11,7 +11,7 @@ import unittest
 import wave
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "tools/transcripts" / "extract-paragraph.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "src/domains/transcripts" / "extract-paragraph.py"
 sys.path.insert(0, str(SCRIPT.parent))
 try:
     from paragraph_audio import probe_command, truncated_gapless_mp3

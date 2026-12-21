@@ -11,24 +11,24 @@ set -e
 d="$PWD/.cache/evaluation"
 py="$d/eval-venv312/bin/python"
 s="$d/spatial-new"
-"$py" research/microphone_array/spatial_meeting.py "$d" "$s"
+"$py" lab/experiments/microphone_array/spatial_meeting.py "$d" "$s"
 spatial_decode() {
   /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-    "$d/mlx-audio-venv/bin/python" research/microphone_array/spatial_decode.py \
+    "$d/mlx-audio-venv/bin/python" lab/experiments/microphone_array/spatial_decode.py \
     "$1" "$d/qwen3-asr-mlx-17/q8" > "$1/decode.jsonl"
 }
 spatial_batch() {
   local folder="$1"
   shift
-  "$py" research/microphone_array/spatial_meeting.py "$d" "$s" --prepare "$folder" "$@"
+  "$py" lab/experiments/microphone_array/spatial_meeting.py "$d" "$s" --prepare "$folder" "$@"
   spatial_decode "$folder"
-  "$py" research/microphone_array/spatial_score.py "$d" "$folder" "$@" > "$folder/scores.jsonl"
+  "$py" lab/experiments/microphone_array/spatial_score.py "$d" "$folder" "$@" > "$folder/scores.jsonl"
 }
 spatial_batch "$s/first"
 spatial_batch "$s/more" --followup
-"$py" research/microphone_array/spatial_continuous.py "$d" "$s/continuous" --source "$s"
+"$py" lab/experiments/microphone_array/spatial_continuous.py "$d" "$s/continuous" --source "$s"
 spatial_decode "$s/continuous"
-"$py" research/microphone_array/spatial_continuous.py "$d" "$s/continuous" > "$s/continuous/report.json"
+"$py" lab/experiments/microphone_array/spatial_continuous.py "$d" "$s/continuous" > "$s/continuous/report.json"
 ```
 
 **受控片段。** 以全员停顿超过 100 毫秒为界，保留 4 至 18 秒之间的发言组。按同一时刻最多 1、2、3 人发言分组，按达到该人数的累计时长降序，每场每组先取前两段，再取第 3 至 6 段。依赖人工标注选段和已知整场人数，两批来自同三场会议，只用于研究。分离器按整场的 512 毫秒音频块估计八路信号的两两相位差，聚类得到声源方向，选择方向最明确的块估计每个方向的空间协方差。对分离信号做维纳滤波、时频掩蔽和重叠相加。单声道和每个方向均用相同的模型、中文提示和解码参数。
@@ -42,13 +42,13 @@ spatial_decode "$s/continuous"
 用相同参数做两项对照。受控片段增加时间限制时，分别执行 `spatial_batch "$s/gated" --gated` 和 `spatial_batch "$s/gated-more" --followup --gated`。另一组连续回放使用三个不同的开发录音和发言人。以下命令沿用前文变量与函数。
 
 ```bash
-"$py" research/microphone_array/spatial_meeting.py "$d" "$s/others" --other
+"$py" lab/experiments/microphone_array/spatial_meeting.py "$d" "$s/others" --other
 continuous_batch() {
   local folder="$1" source_dir="$2" dataset="$3"
   shift 3
-  "$py" research/microphone_array/spatial_continuous.py "$d" "$folder" --source "$source_dir" $dataset "$@"
+  "$py" lab/experiments/microphone_array/spatial_continuous.py "$d" "$folder" --source "$source_dir" $dataset "$@"
   spatial_decode "$folder"
-  "$py" research/microphone_array/spatial_continuous.py "$d" "$folder" $dataset > "$folder/report.json"
+  "$py" lab/experiments/microphone_array/spatial_continuous.py "$d" "$folder" $dataset > "$folder/report.json"
 }
 continuous_batch "$s/more" "$s/others" --other
 continuous_batch "$s/auto" "$s" "" --estimate
@@ -68,10 +68,10 @@ continuous_batch "$s/energy-more" "$s/others" --other --estimate --energy-filter
 ```bash
 key=R8009_M8019_MS810
 out="$s/whole-8019"
-"$py" research/microphone_array/spatial_continuous.py "$d" "$out" --source "$s/others" --estimate --energy-filter --whole "$key"
+"$py" lab/experiments/microphone_array/spatial_continuous.py "$d" "$out" --source "$s/others" --estimate --energy-filter --whole "$key"
 spatial_decode "$out"
-"$py" research/microphone_array/spatial_continuous.py "$d" "$out" --whole "$key" > "$out/report.json"
-"$py" evaluation/validation/stream_audit.py "$d" "$out" "$key" > "$out/audit.json"
+"$py" lab/experiments/microphone_array/spatial_continuous.py "$d" "$out" --whole "$key" > "$out/report.json"
+"$py" lab/validation/stream_audit.py "$d" "$out" "$key" > "$out/audit.json"
 ```
 
 时间线单独按整场、零容差、计重叠计算 DER。使用八通道的声源方向得分和每 64 毫秒分离轨均方根音量。对每路做 3 帧平滑并按各自第 95 百分位归一化。保留超过 0.18 且超过当前最强路 60% 的帧。要求方向得分超过 0.05，若未经平滑的相对音量超过当帧最强路的 80%，则允许方向得分超过 −0.15。向两侧各扩展 3 帧。若各路对数音量的两两相关系数中位数大于 0.7，则只用方向得分超过 0.25 的块，填补一个块的内部中断。该规则由前三场开发数据选取。下面的 `--verify` 要求自有逐区间积分方法与 pyannote 的 DER、漏检、误报、混淆及参考发言总时长分别一致。
@@ -80,9 +80,9 @@ spatial_decode "$out"
 activity_batch() {
   local src="$1" dir="$2"
   shift 2
-  "$py" research/microphone_array/spatial_activity.py "$d" "$dir" "$@" > "$dir/activity.jsonl"
-  "$py" research/microphone_array/beam_levels.py "$d" "$src" "$dir" "$@"
-  "$py" research/microphone_array/beam_activity.py "$d" "$dir" "$@" --adaptive --setting .18 .6 3 --verify > "$dir/adaptive.jsonl"
+  "$py" lab/experiments/microphone_array/spatial_activity.py "$d" "$dir" "$@" > "$dir/activity.jsonl"
+  "$py" lab/experiments/microphone_array/beam_levels.py "$d" "$src" "$dir" "$@"
+  "$py" lab/experiments/microphone_array/beam_activity.py "$d" "$dir" "$@" --adaptive --setting .18 .6 3 --verify > "$dir/adaptive.jsonl"
 }
 activity_batch "$s" "$s/energy"
 activity_batch "$s/others" "$s/energy-more" --other
@@ -92,11 +92,11 @@ activity_batch "$s/others" "$s/energy-more" --other
 
 ```bash
 folder="$s/groups-8019"
-"$py" research/microphone_array/beam_transcript.py "$folder" --prepare "$s/others/$key.wav"
+"$py" lab/experiments/microphone_array/beam_transcript.py "$folder" --prepare "$s/others/$key.wav"
 spatial_decode "$folder"
-"$py" research/microphone_array/beam_transcript.py "$folder" > "$folder/transcript.json"
-"$py" research/microphone_array/beam_transcript.py "$folder" --score "$d" "$key" > "$folder/report.json"
-"$py" evaluation/validation/stream_audit.py "$d" "$folder" "$key" --grouped > "$folder/audit.json"
+"$py" lab/experiments/microphone_array/beam_transcript.py "$folder" > "$folder/transcript.json"
+"$py" lab/experiments/microphone_array/beam_transcript.py "$folder" --score "$d" "$key" > "$folder/report.json"
+"$py" lab/validation/stream_audit.py "$d" "$folder" "$key" --grouped > "$folder/audit.json"
 ```
 
 `joint` 只按标注句与方向活动区间的交集时长做一次全场最优匹配，不使用文字选对应关系。随后统计相同方向中全文字符对齐相等的字数，再单列所在发言组与标注句在时间上相交的字数。不能代替逐词时间戳、事实和观点归属检查。普通原稿 CER 按发言组起点排序后整篇计算。分路 cpCER 允许各人独立成稿。两者都需要报告。
@@ -107,11 +107,11 @@ spatial_decode "$folder"
 
 ```bash
 mono="$d/mono-new"
-"$py" research/meetings/mono_separation.py prepare "$d" "$mono"
+"$py" lab/experiments/meetings/mono_separation.py prepare "$d" "$mono"
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$d/mossformer2-venv/bin/python" research/meetings/mono_separation.py separate "$d" "$mono"
+  "$d/mossformer2-venv/bin/python" lab/experiments/meetings/mono_separation.py separate "$d" "$mono"
 spatial_decode "$mono"
-"$py" research/meetings/mono_separation.py score "$d" "$mono" > "$mono/report.json"
+"$py" lab/experiments/meetings/mono_separation.py score "$d" "$mono" > "$mono/report.json"
 ```
 
 `original` 和 `narrow` 均只输出一路。`both` 强制两路，`gate` 按上述规则回退。在首批结果上提出的 `conservative` 还要求原稿归一化后至少 8 字，且不存在单路和原稿的最长公共子序列覆盖原稿 80% 或以上，否则回退。换新目录，在 `prepare` 和 `score` 两条命令末尾加 `--other`，中间分离和解码命令保持不变，可复现另三场的 14 段。每段以所有输出和参考发言人一对一最优配对。双路模型无法独立交付同时发言的第三人。片段边界和分组依赖标注，不能推出真实会议全场分离效果。
@@ -119,8 +119,8 @@ spatial_decode "$mono"
 抽查原稿时可按参考短语列出标注区间、按全场活动时长匹配的方向，以及所有时间相交的识别组。保留缺失和误归候选，避免只查找识别正确的窗口。例如在八通道发言分段结果上运行下列命令。
 
 ```bash
-"$py" research/microphone_array/beam_review.py "$d" "$s/groups-8019" R8009_M8019_MS810 世界一家亲 让你更好的懂我 不选周末
-"$py" research/microphone_array/beam_review.py "$d" "$s/groups-8010" R8007_M8010_MS803 房租 堵车 五十个左右 停车位
+"$py" lab/experiments/microphone_array/beam_review.py "$d" "$s/groups-8019" R8009_M8019_MS810 世界一家亲 让你更好的懂我 不选周末
+"$py" lab/experiments/microphone_array/beam_review.py "$d" "$s/groups-8010" R8007_M8010_MS803 房租 堵车 五十个左右 停车位
 ```
 
 参考句和输出发言组的粒度不同，输出组可以同时覆盖多句，不能按字符串出现次数统计事实正确率。第二个命令需要先按照同一发言分段流程，改用 `$s/R8007_M8010_MS803.wav` 生成 `$s/groups-8010`。
@@ -131,7 +131,7 @@ spatial_decode "$mono"
 
 ```bash
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$py" research/microphone_array/array_draft.py /path/to/array.wav \
+  "$py" lab/experiments/microphone_array/array_draft.py /path/to/array.wav \
   --python "$d/mlx-audio-venv/bin/python" --model "$d/qwen3-asr-mlx-17/q8" \
   -o /path/to/new-draft.json
 ```
@@ -143,18 +143,18 @@ spatial_decode "$mono"
 ```bash
 key=R8007_M8010_MS803
 ctl="$s/control-8010"
-"$py" research/meetings/mono_control.py "$d" "$key" "$ctl" --prepare
+"$py" lab/experiments/meetings/mono_control.py "$d" "$key" "$ctl" --prepare
 spatial_decode "$ctl"
-"$py" research/meetings/mono_control.py "$d" "$key" "$ctl" > "$ctl/report.json"
+"$py" lab/experiments/meetings/mono_control.py "$d" "$key" "$ctl" > "$ctl/report.json"
 
 src="$s/groups-8010"
 out="$s/pauses-8010"
-"$py" research/microphone_array/beam_pauses.py "$src" "$out"
+"$py" lab/experiments/microphone_array/beam_pauses.py "$src" "$out"
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$d/mlx-audio-venv/bin/python" research/microphone_array/spatial_decode.py \
+  "$d/mlx-audio-venv/bin/python" lab/experiments/microphone_array/spatial_decode.py \
   "$out" "$d/qwen3-asr-mlx-17/q8" --reuse "$out/reuse.jsonl" > "$out/decode.jsonl"
-"$py" research/microphone_array/beam_transcript.py "$out" --score "$d" "$key" > "$out/report.json"
-"$py" research/microphone_array/beam_pauses.py "$src" "$out" --score-unchanged "$d" "$key" > "$out/unchanged.json"
+"$py" lab/experiments/microphone_array/beam_transcript.py "$out" --score "$d" "$key" > "$out/report.json"
+"$py" lab/experiments/microphone_array/beam_pauses.py "$src" "$out" --score-unchanged "$d" "$key" > "$out/unchanged.json"
 ```
 
 最后一项仅接受拆分前后归一化字符完全相同的组，用于估算改变交错顺序的影响。此条件忽略部分标点，不保证含义不变。两种拆分都未启用。
@@ -164,15 +164,15 @@ out="$s/pauses-8010"
 沿用 MLX 禁网命令，选择 `--cases 'fleurs-cmn-*-replay-dev'`，60 秒、自动语言、关闭说话人。1.7B 使用 `--candidate qwen3-mlx-1.7b-8bit --model-dir "$d/qwen3-asr-mlx-17/q8"`。每种配置独立标签。固定窗不加参数，`--pause-aware` 在最后 4 秒找最后一个持续 200 毫秒的低能量区间，实验参数 `--longest-pause` 从最后 8 秒找至少 200 毫秒的最长低能量区间，等长取较晚者。两者互斥。选中区间的中点作为切点，覆盖所有原始采样。未检测到合适区间时按固定上限切分。
 
 ```bash
-"$py" evaluation/datasets/mandarin_cuts.py "$d/quality-large-mandarin-v2" \
+"$py" lab/datasets/mandarin_cuts.py "$d/quality-large-mandarin-v2" \
   "$d/quality-large-pause-mandarin" "$d/cases" > "$d/cuts-quality-large-pause-mandarin.json"
-"$py" evaluation/datasets/mandarin_cuts.py "$d/quality-final-mandarin" \
+"$py" lab/datasets/mandarin_cuts.py "$d/quality-final-mandarin" \
   "$d/quality-q8-longest-mandarin" "$d/cases" --longest-pause > "$d/cuts-quality-q8-longest-mandarin.json"
 ```
 
 按整条回放做一次字符对齐，插入计入其后片段，末尾插入计入最后一段。切点在片段内部才计作切开。多种等价对齐可能改变局部归因。参考片段分组先取含英文字母的片段，剩下的再分有无阿拉伯数字。逐字符删除与替换按参考字符分类，插入单列输出字符类别。`names_for_review` 列出括号内纯拉丁字母和空格的内容，仅用于回听。保留所有原始字符和分母。用原始标注时间回听，不能批量删括号内容或凭读法反推标准外文拼写。
 
-本轮回听后的敏感性分析可用 `"$py" research/recognition/mandarin_listening.py "$d/quality-large-pause-mandarin" "$d/cases"` 复现。脚本固定本次 18 条参考清单的摘要及 5 处单独朗读记录，在内存中排除其余 58 处未听到单独朗读的括号外文。保留混合说明、数字和实际识别输出。该结果仅作开发诊断，独立验收仍需逐字听录。
+本轮回听后的敏感性分析可用 `"$py" lab/experiments/recognition/mandarin_listening.py "$d/quality-large-pause-mandarin" "$d/cases"` 复现。脚本固定本次 18 条参考清单的摘要及 5 处单独朗读记录，在内存中排除其余 58 处未听到单独朗读的括号外文。保留混合说明、数字和实际识别输出。该结果仅作开发诊断，独立验收仍需逐字听录。
 
 ## 实时历史音频和前文续写对照
 
@@ -181,15 +181,15 @@ out="$s/pauses-8010"
 ```bash
 local_probe() {
   /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-    "$d/mlx-audio-venv/bin/python" "research/dictation/$1.py" "$clips" "$d/qwen3-asr-mlx-17/q8" "${@:2}"
+    "$d/mlx-audio-venv/bin/python" "lab/experiments/dictation/$1.py" "$clips" "$d/qwen3-asr-mlx-17/q8" "${@:2}"
 }
 local_probe endpoint_context > "$d/endpoint-context.jsonl"
-"$py" research/recognition/context_score.py "$clips" "$d/endpoint-context.jsonl"
+"$py" lab/experiments/recognition/context_score.py "$clips" "$d/endpoint-context.jsonl"
 local_probe rollback_probe --reset 10 --warmup 2 > "$d/rollback-test.jsonl"
 local_probe rollback_probe --reset 30 --warmup 4 > "$d/rollback-30.jsonl"
 local_probe rollback_probe --reset 30 --warmup 4 --refresh-final > "$d/rollback-refresh.jsonl"
 for n in test 30 refresh; do
-  "$py" research/dictation/rollback_score.py "$clips" "$d/rollback-$n.jsonl" > "$d/rollback-$n.json"
+  "$py" lab/experiments/dictation/rollback_score.py "$clips" "$d/rollback-$n.jsonl" > "$d/rollback-$n.json"
 done
 ```
 
@@ -214,9 +214,9 @@ for wav in "$clips"/*.wav; do
     -o "$logs/$(basename "$wav" .wav).jsonl" || exit 1
 done
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$d/mlx-audio-venv/bin/python" research/dictation/native_endpoint_control.py \
+  "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/native_endpoint_control.py \
   "$clips" "$logs" "$d/qwen3-asr-mlx-17/q8" > "$logs/control.jsonl" || exit 1
-"$py" evaluation/metrics/native_meeting_score.py "$clips" "$logs" --control "$logs/control.jsonl"
+"$py" lab/metrics/native_meeting_score.py "$clips" "$logs" --control "$logs/control.jsonl"
 ```
 
 ## 实时短分段与历史原音
@@ -231,7 +231,7 @@ for group in natural other; do
   if [ "$group" = other ]; then flag=(--other); fi
   clips="$d/live-$group-input"
   if [ ! -d "$clips" ]; then
-    "$py" evaluation/benchmarks/continuous_replay.py "$clips" "${flag[@]}" || exit 1
+    "$py" lab/benchmarks/continuous_replay.py "$clips" "${flag[@]}" || exit 1
   fi
   for mode in history0 history3 histpreview; do
     opts=()
@@ -241,13 +241,13 @@ for group in natural other; do
     mkdir "$logs" || exit 1
     for wav in "$clips"/*.wav; do
       /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-        "$d/mlx-audio-venv/bin/python" research/dictation/mlx_live_probe.py "$wav" \
+        "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
         --model-dir "$d/qwen3-asr-mlx-17/q8" --first-frames 5 --second-frames 4 \
         --language Chinese --final-language Chinese --max-preview-lag-ms 160 \
         --adaptive --quiet-frames 4 --max-seconds 1.6 "${opts[@]}" \
         > "$logs/$(basename "$wav" .wav).jsonl" || exit 1
     done
-    "$py" evaluation/validation/onset_audit.py "$clips" "$logs" "${flag[@]}" > "$logs/onsets.json" || exit 1
+    "$py" lab/validation/onset_audit.py "$clips" "$logs" "${flag[@]}" > "$logs/onsets.json" || exit 1
   done
 done
 ```

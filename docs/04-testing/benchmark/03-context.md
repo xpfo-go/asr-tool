@@ -14,7 +14,7 @@ d="$PWD/.cache/evaluation"
 py="$d/eval-venv312/bin/python"
 folder="$d/ascend-timed"
 if [ ! -d "$folder" ]; then
-  "$py" evaluation/benchmarks/mixed_replay.py "$folder"
+  "$py" lab/benchmarks/mixed_replay.py "$folder"
 fi
 for mode in auto10 hist128 adaptive10 guard128 guard64 guard2s deadline4 deadline4-auto2 deadline4-nohistory deadline16 deadline3 deadline4-finalauto; do
   opts=(--first-frames 6 --second-frames 4 --max-seconds 10)
@@ -43,11 +43,11 @@ for mode in auto10 hist128 adaptive10 guard128 guard64 guard2s deadline4 deadlin
   mkdir "$logs"
   for wav in "$folder"/*.wav; do
     /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-      "$d/mlx-audio-venv/bin/python" research/dictation/mlx_live_probe.py "$wav" \
+      "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
       --model-dir "$d/qwen3-asr-mlx-17/q8" --final-language "$final_language" --max-preview-lag-ms 160 \
       "${opts[@]}" > "$logs/$(basename "$wav" .wav).jsonl"
   done
-  "$py" evaluation/benchmarks/mixed_replay.py "$folder" --logs "$logs" > "$logs/verified.json"
+  "$py" lab/benchmarks/mixed_replay.py "$folder" --logs "$logs" > "$logs/verified.json"
 done
 ```
 
@@ -64,14 +64,14 @@ logs="$d/continuous-nopreview2-logs"
 mkdir -p "$logs"
 for wav in "$folder"/*.wav; do
   /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-    "$d/mlx-audio-venv/bin/python" research/dictation/mlx_live_probe.py "$wav" \
+    "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
     --model-dir "$d/qwen3-asr-mlx-17/q8" --language Chinese --final-language Chinese \
     --max-preview-lag-ms 160 --first-frames 4 --second-frames 3 --adaptive --quiet-frames 4 \
     --max-seconds 2 --history 3 --history-tokens 32 --pause-deadline \
     > "$logs/$(basename "$wav" .wav).jsonl"
 done
-"$d/eval-venv312/bin/python" evaluation/benchmarks/continuous_replay.py "$folder" --logs "$logs" > "$logs/natural-verified.json"
-"$d/eval-venv312/bin/python" evaluation/benchmarks/continuous_replay.py "$folder" --logs "$logs" --other > "$logs/other-verified.json"
+"$d/eval-venv312/bin/python" lab/benchmarks/continuous_replay.py "$folder" --logs "$logs" > "$logs/natural-verified.json"
+"$d/eval-venv312/bin/python" lab/benchmarks/continuous_replay.py "$folder" --logs "$logs" --other > "$logs/other-verified.json"
 ```
 
 1.7- and 1.6-second no-history-preview caps were screened only on R8007 M8010 through `.cache/evaluation/run_deadline17_nopreview.py` and `run_deadline16_nopreview.py`, respectively. Remaining settings matched the 2-second no-preview CLI run. Their JSONL files were verified with `continuous_replay.score` using only `KEYS[1]`. These single-recording screens do not establish full-meeting acceptance.
@@ -84,7 +84,7 @@ done
 
 语言分层汇总保存在每组报告的 `by_language`。它用整体 CER 对齐，删除与替换计入参考字符所属标签，插入归入相邻的后续参考字符标签，末尾插入归入最后一类。这是按 ASCEND 片段标签归类的诊断数，不是词级语言识别评价。
 
-固定间隔组使用 auto10 参数，输入为 `$d/cases/ascend-*-mixed-dev/audio.wav`，以父目录名作为 JSONL 文件名主体。用 `"$py" evaluation/benchmarks/mixed_replay.py "$d/cases" --fixed --logs "$logs"` 核对 11 份日志。
+固定间隔组使用 auto10 参数，输入为 `$d/cases/ascend-*-mixed-dev/audio.wav`，以父目录名作为 JSONL 文件名主体。用 `"$py" lab/benchmarks/mixed_replay.py "$d/cases" --fixed --logs "$logs"` 核对 11 份日志。
 
 #### 混说源片段提示探针
 
@@ -100,15 +100,15 @@ audio="$d/mixed-clip-audio-v3"
 manifest="$d/mixed-clip-manifest-v3.json"
 run="$d/mixed-clip-run-v4.json"
 model="$d/qwen3-asr-mlx-17/q8"
-"$py" research/recognition/mixed_clip_probe.py prepare --source "$source" --audio-dir "$audio" --manifest "$manifest"
+"$py" lab/experiments/recognition/mixed_clip_probe.py prepare --source "$source" --audio-dir "$audio" --manifest "$manifest"
 sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$mlx" research/recognition/mixed_clip_probe.py decode --manifest "$manifest" --model-dir "$model" --output "$run"
-"$py" research/recognition/mixed_clip_probe.py score --manifest "$manifest" --results "$run"
+  "$mlx" lab/experiments/recognition/mixed_clip_probe.py decode --manifest "$manifest" --model-dir "$model" --output "$run"
+"$py" lab/experiments/recognition/mixed_clip_probe.py score --manifest "$manifest" --results "$run"
 ```
 
 此探针选择 11 组最长混说实时重建中的 47 个 mixed 标签始发言，对每段分别用 auto 和 Chinese 提示解码。它没有连续上下文，不能替代实时重建评分。
 
-可选的切点初筛使用 [Silero v6.2 官方模型](https://github.com/snakers4/silero-vad/blob/v6.2/src/silero_vad/data/silero_vad.onnx)和 ONNX Runtime 1.28.0 CPU。评测环境可另装该依赖，使用 `"$py" research/recognition/pause_screen.py /path/to/silero_vad.onnx`。模型摘要在脚本中固定。每 512 个采样点判定一次，连续保留内部状态，遇到停顿按实际观察时间闭段。最长时间向下取整到整帧。未运行解码，统计所有片段最后相交的切点与标注结束的差值，不代表实际定稿延迟。
+可选的切点初筛使用 [Silero v6.2 官方模型](https://github.com/snakers4/silero-vad/blob/v6.2/src/silero_vad/data/silero_vad.onnx)和 ONNX Runtime 1.28.0 CPU。评测环境可另装该依赖，使用 `"$py" lab/experiments/recognition/pause_screen.py /path/to/silero_vad.onnx`。模型摘要在脚本中固定。每 512 个采样点判定一次，连续保留内部状态，遇到停顿按实际观察时间闭段。最长时间向下取整到整帧。未运行解码，统计所有片段最后相交的切点与标注结束的差值，不代表实际定稿延迟。
 
 ## 同音频分窗与跨窗复核
 
@@ -127,13 +127,13 @@ large="$d/qwen3-asr-mlx-17/q8"
 small="$d/qwen3-asr-mlx-quant-20261218/q8"
 offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
-"$py" -c 'import sys; from pathlib import Path; from evaluation.benchmarks.continuous_replay import prepare,KEYS,OTHER_KEYS; prepare(Path(sys.argv[1]), KEYS+OTHER_KEYS)' "$audio"
+"$py" -c 'import sys; from pathlib import Path; from lab.benchmarks.continuous_replay import prepare,KEYS,OTHER_KEYS; prepare(Path(sys.argv[1]), KEYS+OTHER_KEYS)' "$audio"
 common=("$audio" "$drafts" --split ali-R8007_M8010_MS803-full-dev 5)
-"${offline[@]}" "$d/starling-venv312/bin/python" evaluation/benchmarks/balanced_replay.py fr "${common[@]}" \
+"${offline[@]}" "$d/starling-venv312/bin/python" lab/benchmarks/balanced_replay.py fr "${common[@]}" \
   --model-dir "$d/firered-aed-int8-models" 2>"$run/fr.log"
-"${offline[@]}" "$mlx" evaluation/benchmarks/balanced_replay.py small "${common[@]}" --model-dir "$small"
-"${offline[@]}" "$mlx" evaluation/benchmarks/balanced_replay.py large "${common[@]}" --model-dir "$large"
-"$py" evaluation/benchmarks/balanced_replay.py score "${common[@]}" --fr-log "$run/fr.log" > "$run/checked.json"
+"${offline[@]}" "$mlx" lab/benchmarks/balanced_replay.py small "${common[@]}" --model-dir "$small"
+"${offline[@]}" "$mlx" lab/benchmarks/balanced_replay.py large "${common[@]}" --model-dir "$large"
+"$py" lab/benchmarks/balanced_replay.py score "${common[@]}" --fr-log "$run/fr.log" > "$run/checked.json"
 ```
 
 每条录音取能保证单窗不超过 10 秒的最少窗数，在样本序号上均分。原始试验 49 窗，M8010 第六窗 FireRed 用尽 71 个 token。上述命令按从零计数的索引 5 对该窗二分，三模型统一跑最终的 50 窗。首次试验仅重算变动的窗，保留其余 48 窗并核对每窗 PCM 摘要。FireRed 评分需要原始调试日志里的解码容量，拒绝达到 token 上限的结果。MLX 两组以中文为主语言。分窗、模型、PCM、字符错误和逐窗选择的理想下界见 `checked.json`。解码时间仅累计成功调用。
@@ -150,11 +150,11 @@ for draft in "$full"/ali-*-full-dev.json; do
   key=$(basename "$draft" .json)
   pairs+=(--pair "$d/cases/$key/audio.wav" "$draft")
 done
-"${offline[@]}" "$mlx" research/meetings/boundary_probe.py "$large" "$run/reviews" "${pairs[@]}"
+"${offline[@]}" "$mlx" lab/experiments/meetings/boundary_probe.py "$large" "$run/reviews" "${pairs[@]}"
 "$py" - "$run/reviews" "$audio" "$drafts" "$full" > "$run/edits.json" <<'PY'
 import json, sys
 from pathlib import Path
-from research.meetings.boundary_probe import score_dev
+from lab.experiments.meetings.boundary_probe import score_dev
 print(json.dumps(score_dev(*map(Path, sys.argv[1:])), ensure_ascii=False, indent=2))
 PY
 ```
@@ -177,7 +177,7 @@ for id in M8010 M8020 M8004 M8018 M8019 M8011; do
     flags=()
     if [ "$mode" = on ]; then flags=(--history-preview); fi
     if [ "$mode" = large ]; then model="$large"; fi
-    "${offline[@]}" "$mlx" research/dictation/mlx_live_probe.py "$wav" --model-dir "$model" \
+    "${offline[@]}" "$mlx" lab/experiments/dictation/mlx_live_probe.py "$wav" --model-dir "$model" \
       --language Chinese --final-language Chinese --first-frames 4 --second-frames 3 \
       --max-preview-lag-ms 160 --adaptive --quiet-frames 4 --max-seconds 1.6 \
       --history 3 --history-tokens 32 --pause-deadline "${flags[@]}" \
@@ -185,10 +185,10 @@ for id in M8010 M8020 M8004 M8018 M8019 M8011; do
   done
 done
 for mode in off on large; do
-  "$py" evaluation/validation/onset_audit.py "$audio" "$run/$mode" > "$run/$mode-first.json"
-  "$py" evaluation/validation/onset_audit.py "$audio" "$run/$mode" --other > "$run/$mode-other.json"
+  "$py" lab/validation/onset_audit.py "$audio" "$run/$mode" > "$run/$mode-first.json"
+  "$py" lab/validation/onset_audit.py "$audio" "$run/$mode" --other > "$run/$mode-other.json"
 done
-"$py" research/meetings/segment_oracle.py "$audio" "$run/off" "$run/large" > "$run/oracle.json"
+"$py" lab/experiments/meetings/segment_oracle.py "$audio" "$run/off" "$run/large" > "$run/oracle.json"
 ```
 
 原研究的 1.7B 对照复用先前 `cap-pair-16v18-20261219/cap16` 的日志，未与 0.6B 同轮随机。每个模型在每个切点只有一个既有定稿，后续历史也固定。动态规划为每个候选分别延伸编辑距离，走完整段后按参考位置取最小值。只允许整段二选一。参考稿参与的最低错误数仅用于判断继续研究分段选择的价值。按字数选较长版本的两种对照分别在等长时优先小模型和大模型，均不读参考稿。首秒稳定开头沿用[实时短分段与历史原音](02-meetings.md#实时短分段与历史原音)的口径。
@@ -205,11 +205,11 @@ for folder in quality-large-mandarin-v2 quality-large-zh; do
     pairs+=(--pair "$d/cases/$key/audio.wav" "$draft")
   done
 done
-"${offline[@]}" "$mlx" research/meetings/boundary_probe.py "$large" "$run/other-reviews" "${pairs[@]}"
+"${offline[@]}" "$mlx" lab/experiments/meetings/boundary_probe.py "$large" "$run/other-reviews" "${pairs[@]}"
 "$py" - "$run/other-reviews" "$d" > "$run/other-edits.json" <<'PY'
 import json, sys
 from pathlib import Path
-from research.meetings.boundary_probe import score_report
+from lab.experiments.meetings.boundary_probe import score_report
 reviews, root = map(Path, sys.argv[1:])
 print(json.dumps({corpus: score_report(reviews, root / folder, corpus)
                   for corpus, folder in [("fleurs-mandarin", "quality-large-mandarin-v2"),
@@ -235,13 +235,13 @@ large="$d/qwen3-asr-mlx-17/q8"
 probe="$out/probe"
 headsets="$out/headsets"
 opts=("$headsets" --folder "$probe" --audio "$audio" --logs "$logs")
-"$py" research/dictation/headset_control.py extract "$headsets"
-"$py" research/dictation/headset_control.py prepare "${opts[@]}"
+"$py" lab/experiments/dictation/headset_control.py extract "$headsets"
+"$py" lab/experiments/dictation/headset_control.py prepare "${opts[@]}"
 for mode in small large; do
   model="$large"
   if [ "$mode" = small ]; then model="$small"; fi
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$probe" "$model" > "$probe/$mode.jsonl"
-  "$py" research/dictation/headset_control.py "$mode" "${opts[@]}" > "$probe/$mode.json"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$probe" "$model" > "$probe/$mode.jsonl"
+  "$py" lab/experiments/dictation/headset_control.py "$mode" "${opts[@]}" > "$probe/$mode.json"
 done
 ```
 
@@ -258,23 +258,23 @@ for variant in base calibrated room; do
     calibrated) opts=(--calibrated) ;;
     room) opts=(--calibrated --by-room) ;;
   esac
-  "$py" research/microphone_array/beam_detector.py "$d" "$target" --verify "${opts[@]}" > "$target.jsonl"
-  "$py" research/dictation/detector_replay.py prepare "$d" "$target" "${modes[@]}"
+  "$py" lab/experiments/microphone_array/beam_detector.py "$d" "$target" --verify "${opts[@]}" > "$target.jsonl"
+  "$py" lab/experiments/dictation/detector_replay.py prepare "$d" "$target" "${modes[@]}"
   for mode in "${modes[@]}"; do
     for dir in "$target"/R*-"$mode"; do
-      "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
+      "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
     done
   done
-  "$py" research/dictation/detector_replay.py score "$d" "$target" "${modes[@]}" \
+  "$py" lab/experiments/dictation/detector_replay.py score "$d" "$target" "${modes[@]}" \
     --audio "$audio" --logs "$logs" > "$target/focus.jsonl"
 done
 
 key=R8007_M8010_MS803
 dir="$out/room/$key-learned-full"
-"$py" research/dictation/detector_replay.py prepare "$d" "$out/room" learned --whole "$key"
-"${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
-"$py" research/microphone_array/beam_transcript.py "$dir" --score "$d" "$key" > "$dir/report.json"
-"$py" evaluation/validation/stream_audit.py "$d" "$dir" "$key" --grouped > "$dir/audit.json"
+"$py" lab/experiments/dictation/detector_replay.py prepare "$d" "$out/room" learned --whole "$key"
+"${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
+"$py" lab/experiments/microphone_array/beam_transcript.py "$dir" --score "$d" "$key" > "$dir/report.json"
+"$py" lab/validation/stream_audit.py "$d" "$dir" "$key" --grouped > "$dir/audit.json"
 ```
 
 `base` 与 `calibrated` 交换前后三场训练和测试。`room` 对每组 R 编号使用其他编号的所有开发录音训练。用训练集标注的独讲块把方向对应到人，每 64 毫秒取中点构造各方向是否有人发言的标签。测试时只从整场音频计算输入特征，不指定对应方向。逐区间计算零容差含重叠的 DER，并与 pyannote 核对。模型使用整场音频统计和居中窗口，仅供离线研究。
@@ -290,31 +290,31 @@ set -e
 room="$out/room"
 vad="$out/vad"
 trim="$out/trim"
-"${offline[@]}" "$py" research/microphone_array/beam_vad.py "$d" "$vad" --model "$d/literature/silraw.onnx"
-"$py" research/microphone_array/beam_vad.py "$d" "$vad" --screen "$room" --output "$trim" > "$trim.jsonl"
-"$py" research/dictation/detector_replay.py prepare "$d" "$trim" learned
+"${offline[@]}" "$py" lab/experiments/microphone_array/beam_vad.py "$d" "$vad" --model "$d/literature/silraw.onnx"
+"$py" lab/experiments/microphone_array/beam_vad.py "$d" "$vad" --screen "$room" --output "$trim" > "$trim.jsonl"
+"$py" lab/experiments/dictation/detector_replay.py prepare "$d" "$trim" learned
 for dir in "$trim"/R*-learned; do
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
 done
-"$py" research/dictation/detector_replay.py score "$d" "$trim" learned \
+"$py" lab/experiments/dictation/detector_replay.py score "$d" "$trim" learned \
   --audio "$audio" --logs "$logs" > "$trim/focus.jsonl"
 
 key=R8009_M8019_MS810
 for target in "$room" "$trim"; do
   dir="$target/$key-learned-full"
-  "$py" research/dictation/detector_replay.py prepare "$d" "$target" learned --whole "$key"
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
-  "$py" research/microphone_array/beam_transcript.py "$dir" --score "$d" "$key" > "$dir/report.json"
-  "$py" evaluation/validation/stream_audit.py "$d" "$dir" "$key" --grouped > "$dir/audit.json"
+  "$py" lab/experiments/dictation/detector_replay.py prepare "$d" "$target" learned --whole "$key"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
+  "$py" lab/experiments/microphone_array/beam_transcript.py "$dir" --score "$d" "$key" > "$dir/report.json"
+  "$py" lab/validation/stream_audit.py "$d" "$dir" "$key" --grouped > "$dir/audit.json"
 done
 for key in R8007_M8010_MS803 R8009_M8019_MS810; do
   dir="$room/$key-learned-full"
-  "$py" research/microphone_array/beam_timing.py "$d" "$dir" "$key" > "$dir/order.json"
-  "$py" research/microphone_array/beam_retime.py "$d" "$room" "$trim" "$key" > "$trim/$key-retimed.json"
-  "$py" research/microphone_array/beam_retime.py "$d" "$room" "$trim" "$key" --protect-spans > "$trim/$key-protected.json"
+  "$py" lab/experiments/microphone_array/beam_timing.py "$d" "$dir" "$key" > "$dir/order.json"
+  "$py" lab/experiments/microphone_array/beam_retime.py "$d" "$room" "$trim" "$key" > "$trim/$key-retimed.json"
+  "$py" lab/experiments/microphone_array/beam_retime.py "$d" "$room" "$trim" "$key" --protect-spans > "$trim/$key-protected.json"
 done
 key=R8007_M8010_MS803
-"$py" research/microphone_array/beam_review.py "$d" "$room/$key-learned-full" "$key" 房租 堵车 五十个左右 停车位
+"$py" lab/experiments/microphone_array/beam_review.py "$d" "$room/$key-learned-full" "$key" 房租 堵车 五十个左右 停车位
 ```
 
 `beam_vad.py` 将首路每两个 32 毫秒语音概率取均值。原自适应规则任一方向检出发言，或居中 5 帧内最高概率达到 0.35，就保留当前帧预测。仅录音末尾不足 64 毫秒的残帧沿用最后一个完整方向帧。全程的发言检测统计与按组解码后的成稿单独报告。复现时各轮使用新目录。
@@ -329,16 +329,16 @@ key=R8007_M8010_MS803
 set -e
 for key in R8001_M8004_MS801 R8009_M8020_MS810; do
   dir="$room/$key-learned-full"
-  "$py" research/dictation/detector_replay.py prepare "$d" "$room" learned --whole "$key"
-  "${offline[@]}" "$mlx" research/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
-  "$py" research/microphone_array/beam_transcript.py "$dir" --score "$d" "$key" > "$dir/report.json"
-  "$py" evaluation/validation/stream_audit.py "$d" "$dir" "$key" --grouped > "$dir/audit.json"
-  "$py" research/microphone_array/beam_timing.py "$d" "$dir" "$key" > "$dir/order.json"
-  "$py" research/microphone_array/beam_retime.py "$d" "$room" "$trim" "$key" --protect-spans > "$trim/$key-protected.json"
+  "$py" lab/experiments/dictation/detector_replay.py prepare "$d" "$room" learned --whole "$key"
+  "${offline[@]}" "$mlx" lab/experiments/microphone_array/spatial_decode.py "$dir" "$large" > "$dir/decode.jsonl"
+  "$py" lab/experiments/microphone_array/beam_transcript.py "$dir" --score "$d" "$key" > "$dir/report.json"
+  "$py" lab/validation/stream_audit.py "$d" "$dir" "$key" --grouped > "$dir/audit.json"
+  "$py" lab/experiments/microphone_array/beam_timing.py "$d" "$dir" "$key" > "$dir/order.json"
+  "$py" lab/experiments/microphone_array/beam_retime.py "$d" "$room" "$trim" "$key" --protect-spans > "$trim/$key-protected.json"
 done
 for key in R8001_M8004_MS801 R8007_M8010_MS803 R8009_M8019_MS810 R8009_M8020_MS810; do
   dir="$room/$key-learned-full"
-  "$py" research/microphone_array/beam_seek.py "$d" "$dir" "$key" > "$dir/seek.json"
+  "$py" lab/experiments/microphone_array/beam_seek.py "$d" "$dir" "$key" > "$dir/seek.json"
 done
 ```
 

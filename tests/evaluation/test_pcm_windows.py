@@ -13,7 +13,7 @@ import wave
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapters/recognition/qwen"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"))
 try:
     from qwen_mlx import (SAMPLE_RATE, check_caf_data, check_flac_duration,
                           decode_windows, decoded_windows, windowed_audio)

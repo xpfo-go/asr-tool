@@ -17,13 +17,12 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 
-SERVER = Path(__file__).resolve().parents[2] / "apps/mcp/server.py"
+SERVER = Path(__file__).resolve().parents[2] / "src/agent.py"
 
 
 sys.path.insert(0, str(SERVER.parent))
 try:
-    import playback
-    import server
+    from apps.mcp import playback, server
 finally:
     sys.path.pop(0)
 

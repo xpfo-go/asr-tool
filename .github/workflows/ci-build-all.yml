@@ -7,15 +7,10 @@ on:
       - main
     paths:
       - CMakeLists.txt
-      - adapters/**
-      - cmake/**
+      - src/**
       - tests/**
-      - contracts/**
-      - modules/**
-      - apps/**
       - tools/**
-      - evaluation/**
-      - research/**
+      - lab/**
       - install.sh
       - README.md
       - docs/**
@@ -25,15 +20,10 @@ on:
   pull_request:
     paths:
       - CMakeLists.txt
-      - adapters/**
-      - cmake/**
+      - src/**
       - tests/**
-      - contracts/**
-      - modules/**
-      - apps/**
       - tools/**
-      - evaluation/**
-      - research/**
+      - lab/**
       - install.sh
       - README.md
       - docs/**
@@ -54,11 +44,11 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: evaluation/requirements.txt
+          cache-dependency-path: lab/requirements.txt
       - name: Check source layout and documentation
         run: python -B tests/integration/check_layout.py
       - name: Install evaluation dependencies
-        run: python -m pip install -r evaluation/requirements.txt
+        run: python -m pip install -r lab/requirements.txt
       - name: Test scoring
         id: scoring
         shell: bash
@@ -93,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14, windows-2022]
+        os: [ubuntu-24.04, macos-15, windows-2022]
 
     steps:
       - name: Checkout
@@ -185,40 +175,49 @@ jobs:
         env:
           ASR_CODESIGN_IDENTITY: '-'
         run: |
-          swift test --package-path apps/macos --jobs 4
-          bash tools/build/build-macos-app.sh build
+          swift test --package-path src/apps/macos --scratch-path build/swift -c release --jobs 4
+          ASR_RUN_TESTS=0 bash tools/build/package-macos.sh build out/desktop
+          ditto -c -k --keepParent out/desktop out/asr-desktop-macos-arm64.zip
 
       - name: Prepare Output (Linux)
         if: runner.os == 'Linux'
         run: |
           mkdir -p out/linux-x86_64
+          cp -R build/asr-resources out/linux-x86_64/
           cp build/asr-tool out/linux-x86_64/asr-tool
           chmod +x out/linux-x86_64/asr-tool
           find build \( -type f -o -type l \) \( -name 'libwhisper*.so*' -o -name 'libggml*.so*' -o -name 'libsherpa-onnx*.so*' -o -name 'libonnxruntime*.so*' \) -exec cp -fL {} out/linux-x86_64/ \;
           cp docs/06-licensing/THIRD_PARTY_NOTICES.txt out/linux-x86_64/
           out/linux-x86_64/asr-tool --version
+          out/linux-x86_64/asr-tool models list
           (cd out/linux-x86_64 && zip -r ../asr-tool-linux-x86_64.zip .)
 
       - name: Prepare Output (macOS)
         if: runner.os == 'macOS'
         run: |
           mkdir -p out/macos-arm64
+          cp -R build/asr-resources out/macos-arm64/
           cp build/asr-tool out/macos-arm64/asr-tool
           cp docs/06-licensing/THIRD_PARTY_NOTICES.txt out/macos-arm64/
           chmod +x out/macos-arm64/asr-tool
           out/macos-arm64/asr-tool --version
+          out/macos-arm64/asr-tool models list
+          (cd out/macos-arm64 && zip -r ../asr-tool-macos-arm64.zip .)
 
       - name: Prepare Output (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out/windows-x86_64 | Out-Null
+          Copy-Item build/asr-resources out/windows-x86_64 -Recurse -Force
           Copy-Item build/Release/asr-tool.exe out/windows-x86_64/asr-tool.exe -Force
           Get-ChildItem -Path build -Recurse -File -Include whisper*.dll,ggml*.dll,sherpa-onnx*.dll,onnxruntime*.dll | ForEach-Object {
             Copy-Item $_.FullName out/windows-x86_64 -Force
           }
           Copy-Item docs/06-licensing/THIRD_PARTY_NOTICES.txt out/windows-x86_64 -Force
           & out/windows-x86_64/asr-tool.exe --version
+          & out/windows-x86_64/asr-tool.exe models list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path out/windows-x86_64/* -DestinationPath out/asr-tool-windows-x86_64.zip -Force
 
       - name: Upload Artifact (Linux)
@@ -234,7 +233,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: asr-tool-macos-arm64
-          path: out/macos-arm64/
+          path: |
+            out/asr-tool-macos-arm64.zip
+            out/asr-desktop-macos-arm64.zip
+            out/macos-arm64/THIRD_PARTY_NOTICES.txt
           if-no-files-found: error
 
       - name: Upload Artifact (Windows)

@@ -2,9 +2,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from research.recognition.context_compare import changes, paired, pool, same_run_settings, term_changes
-from research.recognition.context_terms import extract
-from research.recognition.mlx_qwen_candidate import decode_windows, vocabulary
+from lab.experiments.recognition.context_compare import changes, paired, pool, same_run_settings, term_changes
+from lab.experiments.recognition.context_terms import extract
+from lab.experiments.recognition.mlx_qwen_candidate import decode_windows, vocabulary
 
 
 class ContextTests(unittest.TestCase):

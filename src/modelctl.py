@@ -1,0 +1,138 @@
+"""Model preparation is a separate process which never receives audio or transcripts."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from adapters.model_sources.cache import cache_home, hub_cache, locked, lookup, offline, resolve
+from domains.models.catalog import LOCATIONS, MODELS, PROFILES, required
+
+ROOT = Path(__file__).resolve().parent
+
+
+def publish_link(source, target):
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if target.exists() and os.path.samefile(source, target):
+        return
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        link = Path(tmp) / target.name
+        try:
+            link.symlink_to(source.absolute(), target_is_directory=source.is_dir())
+        except OSError:
+            if os.name != "nt" or source.is_dir():
+                raise
+            os.link(source, link)
+        link.replace(target)
+
+
+def mlx_runtime():
+    runtime = (Path.home() / "Library/Application Support/asr-tool/runtimes/mlx-0.32.5-audio-0.6.12")
+    python = runtime / "bin/python"
+    if not python.is_file():
+        if offline():
+            raise RuntimeError("Missing MLX runtime. Prepare transcription online first.")
+        if sys.platform != "darwin" or os.uname().machine != "arm64":
+            raise RuntimeError("MLX speech recognition requires Apple Silicon")
+        if not shutil.which("uv"):
+            raise RuntimeError("Install uv to prepare the MLX runtime")
+        runtime.parent.mkdir(parents=True, exist_ok=True)
+        with locked(runtime.parent):
+            if not python.is_file():
+                with tempfile.TemporaryDirectory(dir=runtime.parent) as tmp:
+                    env = Path(tmp) / "env"
+                    subprocess.run(["uv", "venv", "--relocatable", "--python", "3.12", env], check=True)
+                    subprocess.run(["uv", "pip", "install", "--python", env / "bin/python",
+                                    "mlx==0.32.5", "mlx-audio==0.6.12"], check=True)
+                    subprocess.run([env / "bin/python", "-I", "-B", "-c", "import mlx.core, mlx_audio"], check=True)
+                    env.rename(runtime)
+    return runtime
+
+
+def workers(view, group):
+    destination = view / group
+    publish_link(mlx_runtime(), destination / "venv")
+    workers = ROOT / "adapters/recognition/qwen"
+    target = destination / "asr"
+    target.mkdir(parents=True, exist_ok=True)
+    for source in [*workers.glob("*.py"), ROOT / "domains/transcripts/paragraph_audio.py"]:
+        installed = target / source.name
+        if installed.is_file() and installed.read_bytes() == source.read_bytes():
+            continue
+        with tempfile.TemporaryDirectory(dir=target) as tmp:
+            staged = Path(tmp) / source.name
+            shutil.copyfile(source, staged)
+            staged.replace(installed)
+
+
+def resource_view():
+    key = ROOT / "resource.key"
+    if key.is_file():
+        digest = key.read_text().strip()
+    else:
+        # A source checkout has no generated CMake resource.key. Keep source
+        # workers separate from installed packages, and reuse the same weights.
+        digest = "source-" + hashlib.sha256(os.fsencode(ROOT)).hexdigest()
+    return cache_home() / "asr-tool/views" / digest
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["list", "status", "verify", "path", "clean", "download", "ensure"])
+    parser.add_argument("profiles", nargs="*")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    if args.offline:
+        os.environ["ASR_OFFLINE"] = "1"
+    cache = cache_home() / "asr-tool"
+    view = resource_view()
+    if args.action == "path":
+        print(json.dumps(dict(hub=str(hub_cache()), models=str(cache / "models"), view=str(view))))
+        return
+    if args.action == "clean":
+        if not args.dry_run:
+            parser.error("Shared weights are protected. Use clean --dry-run for an inventory.")
+        for path in sorted((cache / "models").glob("*/*")):
+            if path.is_file():
+                print(path.stat().st_size, path)
+        return
+    if args.action == "list":
+        print(json.dumps(PROFILES, indent=2))
+        return
+    keys = required(args.profiles or (["basic"] if args.action in ("download", "ensure") else list(MODELS)))
+    if args.action in ("status", "verify"):
+        missing = []
+        for key in keys:
+            model = MODELS[key]
+            stamps = cache / "verified" if args.action == "status" else None
+            ok = all(lookup(model, name, stamps) for name in model["files"])
+            print(key, "ready" if ok else "missing or invalid", sum(f[0] for f in model["files"].values()))
+            if not ok:
+                missing.append(key)
+        if missing and args.action == "verify":
+            raise SystemExit(3)
+        return
+    with locked(cache / "models"):
+        for key in keys:
+            model = MODELS[key]
+            target = view / LOCATIONS.get(key, "native") / model.get("folder", "")
+            for name, source in resolve(model, cache / "models", cache / "verified").items():
+                publish_link(source, target / name)
+        if "qwen" in keys:
+            workers(view, "qwen")
+        if "live-qwen" in keys:
+            workers(view, "qwen-live")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Model preparation failed: {error}")

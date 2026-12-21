@@ -2,11 +2,11 @@ import unittest
 
 import numpy as np
 
-from research.microphone_array.beam_fill import expanded, sequence
-from research.microphone_array.beam_gap_audit import coverage
-from research.microphone_array.beam_islands import HOP, anchors, candidates, normalized, occupied, similarity
-from research.microphone_array.beam_souden import variants, weights
-from research.microphone_array.spatial_filter import FFT
+from lab.experiments.microphone_array.beam_fill import expanded, sequence
+from lab.experiments.microphone_array.beam_gap_audit import coverage
+from lab.experiments.microphone_array.beam_islands import HOP, anchors, candidates, normalized, occupied, similarity
+from lab.experiments.microphone_array.beam_souden import variants, weights
+from lab.experiments.microphone_array.spatial_filter import FFT
 
 
 def group(a, b, direction=0, text="测试", margin=.2):
@@ -110,7 +110,7 @@ class SpatialFilterTests(unittest.TestCase):
 
 class ProbeSelectionTests(unittest.TestCase):
     def test_followup_is_disjoint_from_both_initial_samples_and_itself(self):
-        from research.microphone_array.beam_souden import select
+        from lab.experiments.microphone_array.beam_souden import select
         words = [dict(speaker="target", start=float(i), end=i+.9, text="可以确定一下")
                  for i in range(60)]
         turns = [dict(speaker="other", start=0., end=60.)]
@@ -123,7 +123,7 @@ class ProbeSelectionTests(unittest.TestCase):
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(windows, windows[1:])))
 
     def test_frozen_crop_selection_excludes_edited_or_unseparated_inputs(self):
-        from research.microphone_array.beam_spatial_trial import selection
+        from lab.experiments.microphone_array.beam_spatial_trial import selection
         first = dict(group(0, 32000), separated=True)
         groups = [first, dict(first, separated=False), dict(first, separated_tail_samples=1),
                   dict(first, spans=[[0, 16000], [18000, 32000]]),
@@ -135,7 +135,7 @@ class ProbeSelectionTests(unittest.TestCase):
 
 class LossMapTests(unittest.TestCase):
     def test_early_end_bins_do_not_count_a_missing_start_as_a_lost_tail(self):
-        from research.microphone_array.beam_loss_map import ending
+        from lab.experiments.microphone_array.beam_loss_map import ending
         word = dict(start=1., end=2.)
         self.assertEqual(ending(word, [(1.2, 2.3)]), "end-0")
         self.assertEqual(ending(word, [(0, 1.84)]), "end-160")
@@ -144,7 +144,7 @@ class LossMapTests(unittest.TestCase):
             ending(word, [(0, 1.2), (1.3, 1.9)])
 
     def test_classification_uses_entire_turn_without_interpolating_characters(self):
-        from research.microphone_array.beam_loss_map import classify
+        from lab.experiments.microphone_array.beam_loss_map import classify
         word = dict(start=1., end=2.)
         self.assertEqual(classify(word, [(0, 1), (2, 3)]), "outside")
         self.assertEqual(classify(word, [(0, 1.2), (1.8, 3)]), "multiple")
@@ -152,7 +152,7 @@ class LossMapTests(unittest.TestCase):
         self.assertEqual(classify(word, [(1., 2.)]), "inside")
 
     def test_deletion_positions_are_disjoint_including_fully_deleted_turns(self):
-        from research.microphone_array.beam_loss_map import runs
+        from lab.experiments.microphone_array.beam_loss_map import runs
         self.assertEqual(runs(["delete"]*4), {"whole": 4})
         ops = ["delete", "substitute", "delete", "equal", "delete", "delete"]
         self.assertEqual(runs(ops), {"leading": 1, "trailing": 2, "internal": 1})

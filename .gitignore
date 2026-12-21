@@ -4,7 +4,7 @@
 build-*/
 cmake-build-*/
 *.cmake
-!cmake/*.cmake
+!tools/cmake/*.cmake
 !tests/integration/*.cmake
 CMakeCache.txt
 CMakeFiles/
@@ -32,15 +32,15 @@ compile_commands.json
 # Output files
 *.txt
 *.json
-!evaluation/validation/exposed_sources.json
-!evaluation/validation/frozen_development.json
+!lab/validation/exposed_sources.json
+!lab/validation/frozen_development.json
 *.srt
 *.vtt
 
 # Keep project build config tracked
 !CMakeLists.txt
 !docs/06-licensing/THIRD_PARTY_NOTICES.txt
-!evaluation/requirements.txt
+!lab/requirements.txt
 __pycache__/
 .venv*/
 *.jsonl
@@ -49,6 +49,34 @@ __pycache__/
 bin/
 
 # Native macOS build products
-apps/macos/.build/
-apps/macos/.swiftpm/
+src/apps/macos/.build/
+src/apps/macos/.swiftpm/
 .playwright-mcp/
+
+# Only metadata belongs in Git. Audio, model weights and local task state stay external.
+!src/domains/models/registry/models.json
+!lab/datasets/manifests/*.json
+*.safetensors
+*.gguf
+*.onnx
+*.bin
+*.pt
+*.parquet
+*.arrow
+*.flac
+*.m4a
+*.mp3
+*.mp4
+*.mov
+*.webm
+*.sqlite*
+*.db
+*.part
+*.zip
+*.tar.*
+*.app/
+*.dmg
+*.log
+*.vocab
+*.npz
+*.npy

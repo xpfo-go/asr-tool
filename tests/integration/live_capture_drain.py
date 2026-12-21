@@ -79,7 +79,7 @@ int main() {
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    source = (root / "adapters/platform/live_capture.mm").read_text()
+    source = (root / "src/adapters/platform/live_capture.mm").read_text()
     with tempfile.TemporaryDirectory(prefix="capture-drain-") as folder:
         test = Path(folder) / "drain.mm"
         exe = test.with_suffix("")

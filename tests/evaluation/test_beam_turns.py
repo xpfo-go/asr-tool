@@ -3,8 +3,8 @@ import unittest
 
 import numpy as np
 
-from research.microphone_array.beam_growth import grow
-from research.microphone_array.beam_turns import reading_order
+from lab.experiments.microphone_array.beam_growth import grow
+from lab.experiments.microphone_array.beam_turns import reading_order
 
 
 class ReadingViewTests(unittest.TestCase):
@@ -90,7 +90,7 @@ class ActivityExtensionTests(unittest.TestCase):
 
 class OrderingAuditTests(unittest.TestCase):
     def test_link_crossings_count_distinct_links_not_repeated_characters(self):
-        from research.microphone_array.beam_timing import crossing_pairs
+        from lab.experiments.microphone_array.beam_timing import crossing_pairs
         self.assertEqual(crossing_pairs([[2, 2], [1, 1]]),
                          dict(merged=0, split=0, both=0, other=1))
         self.assertEqual(crossing_pairs([[0, 2], [1]])["split"], 1)
@@ -98,8 +98,8 @@ class OrderingAuditTests(unittest.TestCase):
         self.assertEqual(crossing_pairs([[0, 1], [0]])["both"], 1)
 
     def test_combined_view_keeps_speaker_time_and_original_text(self):
-        from research.microphone_array.beam_align import ALIGN_ID
-        from research.microphone_array.beam_combined import combine
+        from lab.experiments.microphone_array.beam_align import ALIGN_ID
+        from lab.experiments.microphone_array.beam_combined import combine
         meta = dict(directions=4, source="hash", samples=48000, groups=[
             dict(path="a", direction=0, spans=[[0, 48000]], text="今天，出发。", sha256="x", separated=True),
             dict(path="b", direction=2, spans=[[16000, 24000]], text="好。", sha256="y", separated=True)])

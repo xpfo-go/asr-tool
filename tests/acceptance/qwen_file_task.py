@@ -15,7 +15,7 @@ import wave
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-SERVER = Path(__file__).resolve().parents[2] / "apps/mcp/server.py"
+SERVER = Path(__file__).resolve().parents[2] / "src/agent.py"
 
 
 async def verify(binary, recording, *, meeting=False, bilingual=False, facts=False, local_trial=False):

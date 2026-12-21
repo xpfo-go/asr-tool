@@ -2,7 +2,7 @@
 
 ## 依赖
 
-- 必需：`ffmpeg`、已准备的本地模型
+- 需要 FFmpeg、Python 3 和 uv，macOS 可用 `brew install ffmpeg uv`。
 - 模型准备需要 `curl` 和 `tar`。构建 Core ML 对照版本时，准备编码器另需 `unzip`。
 - `ffmpeg` 安装：macOS `brew install ffmpeg`，Linux `sudo apt install ffmpeg`，Windows `choco install ffmpeg`
 
@@ -16,36 +16,39 @@
 
 ## 可选的中英混说离线原稿
 
-Apple Silicon 源码版可以选择 Qwen3-ASR 转写文件。文件和听写的默认引擎保持原样。Mac 听写支持[低音量增强](macOS.md#低音量听写增强)和[本地短段复核试用入口](macOS.md#中文与混说听写复核)。准备 Python 3.11 以上的独立虚拟环境，安装 `mlx-audio==0.6.12` 和 `mlx==0.32.5`，准备本地 [1.7B 8-bit](https://modelscope.cn/models/mlx-community/Qwen3-ASR-1.7B-8bit) 或 [0.6B 8-bit](https://modelscope.cn/models/mlx-community/Qwen3-ASR-0.6B-8bit) 模型目录。前者在三段手机对话中漏字较少，后者更快、占用更低。运行环境和权重未打入发布包。
-
-从仓库根目录执行，替换路径。最后一个参数可省略，省略时按识别窗口回听。
+Apple Silicon 上的文件任务默认使用 Qwen3-ASR 1.7B 8-bit 和强制对齐。桌面听写有独立的[低音量增强](macOS.md#低音量听写增强)和[短段复核](macOS.md#中文与混说听写复核)。第一条用于提前准备，联网首次使用可省略。
 
 ```bash
-bash tools/setup/setup-qwen.sh /path/to/venv /path/to/1.7b-8bit /path/to/forced-aligner-8bit
+asr-tool models download transcription
+
 asr-tool task run recording.m4a --qwen -l zh --progress
 asr-tool task result TASK_ID > draft.json
 asr-tool task result TASK_ID -f srt > draft.srt
 ```
 
-配置脚本断网校验已有文件，复制适配器并链接虚拟环境和权重。请保留原目录。默认位置为 `~/Library/Application Support/asr-tool/qwen`，已有目录不会被覆盖。试用新版时可为配置脚本与所有调用入口指定同一个尚未创建的绝对目录 `ASR_QWEN_HOME`。配置后重启桌面应用，选“中文与混说原稿（不分说话人）…”。该模式跳过术语、说话人和文字纠错。时间为估计值，重要内容请回听。[Agent 使用方法](../03-design/01-runtime-contracts.md#mcp-文件任务)
+自备兼容的环境和模型时，可显式指定 `ASR_QWEN_HOME`，参见[配置脚本](../../tools/setup/setup-qwen.sh)。普通用户直接选择“中文与混说原稿（不分说话人）…”。
 
-**英文长段中夹有普通话。** 可在“英文为主原稿…”的文件选择框勾选“复核英文段中可能漏掉的中文”，或用 `asr-tool task run recording.m4a --qwen -l zh-en`。需本版脚本配置的 1.7B 8-bit 和本机双语 Zipformer（可用 `asr-tool --prepare-models` 预先准备）。这会增加耗时。系统在两种模型都识别出相符中文时改用同一段的中英混说结果，初稿保留在 JSON 的 `primary_text`。复核失败或证据不足的段落沿用自动原稿。纯英文可直接用 `-l auto`，中文为主仍建议 `-l zh`。[开发对照与局限](../07-research/experiments/19-dictation.md#bilingual-file-review-2026-12-19)
+该模式跳过术语、说话人和文字纠错。时间为估计值，重要内容请回听。[Agent 使用方法](../03-design/01-runtime-contracts.md#mcp-文件任务)
+
+**英文长段中夹有普通话。** 可在“英文为主原稿…”的文件选择框勾选“复核英文段中可能漏掉的中文”，或用 `asr-tool task run recording.m4a --qwen -l zh-en`。需 1.7B 8-bit 和本机双语 Zipformer（可用 `asr-tool --prepare-models` 预先准备）。这会增加耗时。系统在两种模型都识别出相符中文时改用同一段的中英混说结果，初稿保留在 JSON 的 `primary_text`。复核失败或证据不足的段落沿用自动原稿。纯英文可直接用 `-l auto`，中文为主仍建议 `-l zh`。[开发对照与局限](../07-research/experiments/19-dictation.md#bilingual-file-review-2026-12-19)
 
 **长文件与重试。** 本地 Qwen 固定分窗按需读取 16 kHz、16 位单声道 PCM WAV，识别和时间对齐共用同一采样时间轴。单音轨 AAC 或 ALAC 的 M4A、MP4 经 FFmpeg 解码到本机匿名临时文件，每小时约需 110 MiB 临时空间，关闭即释放。其他格式沿用原解码方式。遇到解码不完整提示，请检查原录音是否传输完毕及磁盘空间。仅部分缺尾文件能被自动发现。取消或失败后可用 `asr-tool task retry TASK_ID --progress` 核验原音并从头重试。每次尝试生成新任务 ID。桌面菜单中的“从头重试原稿（不纠错）”只做识别和已选的复核，跳过文字纠错。
 
 **已保存两份稿，如何找出不同的数字或否定？** 配置本版 Qwen 文件适配器后，从会议稿窗口点“对照另一稿…”，选择同一录音的另一份 JSON。只比较已有文字，不重新识别。结果窗内点“查看分歧”和“核对原音”，需要保留时另存。也可直接运行下列命令，使用 Python 3.11 或更新版本即可，不加载模型。
 
 ```bash
-python3 adapters/recognition/qwen/compare_drafts.py meeting.asr.json meeting.asr-2.json -o review.json
+python3 src/adapters/recognition/qwen/compare_drafts.py meeting.asr.json meeting.asr-2.json -o review.json
 ```
 
 两份稿件必须包含相同的录音指纹。结果保留第一份的正文、说话人、时间和已有提示。重复提示不再追加。第二份可能也有误，未提示也不保证正确。可通过 [MCP 只读回听](../03-design/01-runtime-contracts.md#已保存稿件的只读回听)复核。
 
-**核对数字、否定词和中英混说。** 用本版脚本配置后，在 Qwen 文件选择框勾选“用 Whisper 核对数字、否定词和中英混说”，或运行 `asr-tool task run recording.m4a --qwen -l zh --check-facts --progress`。也可与下方会议模式合用。需要本地 Whisper Turbo 模型，默认关闭。会额外识别一次整份录音。数字提示也覆盖部分[英文月份、星期和相对日期分歧](../07-research/experiments/23-enhancement.md#calendar-comparison-and-cross-cut-playback)。若同一处一份识别为中文，另一份为英文短语，也会提示回听。姓名音译可能触发提示。在桌面点“查看分歧”再点“核对原音”。两种识别都可能出错，提示只供回听，正文和字幕不采纳另一份识别。未提示也可能存在错误。[实测与局限](../07-research/experiments/20-omission.md#local-disagreement-review-2026-12-20)
+**核对数字、否定词和中英混说。** 在 Qwen 文件选择框勾选“用 Whisper 核对数字、否定词和中英混说”，或运行 `asr-tool task run recording.m4a --qwen -l zh --check-facts --progress`。也可与下方会议模式合用。需要本地 Whisper Turbo 模型，默认关闭。会额外识别一次整份录音。数字提示也覆盖部分[英文月份、星期和相对日期分歧](../07-research/experiments/23-enhancement.md#calendar-comparison-and-cross-cut-playback)。若同一处一份识别为中文，另一份为英文短语，也会提示回听。姓名音译可能触发提示。在桌面点“查看分歧”再点“核对原音”。两种识别都可能出错，提示只供回听，正文和字幕不采纳另一份识别。未提示也可能存在错误。[实测与局限](../07-research/experiments/20-omission.md#local-disagreement-review-2026-12-20)
 
 核对也会比较常见币种、星期、月日及上午和下午等时间表达。带上对齐模型配置新版适配器后，“核对原音”可直接听分歧附近的原始录音。点段首时间戳仍可听整段。Agent 可按[段落内分歧序号](../03-design/01-runtime-contracts.md#mcp-文件任务)取回相同的音频。两种识别都可能有误。[短段复听实验](../07-research/experiments/22-meetings.md#fact-disagreements-and-local-audio-2026-12-20)
 
-**单声道中文会议试用。** 用本版配置脚本带上第三个对齐模型参数，另需本机已准备的说话人模型（首次联网准备可运行 `asr-tool --prepare-models`）。旧配置请保留，在新目录配置后启动新版应用。选择“中文会议原稿（区分说话人，试用）…”或使用下列命令。
+**单声道中文会议试用。** 可提前运行 `asr-tool models download meeting`，准备识别、对齐、声纹、分段和重叠提示模型。
+
+选择“中文会议原稿（区分说话人，试用）…”或使用下列命令。
 
 ```bash
 asr-tool task run meeting.m4a --qwen-meeting -l zh --progress
@@ -66,7 +69,7 @@ asr-tool task result TASK_ID > meeting.json
 
 ```bash
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  /path/to/venv/bin/python -E -s -B adapters/recognition/qwen/moss_meeting.py meeting.m4a \
+  /path/to/venv/bin/python -E -s -B src/adapters/recognition/qwen/moss_meeting.py meeting.m4a \
   -m /path/to/moss_transcribe_diarize -o meeting-moss.json
 ```
 
@@ -87,13 +90,13 @@ asr-tool task result TASK_ID > meeting-review.json
 也可直接在上述环境中运行 Qwen 独立脚本。
 
 ```bash
-python adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/local-model -f txt -o draft.txt
+python src/adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/local-model -f txt -o draft.txt
 ```
 
 另可在同一入口试用本地 [1.7B 8-bit 模型](https://modelscope.cn/models/mlx-community/Qwen3-ASR-1.7B-8bit)。中英交替时建议先试 `--language Chinese`，并回听英文和专名。1.7B 在自动检测下曾将整段混说译成英文。语言提示不能保证逐字保留，纯英语录音不要照用中文提示。
 
 ```bash
-python adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit --language Chinese -f json -o mixed.json
+python src/adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit --language Chinese -f json -o mixed.json
 ```
 
 八路同步麦克风的中文会议可参阅[八通道独立试稿](../04-testing/benchmark/02-meetings.md#八通道独立试稿)。这项实验仍有误插和漏识，尚未接入默认转写。
@@ -103,13 +106,13 @@ python adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit
 如果怀疑中英文被互译，可以用本地 1.7B 单模型生成带对照的 JSON，再从桌面“打开会议稿…”打开。自动识别为英文且没有汉字的窗口会以中文提示重听，长时间纯英文会增加等待。两次结果存在明显语言分歧时，点击“核对原音”试听。候选本身也可能是翻译。单模型复核保留原始 `text`，对照文字单列在 `paragraphs[].language_alternative`，`checks` 记录复核区间、候选或失败原因。
 
 ```bash
-python adapters/recognition/qwen/mixed_qwen.py recording.wav --primary /path/to/1.7b-8bit -o compare.json
+python src/adapters/recognition/qwen/mixed_qwen.py recording.wav --primary /path/to/1.7b-8bit -o compare.json
 ```
 
 如果本地同时有两个 8-bit 模型，也可显式指定 `--backup` 沿用双模型复核。1.7B 自动识别后，仅当某个窗口缺少中文或拉丁字母时，才用 0.6B 重听这个窗口。小模型须同时给出至少 12 个汉字和 3 段拉丁字母才会替换。长时间只说一种语言时可能误换，部分翻译也可能漏检。JSON 的 `checks` 保留两份候选、时间范围及替换原因，`text` 是合并后的原稿。
 
 ```bash
-python adapters/recognition/qwen/mixed_qwen.py recording.wav \
+python src/adapters/recognition/qwen/mixed_qwen.py recording.wav \
   --primary /path/to/1.7b-8bit --backup /path/to/0.6b-8bit -o reviewed.json
 ```
 
@@ -118,7 +121,7 @@ python adapters/recognition/qwen/mixed_qwen.py recording.wav \
 `-f json` 默认包含原文和粗略的窗口范围。单模型入口可另加 `--align-model`，给已识别的中文字和英文词估算回听位置。使用本地 [Qwen3-ForcedAligner 0.6B 8-bit](https://modelscope.cn/models/mlx-community/Qwen3-ForcedAligner-0.6B-8bit) 独立目录，文件要求见[对齐复现步骤](../04-testing/benchmark/04-attribution.md#离线强制对齐与插话顺序)。
 
 ```bash
-python adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit --language Chinese \
+python src/adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit --language Chinese \
   --align-model /path/to/forced-aligner-8bit -o indexed.json
 ```
 
@@ -137,8 +140,8 @@ python adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit
 - 选择界面支持 `Up/Down` 移动、`Space` 勾选/取消、`a` 全选或全不选、`Enter` 确认
 - Skill 目录统一安装或更新到 GitHub `latest release`
 - 全局共享二进制安装到 `~/.local/bin/asr-tool`
-- 全局共享模型目录使用 `~/.cache/whisper/`
-- 安装期间准备 ASR、VAD 和说话人模型；之后转写无需网络
+- CLI 附带相邻的 `asr-resources/`，包含运行脚本和清单。模型在首次使用对应功能时准备。
+
 - 自动尝试安装 `ffmpeg`；若包管理器不可用则提示手动安装
 - 若 `~/.local/bin` 不在 `PATH`，自动写入 shell 配置
 
@@ -152,35 +155,30 @@ python adapters/recognition/qwen/qwen_mlx.py recording.wav -m /path/to/1.7b-8bit
 
 ## 模型
 
-安装脚本会准备模型。源码构建后或模型缺失时，先执行一次：
+桌面菜单“模型管理…”和 CLI 使用同一份[模型登记表](../../src/domains/models/registry/models.json)。首次使用会联网补齐缺失文件，识别在本机完成。模型准备进程只接收功能名称。录音、任务库和稿件留在本机。首次使用 MCP 和 MLX 还需 uv 准备相应 Python 依赖。
 
 ```bash
-asr-tool --prepare-models
+asr-tool models path
+asr-tool models list
+asr-tool models status
+asr-tool models download transcription
+asr-tool models verify transcription
+ASR_OFFLINE=1 asr-tool models download native
 ```
 
-只有模型准备命令联网下载文件。正常转写不自动下载，不调用云端服务；离线机器可以从另一台机器复制整个模型目录。
+| 使用场景 | 预热名称 |
+| --- | --- |
+| 文件原稿、中文会议 | `transcription`、`meeting` |
+| 原生 Whisper 文字、带说话人 | `native`、`native-meeting` |
+| 默认听写、双语复核、纯英文复核、混说直出 | `dictation`、`bilingual`、`english`、`x-asr` |
+| 原生 CLI 英文听写 | `native-english` |
+| 实验性字幕翻译 | `opus-en-zh`、`opus-zh-en`、`translation`（双向） |
 
-- 默认模型：`ggml-large-v3-turbo-q8_0.bin`（约 800MB）
-- 实时模型：`streaming-zipformer-bilingual-zh-en-2023-02-20`（约 200MB），由 `--prepare-models` 一并准备
-- 英文实时模型：`streaming-zipformer-en-2023-06-26`（约 70MB），准备失败时可稍后重试，双语模型仍可使用
-- 默认目录：macOS/Linux `~/.cache/whisper/`，Windows `%USERPROFILE%\\.cache\\whisper\\`
-- 发现策略：优先 `ggml-large-v3-turbo-q8_0.bin`，否则自动查找同目录 `ggml-large-v3*.bin`
-- VAD：`ggml-silero-v6.2.0.bin`；分段：`segmentation.onnx`；默认声纹：`3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`。旧版 `wespeaker_en_voxceleb_resnet34_LM.onnx` 仍可兼容使用。
-- 自定义目录：准备和转写均传入 `-m /path/to/models`
-
-手动下载（macOS/Linux）：
-```bash
-mkdir -p ~/.cache/whisper && curl -fL -o ~/.cache/whisper/ggml-large-v3-turbo-q8_0.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
-```
-
-开发者可传入 `-DASR_ENABLE_COREML=ON` 构建 Core ML 对照版本，然后运行 `asr-tool --prepare-models` 准备编码器。将曾显式开启 Core ML 的构建目录切回 Metal 时，重新配置并传入 `-DASR_ENABLE_COREML=OFF`。
-
-手动下载（Windows PowerShell）：
-```powershell
-$dir = "$env:USERPROFILE\.cache\whisper"; New-Item -ItemType Directory -Force -Path $dir | Out-Null; curl.exe -fL -o "$dir\ggml-large-v3-turbo-q8_0.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
-```
-
----
+- 优先读取 Hugging Face Hub，依次识别 `HF_HUB_CACHE`、`HUGGINGFACE_HUB_CACHE`、`HF_HOME/hub`，默认 `~/.cache/huggingface/hub`。只复用大小和 SHA-256 都匹配的文件。下载时固定仓库修订号。
+- GitHub 等其他来源使用 `~/.cache/asr-tool/models/<SHA-256>/`，也会检查已有的 `~/.cache/whisper/`。不同版本按运行脚本和清单指纹生成 `views/` 链接，共享底层权重。用户设置的 `XDG_CACHE_HOME` 可替换默认 `~/.cache`。Finder 启动的 App 不会自动继承终端里的自定义变量。
+- MLX 运行环境位于 `~/Library/Application Support/asr-tool/runtimes/`。App 包中没有模型或开发环境。保留 CLI 旁的运行资源目录。使用 `-m` 时直接读取指定原生模型目录。
+- `status` 查看权重状态，`verify` 重新计算哈希。离线前先用 `models download` 完成运行环境、权重和链接准备。设置 `ASR_OFFLINE=1` 或 `HF_HUB_OFFLINE=1` 后，缺失或损坏会报错。此开关控制模型准备，另行启用的联网纠错应单独关闭。
+- `--prepare-models` 预热基础原生模型。核对数字需 `native`，中英复核需 `stream`。`models clean --dry-run` 只列出项目管理的共享文件，不删除 Hugging Face 缓存。
 
 ## 使用
 
@@ -227,7 +225,7 @@ revision/final 事件。没有云端服务；实时模型和复核模型都必�
 
 纯英文实时转写可加 `-l en`，英文实时模型就绪时自动使用该模型。模型缺失或不完整时，程序提示并使用双语模型。自动语言和中英混说继续使用双语模型。JSONL 的 `run_start.stream_model` 标明实际模型。
 
-普通话里经常夹杂英文时，macOS 源码版可以用[桌面同款 X-ASR](macOS.md#中英混说原稿听写)。已有桌面模型可直接复用。首次准备时在仓库根目录运行 `bash tools/setup/setup-x-asr.sh`，自定义目录须给安装脚本和命令传相同的绝对路径 `ASR_X_ASR_HOME`。
+普通话里经常夹杂英文时，macOS 源码版可以用[桌面同款 X-ASR](macOS.md#中英混说原稿听写)。已有桌面模型可直接复用。首次可运行 `asr-tool models download x-asr`，自定义目录须给安装脚本和命令传相同的绝对路径 `ASR_X_ASR_HOME`。
 
 ```bash
 asr-tool --live --x-asr -o mixed-live.jsonl
@@ -264,10 +262,11 @@ asr-tool meeting.mp4 -p "MAP、rolling hours、cycle、graph" -o meeting.json
 项目维护入口见 [文档索引](../Index.md)，包含当前进度、架构、验收标准和实测记录。
 
 ```bash
-cmake -B .cache/build/native -DCMAKE_BUILD_TYPE=Release
-cmake --build .cache/build/native --parallel 4
-ctest --test-dir .cache/build/native --output-on-failure
-.cache/build/native/asr-tool --prepare-models
+tools/dev build
+tools/dev test
+"$(tools/dev path)/asr-tool" models status
+
+
 ```
 
 使用 `tools/build/build-macos-app.sh` 组装候选时，设置 `ASR_RUN_TESTS=1` 会在签名
@@ -278,20 +277,20 @@ ctest --test-dir .cache/build/native --output-on-failure
 
 ### 实验性实时翻译
 
-仓库提供本地翻译管道，用于评估实时字幕。先准备对应方向的 Marian 模型目录，并准备
+仓库提供本地翻译管道，用于评估实时字幕。默认从共享缓存准备所需方向的 OPUS 模型。请准备
 Python 3.12、PyTorch 2.6.0、Transformers 4.49.0 和 SentencePiece 0.2.0。
-下例使用英译中模型目录，`zh-en` 使用中译英模型目录。
+建议先执行 `asr-tool models download translation`，避免在正在采音时等待下载。可传 `--model-dir` 指定自备的本地 Marian 目录。
 
 ```bash
-asr-tool --live | python adapters/translation/live_translation.py \
-  --direction en-zh --model-dir /path/to/opus-mt-en-zh
+asr-tool --live | python src/live_translation.py \
+  --direction en-zh
 ```
 
-同一场会议轮流说普通话和英语时，可以试用双向模式。将两个已准备好的模型分别放在同一目录下的 `en-zh/` 和 `zh-en/`。两个本地进程同时加载，内存需求较高。
+同一场会议轮流说普通话和英语时，可以试用双向模式。显式指定目录时，将两个已准备好的模型分别放在同一目录下的 `en-zh/` 和 `zh-en/`。两个本地进程同时加载，内存需求较高。
 
 ```bash
-asr-tool --live --x-asr | python adapters/translation/live_translation.py \
-  --direction both --model-dir /path/to/opus-models
+asr-tool --live --x-asr | python src/live_translation.py \
+  --direction both
 ```
 
 默认每个翻译方向使用 4 个 PyTorch 计算线程。Mac 还要同时运行其他应用时，可以在 Python 命令末尾加 `--cpu-threads 2`。单向和双向都支持，仅影响翻译进程。在 M2 Pro 的[同稿对照](../07-research/experiments/01-delivery.md#opus-cpu-threads-2026-12-21)中，双线程减少了累计 CPU 时间，但密集输入时少交付了 6 句。优先保证积压时的交付量请保留默认值。

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def delay_live_review(build, target, work, link):
-    source = Path(__file__).resolve().parents[2] / "modules/transcription/transcriber.cpp"
+    source = Path(__file__).resolve().parents[2] / "src/domains/transcription/transcriber.cpp"
     text = source.read_text()
     call = "return transcribe_impl(samples, nullptr, cancelled, {}, {});"
     assert text.count(call) == 1, "Live review entry changed, check cancellation injection"

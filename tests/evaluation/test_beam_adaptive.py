@@ -6,11 +6,11 @@ import unittest
 import numpy as np
 import soundfile as sf
 
-from research.microphone_array.beam_adaptive import adapt, reusable
-from research.microphone_array.beam_align import ALIGN_ID, LARGE_ID, digest
-from research.microphone_array.beam_evidence import probabilities
-from research.microphone_array.beam_phrases import phrases
-from research.microphone_array.beam_realign import partition
+from lab.experiments.microphone_array.beam_adaptive import adapt, reusable
+from lab.experiments.microphone_array.beam_align import ALIGN_ID, LARGE_ID, digest
+from lab.experiments.microphone_array.beam_evidence import probabilities
+from lab.experiments.microphone_array.beam_phrases import phrases
+from lab.experiments.microphone_array.beam_realign import partition
 
 
 class DirectionEvidenceTests(unittest.TestCase):
@@ -165,7 +165,7 @@ class ChangeTests(unittest.TestCase):
                     spans=[[start*16000, (start+1)*16000]])
 
     def test_repeated_phrases_are_paired_once_and_in_the_same_direction(self):
-        from research.microphone_array.beam_changes import changes
+        from lab.experiments.microphone_array.beam_changes import changes
         old = [self.group("没有，没有。")]
         new = [self.group("没有"), self.group("没有", direction=1)]
         rows = list(changes(old, new, 0))
@@ -175,13 +175,13 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(rows[0]["timing"], "uniform")
 
     def test_same_phrase_elsewhere_does_not_suppress_a_warning(self):
-        from research.microphone_array.beam_changes import changes
+        from lab.experiments.microphone_array.beam_changes import changes
         rows = list(changes([self.group("停车位")], [self.group("停车位", 3)], 0))
         self.assertEqual([r["side"] for r in rows], ["before", "after"])
         self.assertFalse(any(r["nearby"] for r in rows))
 
     def test_simultaneous_peer_does_not_cancel_a_dispute(self):
-        from research.microphone_array.beam_changes import changes
+        from lab.experiments.microphone_array.beam_changes import changes
         other = self.group("五十个", direction=1)
         old = [self.group("五十个"), other, self.group("五十个", 4, direction=1)]
         row, = changes(old, [self.group("我说个"), other], 0)
@@ -189,7 +189,7 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual([p["direction"] for p in row["peers"]], [1])
 
     def test_changed_quantity_is_flagged_in_both_drafts_without_rewriting(self):
-        from research.microphone_array.beam_changes import changes
+        from lab.experiments.microphone_array.beam_changes import changes
         old = self.group("一个月，五十个。")
         new = self.group("一个月，一百五十个。")
         rows = list(changes([old], [new], 0))
@@ -200,14 +200,14 @@ class ChangeTests(unittest.TestCase):
 
 class RelistenTests(unittest.TestCase):
     def test_clips_use_original_samples_at_both_edges(self):
-        from research.microphone_array.beam_relisten import windows
+        from lab.experiments.microphone_array.beam_relisten import windows
         self.assertEqual(list(windows(0, 160000)), [(0, 28000), (0, 40000), (0, 64000)])
         self.assertEqual(list(windows(9.5, 160000)), [(140000, 160000), (128000, 160000), (104000, 160000)])
         with self.assertRaises(ValueError):
             list(windows(10, 160000))
 
     def test_only_the_same_timed_quantity_counts(self):
-        from research.microphone_array.beam_relisten import support
+        from lab.experiments.microphone_array.beam_relisten import support
         row = dict(phrase="五十个", category="quantity", start=5.)
         self.assertTrue(support(row, "五十个。", [1, 1.1, 1.2], 4))
         self.assertFalse(support(row, "五十个。", [1, 1.1, 1.2], 5))
@@ -218,7 +218,7 @@ class RelistenTests(unittest.TestCase):
 
 class CutAuditTests(unittest.TestCase):
     def test_one_step_tie_moves_only_continuation_and_keeps_source(self):
-        from research.microphone_array.beam_cut_audit import continuation_first, individual
+        from lab.experiments.microphone_array.beam_cut_audit import continuation_first, individual
         pieces = [dict(segment=0, direction=1, start=0, begin=0, text="甲"),
                   dict(segment=1, direction=0, start=2, begin=0, text="乙"),
                   dict(segment=0, direction=1, start=2.08, begin=1, text="丙")]
@@ -232,7 +232,7 @@ class CutAuditTests(unittest.TestCase):
         self.assertEqual(continuation_first(pieces, 80), (pieces, 0))
 
     def test_never_jump_over_another_continuation_or_the_same_direction(self):
-        from research.microphone_array.beam_cut_audit import continuation_first
+        from lab.experiments.microphone_array.beam_cut_audit import continuation_first
         for begin, direction in [(1, 0), (0, 1)]:
             pieces = [dict(begin=begin, direction=direction, start=1),
                       dict(begin=1, direction=1, start=1.02)]

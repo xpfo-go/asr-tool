@@ -13,11 +13,11 @@
 | 使用 | [macOS](05-usage/macOS.md) · [CLI 与 Agent](05-usage/cli.md) · [English](05-usage/README_en.md) |
 | 许可 | [主项目许可证](../LICENSE) · [第三方组件](06-licensing/components.md) · [分发声明](06-licensing/THIRD_PARTY_NOTICES.txt) |
 | 研究 | [冻结方案与停止条件](07-research/convergence.md) · [实验记录](07-research/experiments.md) · [论文与实现取舍](07-research/literature.md) |
-| 进度与版本 | [当前状态](08-progress/current.md) · [历次进度](08-progress/history.md) · [版本说明](releases/) |
+| 进度与版本 | [当前状态](08-progress/current.md) · [历次进度](08-progress/history.md) · [版本说明](releases) |
 
 ## 历史资料
 
-[产品方向](01-requirements/history/) · [架构评审与迁移计划](02-architecture/history/) · [早期设计](03-design/history/) · [现场验证](04-testing/meeting-validation.md) · [会议准确率跟进](07-research/meeting-accuracy.md)
+[产品方向](01-requirements/history) · [架构评审与迁移计划](02-architecture/history) · [早期设计](03-design/history) · [现场验证](04-testing/meeting-validation.md) · [会议准确率跟进](07-research/meeting-accuracy.md)
 
 ## 维护方式
 

@@ -267,7 +267,7 @@ a microphone P95.
 
 **Same service, one switch.** Two consecutive empty endpoints at
 15.36–21.12 s on spk12 ses4 overlapped labelled speech. Tested the
-existing causal [quiet preview](../../../adapters/recognition/zipformer/streaming.cpp) on all 26 previous
+existing causal [quiet preview](../../../src/adapters/recognition/zipformer/streaming.cpp) on all 26 previous
 streaming inputs. This was the only changed option. Same native binary
 (`1d8569dd34205a364630d6c2510100435df2b25c25ba91f4003b799a77598f3b`),
 same pinned model, no network, no speaker analysis, second recognition
@@ -314,7 +314,7 @@ Local records in `.cache/evaluation/mono-history-20261220/` include
 **Question.** Can a local streaming recognizer reduce English word
 substitutions in Mandarin conversations while delivering the opening
 sooner? Reused the fixed mono development recordings, unchanged references
-and [scorer](../../../evaluation/metrics/metrics.py). No speaker inference,
+and [scorer](../../../lab/metrics/metrics.py). No speaker inference,
 editing, vocabulary or language model correction. Runs on M2 Pro 16 GB
 with inference network access denied. For X-ASR, score the actual Swift
 text including punctuation and word continuations. The [CLI parity
@@ -348,7 +348,7 @@ reference negatives changed from 7 to 6 of 105. Both added 15 unmatched
 number cues and three negatives. Literal cues are prompts for review,
 not verified changes in meaning.
 
-Count the [first two normalized characters](../../../evaluation/validation/onset_audit.py)
+Count the [first two normalized characters](../../../lab/validation/onset_audit.py)
 stable through the endpoint, using received samples. Keep every missed
 or changed opening in the denominator. Of 461 reference units in 20
 non-English-only recordings, 18 met 700 ms in each arm. Within 1 s

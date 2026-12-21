@@ -351,7 +351,7 @@ artificially clipped reference turns.
 
 ### Reproduction and scope
 
-The [standalone adapter](../../../adapters/recognition/qwen/moss_meeting.py) pins all 13 input
+The [standalone adapter](../../../src/adapters/recognition/qwen/moss_meeting.py) pins all 13 input
 files, uses a local data-only directory and checks the entire generated
 sequence before publishing a desktop-readable JSON. The 2,048-token
 excerpt screen and 5,120-token delivery runs produced identical raw

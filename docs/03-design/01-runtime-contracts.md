@@ -14,11 +14,11 @@
 | 文件 JSON 的 `source.sha256` | macOS CLI 对输入文件字节计算 SHA-256，转写结束时复核后写入。桌面读取同一字段并在回听前再次核对 | 素材由调用方提供。JSON 仅包含小写十六进制指纹。转写中发现素材变化时返回 4，无稿件发布。旧 JSON 和其他平台的该字段可能缺失 |
 | 桌面 `.asr.json` | 保留最终 `paragraphs`、`duration`、`speakers_available`、`source.sha256`，另有 `source.file_name` 和 `correction_fallback` | 文件名只存 basename，用于在稿件旁寻找原音。桌面和 Agent 均可按相同段落区间回听。内部诊断使用 CLI JSON |
 | `asr-tool --live` | macOS 默认麦克风，`Ctrl-C` 停止，JSONL 可通过 `-o` 逐行写入新文件，路径已占用时返回 4。运行状态有 `run_start` 和 `run_end`。`run_end.utterance_count` 为本轮发言最大编号，从 1 连续递增，包含空定稿，无发言为 0 | 同一 utterance 的 provisional、revision、final 使用同一 `utterance_id`，`revision` 递增。消费者以 final 为最终版本。停止采音后复核预算为 1 秒，到期的段落以原稿和 `review_deadline` 定稿，并请求正在运行的解码取消。`run_end.status` 为 `completed` 或 `failed`，失败时 `error` 为 `capture_failed`、`transcription_failed` 或 `review_failed`，多个失败报告首先发生的类型。麦克风启动失败也报告 `capture_failed`。结束事件之后仍需等待复核线程释放资源，输出写入或关闭失败还需检查进程退出码 |
-| `asr-tool --live --x-asr` | macOS 可选连续中英原稿，`run_start.stream_model` 为 `x-asr-480ms-zh-en-punct-int8-2026-06-05`。正常定稿为 `streaming_final`，`reviewed: false`。保留 `join_previous` 和逐段时间 | 仅自动语言，不接受术语提示和 Whisper 模型目录。与桌面共用 [X-ASR 权重校验](../../modules/models/x_asr_model.hpp)，缺失或不匹配时退出 3，不采音、不创建输出。原有默认模式不变 |
+| `asr-tool --live --x-asr` | macOS 可选连续中英原稿，`run_start.stream_model` 为 `x-asr-480ms-zh-en-punct-int8-2026-06-05`。正常定稿为 `streaming_final`，`reviewed: false`。保留 `join_previous` 和逐段时间 | 仅自动语言，不接受术语提示和 Whisper 模型目录。与桌面共用 [X-ASR 权重校验](../../src/domains/models/x_asr_model.hpp)，缺失或不匹配时退出 3，不采音、不创建输出。原有默认模式不变 |
 | 实时翻译管道 | 有总数时，按去重后的有效定稿编号核对覆盖范围。`missing_final_ranges` 为缺失定稿编号的闭区间列表，`highest_observed_id` 仅在收到的编号超过总数时给出。已有非空预览但缺少定稿的发言另列 `unfinished_utterances` | 原文不完整时退出 1，上游失败优先，其次为 `source_incomplete`，最后才是严格模式的 `translation_incomplete`。总数可省略，提供时须为无符号 64 位整数。缺少总数只能检查收到的预览。[回归](../04-testing/records/01-2026-12-21.md#2026-12-21-实时翻译原文缺段) |
 | 转写 Skill | 将用户提供的本地路径、语言和格式映射到 CLI，长文以文件交付 | 沿用 CLI 行为。麦克风实时采集通过 `--live` 进入 |
 
-[CLI 实现](../../apps/cli/main.cpp) · [输出编码](../../modules/transcripts/output.cpp) · [CLI 需求](../01-requirements/03-cli.md) · [转写 Skill](../../SKILL.md)
+[CLI 实现](../../src/apps/cli/main.cpp) · [输出编码](../../src/domains/transcripts/output.cpp) · [CLI 需求](../01-requirements/03-cli.md) · [转写 Skill](../../SKILL.md)
 
 ### macOS 文件任务
 
@@ -59,7 +59,7 @@ Apple Silicon 的 `--qwen` 须[单独配置](../05-usage/cli.md#可选的中英�
 
 采纳复核时，CLI 任务 JSON 的 `speaker_review` 为 `spectral_1500ms`，`speaker_turns` 存复核后的单路发言区间，`initial_speaker_turns` 存首轮可重叠区间。两轮编号分别生成，不能直接对号。Agent 引用请使用最终 `paragraphs` 的编号、文字、时间和 `overlap`，重叠证据沿用首轮。不要根据单路区间推断不存在重叠。未采纳时不增加这两个诊断字段。
 
-每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../apps/cli/file_task_command.cpp)
+每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/apps/cli/file_task_command.cpp)
 
 Qwen 文件任务预检 MP4 容器族的单条 AAC 或 ALAC 音轨。FFmpeg 以 `-xerror` 写出单声道 16 kHz PCM16，目标是创建后即解除目录关联的本机临时文件。固定窗识别、对齐与复核按采样位置重读。仅这一临时文件约需 110 MiB/小时，其他阶段另计。解码失败、样本不完整或与已声明音轨长度不符时返回 `incomplete_audio`，不发布稿件。AAC 允许一个 1024 采样尾帧，长度比较另留 1 毫秒舍入余量。保留原音指纹校验。
 
@@ -78,7 +78,7 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 在支持 stdio 的 MCP 客户端中，将 `command` 设为 `uv` 的绝对路径。将 `args` 设为以下数组，并替换仓库和稿件路径。
 
 ```json
-["run", "--script", "/path/asr-tool/apps/mcp/server.py", "/path/meeting.asr.json"]
+["run", "--script", "/path/asr-tool/src/agent.py", "/path/meeting.asr.json"]
 ```
 
 启动参数可传一个或多个授权稿件，支持含 `paragraphs` 的 CLI JSON 与桌面 `.asr.json`。服务在启动时载入这些稿件的只读快照，更新文件后重启服务。首次运行由 `uv` 准备 Python 3.11 或更高版本和 MCP SDK，依赖缓存后可在参数开头加入 `--offline`。
@@ -87,7 +87,7 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 2. 调用 `read_transcript`，传入 `document_id`。每次最多读取 20 段，继续时把 `next_paragraph` 作为 `start`。也可用已知段落 ID 直接开始读取。
 3. 引用带上稿件 ID、段落 ID、毫秒范围和原音 SHA-256。调用方有权读取原音时，按下节校验并截取。原音指纹缺失或区间长度为零时，引用只定位文字。
 
-未配置文件任务时，stdio 服务的授权范围是启动时列出的稿件快照。 [实现](../../apps/mcp/server.py)
+未配置文件任务时，stdio 服务的授权范围是启动时列出的稿件快照。 [实现](../../src/agent.py)
 
 ### 末词未定位
 
@@ -106,7 +106,7 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 ### 已保存稿件的只读回听
 
 ```json
-["run", "--offline", "--script", "/path/asr-tool/apps/mcp/server.py", "/path/review.json", "--audio", "/path/meeting.wav"]
+["run", "--offline", "--script", "/path/asr-tool/src/agent.py", "/path/review.json", "--audio", "/path/meeting.wav"]
 ```
 
 只读模式无需 `--asr`。指定 `--audio` 后，通过 `list_recordings` 取 `recording_id`，通过 `list_transcripts` 和 `read_transcript` 取稿件与段落 ID。调用 `read_transcript_audio(document_id, recording_id, paragraph_id)` 听整段。可选 `fact_index` 从 0 起，只用于该段有 `clip` 的提示。或用 `include_context=true` 前后各扩至多 1.5 秒，两项不能合用。工具使用本次启动时的稿件快照，按明确授权的录音 ID 校验文件指纹，不根据稿件文件名推断访问权限。提取依赖本机 FFmpeg 和 FFprobe。只有稿件且未授权音频时，服务仍只提供两个读稿工具。
@@ -152,30 +152,30 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 需要在 macOS 准备好 `asr-tool` 和本地模型。MCP 客户端的 `command` 使用 `uv` 的绝对路径，`args` 可配置为：
 
 ```json
-["run", "--script", "/path/asr-tool/apps/mcp/server.py", "--asr", "/path/bin/asr-tool", "--audio", "/path/meeting.wav"]
+["run", "--script", "/path/asr-tool/src/agent.py", "--asr", "/path/bin/asr-tool", "--audio", "/path/meeting.wav"]
 ```
 
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。Qwen 任务省略 `language` 时默认 `zh`，英文为主或未知语言显式传 `"language":"auto"`，其他引擎省略语言时仍自动识别。无需说话人归属时可传 `"speakers":false`。
 2. 用 `file_task_status` 查询状态和窗口进度，成功后用 `read_file_task` 读取段落和原音引用。也可用同一个 ID 在 CLI 查询或取稿。`read_file_task` 与只读稿件接口 `read_transcript` 每页的 `overlap_paragraph_ids` 都列出全稿 `overlap=true` 的段落编号。传 `start=段落编号` 即可定位。只表示可能有同时发言，空列表不保证发言完整。
 3. 用 `cancel_file_task` 取消任务。终态或控制器退出后遗留的排队任务可用 `retry_file_task` 重新执行，沿用原任务的语言、术语提示及说话人选项，返回一个关联原任务的新 ID。
 4. 用 `read_file_task_subtitles` 从已完成任务读取字幕。提供 `task_id` 和可选的 `format`。默认返回 SRT，传 `"vtt"` 返回 WebVTT。响应的 `content` 可直接保存为字幕文件。
-5. 用 `read_file_task_audio` 读取某个段落的原音。传入 `task_id`、`read_file_task` 返回的段落 ID `paragraph_id`，以及 `list_recordings` 返回的 `recording_id`。会话需通过 `--audio` 授权对应的原录音。工具核对指纹后返回 MCP 音频内容，类型为 `audio/wav`。默认只取该段。显式传 `include_context: true` 可多听前后各至多 1.5 秒，限制在稿件时长内。脚本 `tools/transcripts/extract-paragraph.py` 的 `--include-context` 等效。原始引用区间和归属不变，前后声音不能直接归给本段说话人。
+5. 用 `read_file_task_audio` 读取某个段落的原音。传入 `task_id`、`read_file_task` 返回的段落 ID `paragraph_id`，以及 `list_recordings` 返回的 `recording_id`。会话需通过 `--audio` 授权对应的原录音。工具核对指纹后返回 MCP 音频内容，类型为 `audio/wav`。默认只取该段。显式传 `include_context: true` 可多听前后各至多 1.5 秒，限制在稿件时长内。脚本 `src/domains/transcripts/extract-paragraph.py` 的 `--include-context` 等效。原始引用区间和归属不变，前后声音不能直接归给本段说话人。
 6. 仅核听一处分歧时，先看该段的 `fact_checks`。若第一个元素有 `clip`，在同一音频请求中传 `fact_index: 0`，或给脚本加 `--fact-index 0`。序号按段从零开始。`clip.start_ms` 和 `clip.end_ms` 是从录音开头起算的绝对毫秒，估计区间已包含上下文，可跨段，最长 20 秒。不能同时指定 `include_context: true`。缺少区间、序号非法或越界会报错，省略序号可听整段。`number` 也涵盖数字对应的常见币种、日期和时间分歧。
 7. 需要本机纠错时，在 MCP 启动参数中加入 `--correction-helper` 和 **ASR Dictation.app** 内 `Contents/MacOS/ASRDictation` 的绝对路径。文件试用版内的同名程序只打开图形界面，源码服务会提前拒绝该配置。调用 `correct_file_task` 并传入 `task_id`，即可取得独立的校对稿。`read_file_task` 始终可读取原稿。纠错使用本机 Ollama，默认读取桌面选择的本地模型，也可通过 MCP 进程的 `ASR_LOCAL_CORRECTION_MODEL` 指定已准备的模型。桌面 JSON 对已整理段落另存 `original_text`，正文使用 `text`。服务故障的批次和未通过保护检查的段落保留原文并设置 `correction_fallback`。
 
 **核对校对稿。** 源码版 `correct_file_task` 要求原音指纹，核对段落编号、时间、说话人、重叠和核听提示。校对程序改变这些字段时，工具报错，请用 `read_file_task` 取原稿。成功返回的 `original_document_id` 是原始任务 JSON 的 SHA-256，和 `read_file_task.document_id` 相同。将其与 `#段落编号` 拼接可在同一份原稿中定位。`changed_paragraph_ids` 列出正文实际变化的段落，含标点变化。部分回退时仍列出已采纳的改动，未改变的段落可能无需修改，也可能发生回退。引用前按编号取原稿和原音复核。[源码启动示例](../05-usage/macOS.md#agent-校对与原稿核听)
 
-`--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。控制器异常退出且工作进程已释放任务锁后，状态查询报告 `failed` 和 `interrupted`。查询本身不修改任务库，取消或重试时写入恢复状态。已发布的稿件留在本机任务库。 [适配器](../../apps/mcp/file_tasks.py)
+`--audio` 可重复指定授权录音。`--task TASK_ID` 可授权一个已有任务的查询、取消、读稿和重试，新尝试在当前会话中自动授权。关闭 stdio 会话时，服务取消由本会话启动而仍在执行的任务。控制器异常退出且工作进程已释放任务锁后，状态查询报告 `failed` 和 `interrupted`。查询本身不修改任务库，取消或重试时写入恢复状态。已发布的稿件留在本机任务库。 [适配器](../../src/apps/mcp/file_tasks.py)
 
 ### 按段落截取原音
 
 用稿件、获准读取的原录音和段落 ID 导出 WAV。命令依赖 Python 3、FFmpeg 和 FFprobe。请保留同目录下的 `paragraph_audio.py`，CLI 和 MCP 共用这份区间校验和解码逻辑。单次命令不缓存。输入须为一条音轨，支持普通零起点及下述可验证的片头偏移。
 
 ```bash
-python3 tools/transcripts/extract-paragraph.py meeting.json meeting.wav 0 excerpt.wav
+python3 src/domains/transcripts/extract-paragraph.py meeting.json meeting.wav 0 excerpt.wav
 ```
 
-工具核对原音 SHA-256 和段落区间，输出 16 kHz 单声道 PCM WAV。目标文件须为新路径。指纹不符、区间无效或原音不足时返回错误。 [实现](../../tools/transcripts/extract-paragraph.py)
+工具核对原音 SHA-256 和段落区间，输出 16 kHz 单声道 PCM WAV。目标文件须为新路径。指纹不符、区间无效或原音不足时返回错误。 [实现](../../src/domains/transcripts/extract-paragraph.py)
 
 裸 MP3 的首包时间戳为零且解码器明确标记了要跳过的采样时，若容器和音轨起点都与该编码延迟相差不足半个采样，按解码后的零点计算。不能仅凭扩展名或偏移很小就忽略时间差。多音轨不允许取音。
 
@@ -189,7 +189,7 @@ Qwen 文件任务读取 MP4 容器（含 M4A）的 AAC 时，先验证完整解�
 
 ## Swift 与桌面引擎
 
-常规听写版启动和失败后重开只启动本地引擎。用户在设置中确认“联网准备模型…”后，桌面才调用包内 `asr-tool --prepare-models`。确认时再次检查空闲状态、文件任务及并发准备。成功后重新加载引擎，失败时允许手动重试。文件试用版和回放不触发该命令。Qwen、X-ASR 单独配置。
+听写引擎启动时先按所选模式准备共享模型。文件版按提交任务所需功能准备。模型管理入口可提前下载，设置页的“联网准备模型…”仍可预热基础原生模型。离线约束和缓存位置见[模型](../05-usage/cli.md#模型)。
 
 | 方向 | 当前实现 |
 | --- | --- |
@@ -205,10 +205,10 @@ Qwen 文件任务读取 MP4 容器（含 M4A）的 AAC 时，先验证完整解�
 
 录音目录无法保存 JSON 时，桌面仍打开稿件和原音时间戳。在稿件窗口点「保存稿件…」可选择其他文件夹，直接导出当前稿件，无需重新识别。JSON 和纯文本都以排他方式选用文件名。导出到不同目录后，如再次打开稿件时原音不在同一目录，可通过「选择原录音…」按 SHA-256 核对。
 
-设计提到版本化 JSONL。当前桌面命令、状态与文本事件没有显式协议版本，事件也未携带跨运行的会话 ID。Swift 用进程 generation 屏蔽旧进程事件，用 session ID 与 utterance generation 屏蔽旧纠错。现阶段将 helper 与 App 作为同一构建产物验证。需要演进事件字段时，先补一轮进程契约测试，再决定是否增加版本或会话标识。 [进程实现](../../apps/engine/desktop_service.cpp) · [Swift 解码](../../apps/macos/Sources/ASRDictation/Dictation/EngineService.swift)
+设计提到版本化 JSONL。当前桌面命令、状态与文本事件没有显式协议版本，事件也未携带跨运行的会话 ID。Swift 用进程 generation 屏蔽旧进程事件，用 session ID 与 utterance generation 屏蔽旧纠错。现阶段将 helper 与 App 作为同一构建产物验证。需要演进事件字段时，先补一轮进程契约测试，再决定是否增加版本或会话标识。 [进程实现](../../src/apps/engine/desktop_service.cpp) · [Swift 解码](../../src/apps/macos/Sources/ASRDictation/Dictation/EngineService.swift)
 
 ## 文字保护与输出副作用
 
-- 写入目标以当前焦点、PID、可写文本区及选区作为依据。修改范围仅限本次听写在原始选区内写入的文本。键入、鼠标改动、移动光标或切换应用使本次自动写入失效。等待选区更新时只接受请求前或请求后的选区。修订前文后，仅在光标仍位于本次替换片段的末尾时才主动将其移到听写末尾。若写入验证超时且正文已改变，按用户接管处理。输入成功时剪贴板保持原值，悬浮模式有非空结果时在完成后复制一次。 [输入写入](../../apps/macos/Sources/ASRDictation/Dictation/TextInsertion.swift) · [会话完成](../../apps/macos/Sources/ASRDictation/AppController.swift)
-- 网页输入将换行、制表符转为空格，按完整字符拆成短键盘事件。一次只投递一对按下和释放事件。仍有后续文字时，必须确认同一会话、同一输入框、插入后的完整正文和 UTF-16 光标位置才继续。切换焦点、移动光标或正文确认超时会中止余下的投递。系统已接收的单次键盘事件无法撤销。 [键盘事件](../../apps/macos/Sources/ASRDictation/Dictation/DictationKeyboard.swift) · [网页回归](../../tests/acceptance/macos_web_input.py)
-- 本地识别和远程校对分别完成。实时服务只接收当前段、受限上下文和术语，会议服务只接收段落 ID、文字和术语。时间、说话人与重叠标记留在本地。候选失效或服务失败时，应保留本地结果。数字与否定保护的当前差距见验收记录。 [纠错传输](../../apps/macos/Sources/CorrectionAdapters/CorrectionClient.swift) · [失败记录](../04-testing/03-acceptance-records.md)
+- 写入目标以当前焦点、PID、可写文本区及选区作为依据。修改范围仅限本次听写在原始选区内写入的文本。键入、鼠标改动、移动光标或切换应用使本次自动写入失效。等待选区更新时只接受请求前或请求后的选区。修订前文后，仅在光标仍位于本次替换片段的末尾时才主动将其移到听写末尾。若写入验证超时且正文已改变，按用户接管处理。输入成功时剪贴板保持原值，悬浮模式有非空结果时在完成后复制一次。 [输入写入](../../src/apps/macos/Sources/ASRDictation/Dictation/TextInsertion.swift) · [会话完成](../../src/apps/macos/Sources/ASRDictation/AppController.swift)
+- 网页输入将换行、制表符转为空格，按完整字符拆成短键盘事件。一次只投递一对按下和释放事件。仍有后续文字时，必须确认同一会话、同一输入框、插入后的完整正文和 UTF-16 光标位置才继续。切换焦点、移动光标或正文确认超时会中止余下的投递。系统已接收的单次键盘事件无法撤销。 [键盘事件](../../src/apps/macos/Sources/ASRDictation/Dictation/DictationKeyboard.swift) · [网页回归](../../tests/acceptance/macos_web_input.py)
+- 本地识别和远程校对分别完成。实时服务只接收当前段、受限上下文和术语，会议服务只接收段落 ID、文字和术语。时间、说话人与重叠标记留在本地。候选失效或服务失败时，应保留本地结果。数字与否定保护的当前差距见验收记录。 [纠错传输](../../src/apps/macos/Sources/CorrectionAdapters/CorrectionClient.swift) · [失败记录](../04-testing/03-acceptance-records.md)

@@ -17,7 +17,7 @@ model="$(cd "$2" && pwd -P)"
 torch="$(cd "$3" && pwd -P)"
 separator="$(cd "$4" && pwd -P)"
 offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
-"${offline[@]}" "$mlx/bin/python" -I -B - "$repo/adapters/recognition/qwen" "$model" <<'PY'
+"${offline[@]}" "$mlx/bin/python" -I -B - "$repo/src/adapters/recognition/qwen" "$model" <<'PY'
 from importlib.metadata import version
 from pathlib import Path
 import sys
@@ -30,7 +30,7 @@ if version("mlx-audio") != "0.6.12" or version("mlx") != "0.32.5":
 if not all((model/name).is_file() for name in FILES) or fingerprint(model/"model.safetensors") != LARGE_HASH:
     raise SystemExit("Expected local Qwen3-ASR 1.7B 8-bit")
 PY
-"${offline[@]}" "$torch/bin/python" -I -B - "$repo/adapters/recognition/qwen" "$separator" <<'PY'
+"${offline[@]}" "$torch/bin/python" -I -B - "$repo/src/adapters/recognition/qwen" "$separator" <<'PY'
 from importlib.metadata import version
 from pathlib import Path
 import sys
@@ -47,5 +47,5 @@ ln -s "$mlx" "$root/venv"
 ln -s "$torch" "$root/torch"
 ln -s "$model" "$root/model"
 ln -s "$separator" "$root/separator"
-cp "$repo/adapters/recognition/qwen/"{qwen_mlx,draft_archive,overlap_audio,overlap_review}.py "$root/asr/"
+cp "$repo/src/adapters/recognition/qwen/"{qwen_mlx,draft_archive,overlap_audio,overlap_review}.py "$root/asr/"
 printf 'Local overlap review ready in %s\n' "$root"

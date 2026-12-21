@@ -1,6 +1,6 @@
 import unittest
 
-from evaluation.validation.number_audit import inspect_numbers, spoken_forms
+from lab.validation.number_audit import inspect_numbers, spoken_forms
 
 
 class NumberAuditTest(unittest.TestCase):
@@ -26,7 +26,7 @@ class NumberAuditTest(unittest.TestCase):
         self.assertEqual(inspect_numbers("价格为-12.5元。另有3.14元。", ""), [])
 
     def test_repeated_values_keep_separate_source_intervals(self):
-        from evaluation.validation.number_audit import locate
+        from lab.validation.number_audit import locate
         ref = dict(text="约有 21 人。 另有 21 人。",
                    words=[dict(text="约有 21 人。", start=1, end=3),
                           dict(text="另有 21 人。", start=4, end=6)])
@@ -36,7 +36,7 @@ class NumberAuditTest(unittest.TestCase):
             locate(dict(ref, text="转写不一致"), results)
 
     def test_paired_cuts_use_clip_interiors_and_count_final_insertions(self):
-        from evaluation.datasets.mandarin_cuts import cost_by_clip, compare
+        from lab.datasets.mandarin_cuts import cost_by_clip, compare
         ref = dict(text="甲乙 丙丁", words=[dict(text="甲乙", start=1, end=3),
                                              dict(text="丙丁", start=4, end=6)])
         def replay(cut):
@@ -49,7 +49,7 @@ class NumberAuditTest(unittest.TestCase):
             compare(replay(2), {"replay": ("other", "ref", [])})
 
     def test_script_costs_and_names_are_diagnostics_only(self):
-        from evaluation.datasets.mandarin_cuts import cost_by_clip, parenthetical_names
+        from lab.datasets.mandarin_cuts import cost_by_clip, parenthetical_names
         self.assertEqual(parenthetical_names("（Las Cañitas） (CEP) （包括 APS）"), ["Las Cañitas", "CEP"])
         text = "委员（CEP）"
         ref = dict(text=text, words=[dict(text=text, start=0, end=1)])
@@ -59,7 +59,7 @@ class NumberAuditTest(unittest.TestCase):
         self.assertEqual(unit["names_for_review"], ["CEP"])
 
     def test_reviewed_parenthetical_depends_on_recording_and_context(self):
-        from research.recognition.mandarin_listening import reviewed_text
+        from lab.experiments.recognition.mandarin_listening import reviewed_text
         readings = {}
         unit = dict(start=172.18, text="委员会（CEP）（包括 APS）")
         self.assertEqual(reviewed_text("02", unit, readings), "委员会(CEP)(包括 APS)")
