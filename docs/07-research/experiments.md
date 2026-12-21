@@ -41,3 +41,4 @@ frozen inputs. The local meeting follow-up and its stage regression are in
 - [静音、双路恢复、交付候选与金额核听](experiments/24-final.md)
 - [普通话数字写法、跨场景选型和断句消融](experiments/25-scenario-ablation.md)
 - [实时预览、稳定文字与定稿](experiments/26-stable-delivery.md)
+- [单声道会议核听与可信交付](experiments/27-trusted.md)
