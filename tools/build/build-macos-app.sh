@@ -3,6 +3,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 build_dir="${1:-$(python3 "$repo_dir/tools/dev" path)}"
 scratch="$build_dir/swift"
+export CCACHE_DIR="${CCACHE_DIR:-$repo_dir/build/cache/ccache}"
 mkdir -p "$build_dir"
 app_dir="$build_dir/ASR Dictation.app"
 bundle_id=com.asrtool.dictation
@@ -34,14 +35,6 @@ if [[ -n "${ASR_SHERPA_HEADERS_SOURCE_DIR:-}" ]]; then
     cmake_args+=("-DFETCHCONTENT_SOURCE_DIR_SHERPA_HEADERS=$(cd "$ASR_SHERPA_HEADERS_SOURCE_DIR" && pwd -P)")
 fi
 if [[ "${ASR_OFFLINE_BUILD:-0}" == 1 ]]; then
-    if [[ ! -f "$build_dir/CMakeCache.txt" ]]; then
-        for required in ASR_SHERPA_ROOT ASR_SHERPA_HEADERS_SOURCE_DIR ASR_WHISPER_SOURCE_DIR; do
-            [[ -n "${!required:-}" ]] || {
-                echo "ASR_OFFLINE_BUILD=1 needs $required for a new build directory." >&2
-                exit 1
-            }
-        done
-    fi
     cmake_args+=(-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
 fi
 cmake "${cmake_args[@]}"
@@ -96,8 +89,11 @@ build_number="${BASH_REMATCH[3]:-1}"
 plutil -replace CFBundleShortVersionString -string "$short_version" "$plist"
 plutil -replace CFBundleVersion -string "$build_number" "$plist"
 plutil -insert ASRVersion -string "$version" "$plist"
+if [[ "${ASR_DISTRIBUTION_BUILD:-0}" != 1 ]]; then
+    bundle_id="$bundle_id.dev"
+fi
+plutil -replace CFBundleIdentifier -string "$bundle_id" "$plist"
 if [[ "$files_only" == 1 ]]; then
-    plutil -replace CFBundleIdentifier -string "$bundle_id" "$plist"
     plutil -replace CFBundleDisplayName -string 'ASR 文件转写' "$plist"
     plutil -replace CFBundleName -string 'ASR 文件转写' "$plist"
     plutil -insert ASRFilesOnly -bool true "$plist"

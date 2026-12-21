@@ -158,8 +158,8 @@ def run(args):
     references = {p.name: json.loads((p / "reference.json").read_text()) for p in cases}
     if any(r["split"] != "dev" for r in references.values()):
         raise ValueError("Live model selection uses development data only")
-    output = CACHE / args.label
-    output.mkdir(exist_ok=True)
+    output = CACHE / "reports" / args.label
+    output.mkdir(parents=True, exist_ok=True)
     model_dir, stream_dir, binary = args.model_dir.resolve(), args.stream_model_dir.resolve(), args.binary.resolve()
     manifests = {"binary_sha256": sha256(binary), "review_models": model_fingerprint(model_dir),
                  "streaming_models": model_fingerprint(stream_dir), "network_denied": True,

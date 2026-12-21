@@ -77,11 +77,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let replay = argument("--replay")
     private let replayOutput = argument("--replay-output")
     private var replayShortcut: Bool { replay != nil && CommandLine.arguments.contains("--replay-shortcut") }
-    private var terms: String { UserDefaults.standard.string(forKey: "terminology") ?? "" }
+    private var terms: String { AppStorage.preferences.string(forKey: "terminology") ?? "" }
     private var recording: Bool { state == .starting || state == .listening }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: ["correctionMode": "off", "correctionModel": "gpt-5.6-luna", "showInMenuBar": true])
+        AppStorage.preferences.register(defaults: ["correctionMode": "off", "correctionModel": "gpt-5.6-luna", "showInMenuBar": true])
         installApplicationMenu()
         installStatusItem()
         panel.stop = { [weak self] in
@@ -204,12 +204,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var appTitle: String { filesOnly ? "ASR 文件转写" : "ASR 听写" }
     private func installStatusItem() {
         let positionKey = "NSStatusItem Preferred Position ASRDictation"
-        if UserDefaults.standard.object(forKey: positionKey) == nil {
+        if AppStorage.preferences.object(forKey: positionKey) == nil {
             // Place our icon to the right of menu-bar hiders' separator items.
-            UserDefaults.standard.set(0, forKey: positionKey)
+            AppStorage.preferences.set(0, forKey: positionKey)
         }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.autosaveName = "ASRDictation"
+        if AppStorage.build == nil { statusItem.autosaveName = "ASRDictation" }
         let icon = NSImage(systemSymbolName: "waveform", accessibilityDescription: appTitle)
         icon?.size = NSSize(width: 18, height: 18)
         icon?.isTemplate = true
@@ -237,7 +237,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "退出", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items { item.target = self }
         statusItem.menu = menu
-        statusItem.isVisible = filesOnly || UserDefaults.standard.bool(forKey: "showInMenuBar")
+        statusItem.isVisible = filesOnly || AppStorage.preferences.bool(forKey: "showInMenuBar")
     }
     private func addDictationItems(to menu: NSMenu) {
         menu.addItem(withTitle: "开始／结束听写", action: #selector(toggle), keyEquivalent: "")
@@ -704,7 +704,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let elapsed = stopped.duration(to: clock.now).components
             diagnostics["stop_to_stable_ms"] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
         }
-        UserDefaults.standard.set(diagnostics, forKey: "lastInteractionDiagnostics")
+        AppStorage.preferences.set(diagnostics, forKey: "lastInteractionDiagnostics")
         if let replayOutput {
             try? lastResult.write(toFile: replayOutput, atomically: true, encoding: .utf8)
             if let data = try? JSONSerialization.data(withJSONObject: diagnostics, options: .sortedKeys) {
@@ -770,7 +770,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             settings?.menuBarChanged = { [weak self] visible in
                 guard let self else { return }
                 if visible {
-                    UserDefaults.standard.set(0, forKey: "NSStatusItem Preferred Position ASRDictation")
+                    AppStorage.preferences.set(0, forKey: "NSStatusItem Preferred Position ASRDictation")
                 }
                 self.statusItem.isVisible = visible
             }

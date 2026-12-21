@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 BUILD_DIR="$(python3 "$PROJECT_ROOT/tools/dev" path)"
-INSTALL_DIR="${ASR_RELEASE_HOME:-$HOME/Developer/asr-tool-releases}/macos-$(uname -m)"
+INSTALL_DIR="${ASR_RELEASE_HOME:-$PROJECT_ROOT/build/releases}/macos-$(uname -m)"
 
 info()  { echo -e "[INFO] $*"; }
 error() { echo -e "[ERROR] $*" >&2; }

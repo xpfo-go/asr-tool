@@ -13,7 +13,7 @@ if !filesOnlyApplication, let path = argument("--check-shortcut") {
             let document = try MeetingDocument(data: input)
             guard document.sourceSHA256 != nil else { throw CorrectionError.invalidResponse }
             let model = ProcessInfo.processInfo.environment["ASR_LOCAL_CORRECTION_MODEL"]
-                ?? UserDefaults.standard.string(forKey: "localCorrectionModel")
+                ?? AppStorage.preferences.string(forKey: "localCorrectionModel")
                 ?? CorrectionConfiguration.localModel
             guard let configuration = try CorrectionMode.local.configuration(localModel: model, codex: {
                 throw ConfigurationError.unavailable

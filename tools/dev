@@ -13,14 +13,13 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-CACHE = (Path.home() / "Library/Caches" if sys.platform == "darwin" else
-         Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")) / "asr-tool"
-WORK = CACHE / "builds" / hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:16]
+WORK = ROOT / "build" / "cache"
+ENVS = ROOT / ".venv"
+USER_DATA = ROOT / "build" / "user-data"
 BUILD = WORK / (sys.platform + "-" + platform.machine()) / "release"
 BINARY = BUILD / ("Release/asr-tool.exe" if os.name == "nt" else "asr-tool")
-LAB = Path(os.environ.get("ASR_LAB_HOME") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-           / "asr-tool/datasets").expanduser().absolute()
-RELEASE = Path(os.environ.get("ASR_RELEASE_HOME") or Path.home() / "Developer/asr-tool-releases")
+LAB = Path(os.environ.get("ASR_LAB_HOME") or ROOT / "datasets").expanduser().resolve()
+RELEASE = Path(os.environ.get("ASR_RELEASE_HOME") or ROOT / "build/releases").expanduser().resolve()
 
 
 def run(*args):
@@ -34,9 +33,6 @@ def build():
         if os.getenv(var):
             flags.append(f"-D{key}={os.environ[var]}")
     offline = os.getenv("ASR_OFFLINE_BUILD") == "1"
-    if offline and not (BUILD / "CMakeCache.txt").exists() and not all(
-            os.getenv(name) for name in ("ASR_SHERPA_ROOT", "ASR_WHISPER_SOURCE_DIR", "ASR_SHERPA_HEADERS_SOURCE_DIR")):
-        raise SystemExit("Offline build needs cached dependencies. Run tools/dev build online first.")
     flags.append("-DFETCHCONTENT_FULLY_DISCONNECTED=" + ("ON" if offline else "OFF"))
     if sys.platform != "darwin":
         flags.append("-DASR_ENABLE_CUDA=" + os.getenv("ASR_ENABLE_CUDA", "ON" if shutil.which("nvcc") else "OFF"))
@@ -50,7 +46,7 @@ def evaluation_python():
     if os.getenv("ASR_LAB_PYTHON"):
         return Path(os.environ["ASR_LAB_PYTHON"]).absolute()
     req = ROOT / "lab/requirements.txt"
-    env = CACHE / "envs" / ("lab-py312-" + hashlib.sha256(req.read_bytes()).hexdigest()[:16])
+    env = ENVS / ("lab-py312-" + hashlib.sha256(req.read_bytes()).hexdigest()[:16])
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not python.exists():
         run("uv", "venv", "--python", "3.12", env)
@@ -75,11 +71,13 @@ def evaluate(args):
     label = args.dataset + "-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     run(*cmd, "run", "--cases", spec["cases"], "--label", label, "--binary", binary,
         "--model-dir", Path(paths["view"]) / "native", *(["--no-speakers"] if no_speakers else []), *(["--deny-network"] if sys.platform == "darwin" else []))
-    print(LAB / label)
+    print(LAB / "reports" / label)
 
 
 def main():
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    os.environ.setdefault("CCACHE_DIR", str(WORK / "ccache"))
+    os.environ["ASR_LAB_HOME"] = str(LAB)
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("path", "build", "doctor", "test", "check"):
@@ -101,7 +99,8 @@ def main():
     elif args.action == "build":
         build()
     elif args.action in ("doctor", "cache"):
-        print("Build", BUILD, "\nDatasets", LAB, "\nDelivery", RELEASE)
+        print("Build", BUILD, "\nDatasets", LAB, "\nEnvironments", ENVS,
+              "\nDevelopment data", USER_DATA, "\nDelivery", RELEASE)
         print("Free GiB", shutil.disk_usage(ROOT).free // 2**30)
         for name in ("cmake", "swift", "ffmpeg", "ffprobe", "uv", "ccache"):
             print(name, shutil.which(name) or "unavailable")
@@ -111,7 +110,7 @@ def main():
     elif args.action == "clean":
         print("Build directory", BUILD)
         if not args.dry_run and BUILD.exists():
-            if BUILD.is_symlink() or BUILD.resolve().parent.parent != WORK.resolve():
+            if BUILD.resolve() != BUILD or not BUILD.is_dir():
                 raise SystemExit("Refusing to remove a redirected build directory")
             shutil.rmtree(BUILD)
     elif args.action == "eval":
@@ -119,7 +118,10 @@ def main():
             os.environ.update(ASR_OFFLINE="1", UV_OFFLINE="1", ASR_OFFLINE_BUILD="1")
         evaluate(args)
     elif args.action == "package":
-        run("bash", "tools/build/package-macos.sh", BUILD, args.output.absolute())
+        output = args.output.expanduser().resolve()
+        if any(output == path or path in output.parents for path in (WORK, USER_DATA, ENVS, LAB)):
+            raise SystemExit("Choose a release directory outside caches, environments, datasets and user data")
+        run("bash", "tools/build/package-macos.sh", BUILD, output)
     else:
         run(sys.executable, "-B", "tests/integration/check_layout.py")
         if os.name != "nt":

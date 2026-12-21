@@ -1,3 +1,6 @@
+# Local development workspaces (never ship datasets, environments or user data)
+/datasets/
+/.venv/
 # Build
 /dist/
 /build/

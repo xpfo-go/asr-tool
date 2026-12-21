@@ -386,7 +386,7 @@ def run(args):
         raise ValueError("Evaluation label must be a single directory name")
     if args.deny_network and sys.platform != "darwin":
         raise ValueError("This network-denied runner requires macOS sandbox-exec")
-    output = CACHE / args.label
+    output = CACHE / "reports" / args.label
     output.mkdir(parents=True, exist_ok=True)
     cases = sorted((CACHE / "cases").glob(args.cases))
     if not cases:

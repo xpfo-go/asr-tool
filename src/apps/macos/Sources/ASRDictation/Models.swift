@@ -17,6 +17,9 @@ enum ModelResources {
     }
 
     static var view: URL {
+        if let build = AppStorage.build {
+            return build.appendingPathComponent("cache/views").appendingPathComponent(key ?? "unconfigured")
+        }
         let configured = ProcessInfo.processInfo.environment["XDG_CACHE_HOME"] ?? ""
         let home = FileManager.default.homeDirectoryForCurrentUser
         let cache = configured.hasPrefix("/") ? URL(fileURLWithPath: configured) : home.appendingPathComponent(".cache")

@@ -1,5 +1,6 @@
 #include "src/apps/engine/file_task_runner.hpp"
 #include "src/adapters/platform/worker_process.hpp"
+#include "src/adapters/platform/runtime_paths.hpp"
 #include "src/adapters/persistence/sqlite/file_task_store.hpp"
 #include "src/domains/transcripts/text.hpp"
 #include "src/domains/models/model_manager.hpp"
@@ -91,6 +92,8 @@ std::filesystem::path task_directory() {
     std::filesystem::path directory;
     if (const auto* configured = std::getenv("ASR_TASK_DIRECTORY"); configured && *configured) {
         directory = configured;
+    } else if (const auto project = asr::runtime::development_root(); !project.empty()) {
+        directory = project / "build/user-data/tasks";
     } else {
         const auto* home = std::getenv("HOME");
         if (!home || !*home) throw std::runtime_error("HOME is unavailable");

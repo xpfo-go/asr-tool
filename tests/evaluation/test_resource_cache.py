@@ -66,7 +66,9 @@ class ResourceCacheTests(unittest.TestCase):
 
     def test_required_profiles_and_dataset_metadata(self):
         self.assertEqual(set(required(PROFILES)) | {"x-asr"}, set(MODELS))
-        self.assertEqual(catalog.workspace(), self.root / "asr-tool/datasets")
+        self.assertEqual(catalog.workspace(), Path(__file__).resolve().parents[2] / "datasets")
+        os.environ["ASR_LAB_HOME"] = str(self.root)
+        self.assertEqual(catalog.workspace(), self.root.resolve())
         self.assertEqual(set(catalog.DATASETS), {"alimeeting", "ami", "ascend", "controls", "fleurs"})
         for url, digest in catalog.SOURCES.values():
             self.assertTrue(url.startswith("https://"))

@@ -58,7 +58,7 @@ def run(args):
                 "references": identities, "network_denied": args.deny_network,
                 "scoring_sources": {name: sha256(scoring_source(name))
                                     for name in ("vad.py", "evaluate.py", "provenance.py")}}
-    output = CACHE / args.label
+    output = CACHE / "reports" / args.label
     output.mkdir(parents=True, exist_ok=True)
     manifest_path = output / "manifest.json"
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:

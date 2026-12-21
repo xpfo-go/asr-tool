@@ -63,19 +63,22 @@ def boundaries():
         yield "docs/Index.md must be the only document at the documentation root"
     if (ROOT / ".git").exists():
         tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        for directory in ("build", "datasets", ".venv"):
+            if subprocess.run(["git", "check-ignore", "-q", "--", directory + "/probe.py"], cwd=ROOT).returncode:
+                yield f"Ignore the local development directory {directory}/"
         forbidden = {".safetensors", ".gguf", ".onnx", ".bin", ".pt", ".parquet", ".arrow",
                      ".flac", ".m4a", ".mp3", ".mp4", ".mov", ".webm", ".wav", ".sqlite3",
                      ".db", ".part", ".zip", ".gz", ".bz2", ".dmg", ".pyc", ".jsonl"}
         for name in filter(None, tracked):
             path = Path(name)
-            if path.suffix.lower() in forbidden or set(path.parts) & {".cache", "dist", ".build", ".venv"}:
+            if path.parts[0] in {"build", "datasets", ".venv"} or path.suffix.lower() in forbidden or set(path.parts) & {".cache", "dist", ".build", ".venv"}:
                 yield f"Local artifacts cannot be shipped in Git: {name}"
             if path.suffix == ".json" and not (name.startswith("lab/datasets/manifests/") or name in {
                     "src/domains/models/registry/models.json", "lab/validation/exposed_sources.json",
                     "lab/validation/frozen_development.json"}):
                 yield f"Check whether this JSON contains local data: {name}"
     for entry in ROOT.iterdir():
-        if entry.name in {"build", "CMakeCache.txt", "CMakeFiles"} or entry.name.startswith(("build-", "cmake-build-")):
+        if entry.name in {"CMakeCache.txt", "CMakeFiles"} or entry.name.startswith(("build-", "cmake-build-")):
             yield f"Use tools/dev path for generated output, found {entry.name}"
     for folder in ("domains", "contracts", "apps", "adapters"):
         for file in (ROOT / "src" / folder).rglob("*"):

@@ -1,15 +1,15 @@
-"""Public source identities only. Machine-specific inputs stay outside the repository."""
+"""Public source identities only. Local inputs live in the ignored datasets directory."""
 
 import json
 import os
 from pathlib import Path
 
-from src.adapters.model_sources.cache import cache_home, offline
+from src.adapters.model_sources.cache import offline
 
 
 def workspace():
     override = os.environ.get("ASR_LAB_HOME")
-    return Path(override).expanduser().resolve() if override else cache_home() / "asr-tool/datasets"
+    return Path(override).expanduser().resolve() if override else Path(__file__).resolve().parents[2] / "datasets"
 
 
 DATASETS = {p.stem: json.loads(p.read_text()) for p in Path(__file__).with_name("manifests").glob("*.json")}

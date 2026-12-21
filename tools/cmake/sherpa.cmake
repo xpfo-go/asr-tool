@@ -1,6 +1,8 @@
 # Pinned native libraries keep the macOS release self-contained.
 set(SHERPA_VERSION "1.13.8")
 set(ASR_SHERPA_ROOT "" CACHE PATH "Pre-extracted sherpa-onnx v1.13.8 library archive")
+asr_cached_dependency(FETCHCONTENT_SOURCE_DIR_SHERPA_HEADERS
+    "sherpa-headers-v${SHERPA_VERSION}" "sherpa-onnx/c-api/c-api.h")
 FetchContent_Declare(sherpa_headers
     URL https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v${SHERPA_VERSION}.tar.gz
     URL_HASH SHA256=b0374cc56dbc186d442ae73d5de743bb092470b640c4c50ce7b029044c0c4fa8
@@ -33,6 +35,10 @@ else()
     message(FATAL_ERROR "No pinned sherpa-onnx library for this platform")
 endif()
 
+if(APPLE)
+    asr_cached_dependency(ASR_SHERPA_ROOT
+        "sherpa-onnx-v${SHERPA_VERSION}-${SHERPA_PLATFORM}" "lib/libsherpa-onnx-c-api.a")
+endif()
 if(NOT ASR_SHERPA_ROOT)
     FetchContent_Declare(sherpa_libraries
         URL https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-${SHERPA_PLATFORM}.tar.bz2

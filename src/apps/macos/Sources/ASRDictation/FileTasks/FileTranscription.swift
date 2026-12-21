@@ -190,7 +190,7 @@ final class FileTranscription {
                 var output = Output(file: nil, document: corrected.document, recording: recording,
                                     correctionFallback: corrected.fallback, textFile: nil,
                                     textExportFailed: false, taskID: published.id, rawDraft: draftLanguage == nil ? nil : data)
-                try? output.export(to: file.deletingLastPathComponent())
+                try? output.export(to: AppStorage.automaticExportDirectory(executable: binary, audio: file))
                 completion?(.success(output))
             } catch { completion?(.failure(error)) }
         }

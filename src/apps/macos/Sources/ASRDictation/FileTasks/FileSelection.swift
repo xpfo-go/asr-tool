@@ -30,7 +30,7 @@ struct FileSelection {
             mode.addItems(withTitles: modes.map { $0.title })
             mode.setAccessibilityLabel("转写模式")
             choices.append(mode)
-            picker.message = "在本机转写，稿件保存在录音旁。中英交替时优先选中文与混说。会议模式的说话人编号仅供核对。"
+            picker.message = "在本机转写。中英交替时优先选中文与混说。会议模式的说话人编号仅供核对。"
         }
         if draftLanguage == .automatic && FileTranscription.bilingualAvailable { choices.append(check) }
         if (draftLanguage != nil || filesOnly) && FileTranscription.factReviewAvailable { choices.append(facts) }
@@ -49,6 +49,8 @@ struct FileSelection {
                 : "自动识别语言，适合英文会议。频繁切换语言请用中文与混说原稿。"
             picker.message = hint + "本地 Qwen 不区分说话人，不使用术语表或文字纠错。"
         }
+        let location = AppStorage.build == nil ? "稿件保存在录音旁。" : "开发稿件保存在 build/user-data/transcripts/。"
+        picker.message = (picker.message ?? "") + location
         NSApp.activate(ignoringOtherApps: true)
         guard picker.runModal() == .OK, let file = picker.url else { return nil }
         let language = filesOnly ? modes[mode.indexOfSelectedItem] : draftLanguage

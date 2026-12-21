@@ -1,10 +1,8 @@
+#include "src/adapters/platform/runtime_paths.hpp"
 #include "src/domains/models/model_manager.hpp"
 #include "src/domains/models/english_streaming_vocabulary.hpp"
 #include "src/adapters/platform/temporary_directory.hpp"
 
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -351,26 +349,7 @@ bool try_download_coreml_encoder(const std::string& model_name,
 }
 #endif
 
-std::filesystem::path model_resources() {
-    namespace fs = std::filesystem;
-#if defined(__APPLE__)
-    std::uint32_t length = 0;
-    _NSGetExecutablePath(nullptr, &length);
-    std::vector<char> buffer(length);
-    if (_NSGetExecutablePath(buffer.data(), &length) != 0) return {};
-    const auto bin = fs::canonical(buffer.data()).parent_path();
-    if (bin.filename() == "MacOS") return bin.parent_path() / "Resources/asr-resources";
-#elif defined(_WIN32)
-    std::vector<wchar_t> buffer(32768);
-    const auto length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    if (!length || length == buffer.size()) return {};
-    const auto bin = fs::path(buffer.data()).parent_path();
-#else
-    const auto bin = fs::canonical("/proc/self/exe").parent_path();
-#endif
-    if (fs::is_directory(bin / "asr-resources")) return bin / "asr-resources";
-    return bin.parent_path() / "asr-resources";
-}
+using asr::runtime::model_resources;
 
 int invoke_models(const std::vector<std::filesystem::path>& args) {
     const auto root = model_resources();
@@ -424,7 +403,9 @@ bool prepare_profile(const char* profile) {
     if ((!cache || !*cache) && (!home || !*home)) return false;
     const auto base = cache && *cache ? fs::u8path(cache) : fs::u8path(home) / ".cache";
     if (!base.is_absolute()) return false;
-    const auto view = base / "asr-tool/views" / key;
+    const auto project = asr::runtime::development_root();
+    const auto views = project.empty() ? base / "asr-tool/views" : project / "build/cache/views";
+    const auto view = views / key;
     if (invoke_models({"ensure", profile}) != 0) return false;
     configure_path("ASR_NATIVE_HOME", view / "native");
     if (std::string(profile) == "transcription" || std::string(profile) == "meeting")

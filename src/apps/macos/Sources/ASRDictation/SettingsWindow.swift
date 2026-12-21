@@ -17,12 +17,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     private let menuBar = NSButton(checkboxWithTitle: "在菜单栏中显示", target: nil, action: nil)
     private let engineStatus = NSTextField(wrappingLabelWithString: "正在准备本地识别…")
     private let download = NSButton(title: "联网准备模型…", target: nil, action: nil)
-    private let defaults: UserDefaults
+    private let defaults: AppPreferences
     private var connectionCheck: Task<Void, Never>?
     var menuBarChanged: ((Bool) -> Void)?
     var prepareModels: (() -> Void)?
     var closed: (() -> Void)?
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: AppPreferences = AppStorage.preferences) {
         self.defaults = defaults
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 510),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -139,12 +139,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
     @objc private func changeMenuBar() {
         let visible = menuBar.state == .on
-        UserDefaults.standard.set(visible, forKey: "showInMenuBar")
+        defaults.set(visible, forKey: "showInMenuBar")
         menuBarChanged?(visible)
     }
     func requestInitialAuthorization() {
-        guard !UserDefaults.standard.bool(forKey: "initialAuthorizationRequested") else { return }
-        UserDefaults.standard.set(true, forKey: "initialAuthorizationRequested")
+        guard !defaults.bool(forKey: "initialAuthorizationRequested") else { return }
+        defaults.set(true, forKey: "initialAuthorizationRequested")
         requestAuthorization()
     }
     @objc private func requestAuthorization() {
@@ -197,11 +197,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 }
 
 extension CorrectionMode {
-    static func selected(in defaults: UserDefaults = .standard) -> Self {
+    static func selected(in defaults: AppPreferences = AppStorage.preferences) -> Self {
         defaults.string(forKey: "correctionMode").flatMap(Self.init(rawValue:)) ?? .off
     }
 
-    func resolve(in defaults: UserDefaults = .standard) throws -> CorrectionConfiguration? {
+    func resolve(in defaults: AppPreferences = AppStorage.preferences) throws -> CorrectionConfiguration? {
         try configuration(localModel: defaults.string(forKey: "localCorrectionModel")
             ?? CorrectionConfiguration.localModel) {
             try CodexConfiguration.load(model: defaults.string(forKey: "correctionModel") ?? "gpt-5.6-luna")

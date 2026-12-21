@@ -9,8 +9,8 @@
 #              否则回退 CPU（OpenBLAS）。
 #
 # 用法:
-#   cmake -B .cache/build/native -DCMAKE_BUILD_TYPE=Release
-#   cmake --build .cache/build/native -j$(nproc)
+#   cmake -B build/cache/native -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build/cache/native -j$(nproc)
 # =============================================================================
 
 cmake_minimum_required(VERSION 3.18)
@@ -56,7 +56,17 @@ endif()
 # ============================================================
 include(FetchContent)
 
+set(ASR_DEPENDENCIES "${CMAKE_CURRENT_SOURCE_DIR}/build/cache/deps")
+# Prefer an explicit source, then a local versioned checkout. On an empty
+# machine FetchContent retains its normal pinned download and hash checks.
+function(asr_cached_dependency variable directory marker)
+    if(NOT ${variable} AND EXISTS "${ASR_DEPENDENCIES}/${directory}/${marker}")
+        set(${variable} "${ASR_DEPENDENCIES}/${directory}" CACHE PATH "Local ${directory}" FORCE)
+    endif()
+endfunction()
+
 set(WHISPER_VERSION "v1.8.3")
+asr_cached_dependency(FETCHCONTENT_SOURCE_DIR_WHISPER "whisper-${WHISPER_VERSION}" "src/whisper.cpp")
 message(STATUS "Fetching whisper.cpp ${WHISPER_VERSION}...")
 
 FetchContent_Declare(

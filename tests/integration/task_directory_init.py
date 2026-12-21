@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,7 +65,19 @@ def verify(binary):
         environment = dict(os.environ)
         environment.pop("ASR_TASK_DIRECTORY", None)
         environment["HOME"] = str(home)
-        run_unknown_task(binary, environment, default_directory)
+        checkout = Path(directory) / "开发 workspace"
+        (checkout / "tools").mkdir(parents=True)
+        (checkout / "tools/dev").touch()
+        for location in ("build/cache/mac/release", "build/releases/v3/Files.app/Contents/MacOS"):
+            dev = checkout / location / "asr-tool"
+            dev.parent.mkdir(parents=True)
+            shutil.copy2(binary, dev)
+            run_unknown_task(dev, environment, checkout / "build/user-data/tasks")
+            if default_directory.exists():
+                raise AssertionError("Development binary wrote to the installed task store")
+        installed = Path(directory) / "asr-tool"
+        shutil.copy2(binary, installed)
+        run_unknown_task(installed, environment, default_directory)
 
         permissive_directory = Path(directory) / "shared task directory"
         permissive_directory.mkdir(mode=0o755)

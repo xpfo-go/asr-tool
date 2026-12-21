@@ -229,7 +229,7 @@ class EvaluationTest(unittest.TestCase):
                     "lab.benchmarks.evaluate.audio_frontend_fingerprint", return_value={}), mock.patch(
                     "lab.benchmarks.evaluate.run_measured", side_effect=measured):
                 evaluate.run(args)
-            report = json.loads((cache / args.label / "report.json").read_text())[0]
+            report = json.loads((cache / "reports" / args.label / "report.json").read_text())[0]
             self.assertEqual(report["raw_diarization"]["der"], 0)
             self.assertEqual(report["decoding_settings"], {"threshold": .5})
             self.assertNotIn("cer", report)
@@ -566,7 +566,7 @@ class EvaluationTest(unittest.TestCase):
                 score_case.assert_not_called()
                 self.assertEqual(measured.call_args.kwargs["max_rss_bytes"], 8 * 1024**3)
                 self.assertTrue(measured.call_args.kwargs["stop_on_memory_pressure"])
-            self.assertFalse((cache / args.label / "report.json").exists())
+            self.assertFalse((cache / "reports" / args.label / "report.json").exists())
 
     def test_reference_identity_and_checksum_drift(self):
         with tempfile.TemporaryDirectory() as root:

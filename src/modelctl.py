@@ -31,8 +31,19 @@ def publish_link(source, target):
         link.replace(target)
 
 
+def development_root():
+    for directory in ROOT.parents:
+        if directory.name == "build" and (directory.parent / "tools/dev").is_file():
+            return directory.parent
+    if ROOT.name == "src" and (ROOT.parent / "tools/dev").is_file():
+        return ROOT.parent
+    return None
+
+
 def mlx_runtime():
-    runtime = (Path.home() / "Library/Application Support/asr-tool/runtimes/mlx-0.32.5-audio-0.6.12")
+    project = development_root()
+    parent = project / ".venv" if project else Path.home() / "Library/Application Support/asr-tool/runtimes"
+    runtime = parent / "mlx-0.32.5-audio-0.6.12"
     python = runtime / "bin/python"
     if not python.is_file():
         if offline():
@@ -78,7 +89,8 @@ def resource_view():
         # A source checkout has no generated CMake resource.key. Keep source
         # workers separate from installed packages, and reuse the same weights.
         digest = "source-" + hashlib.sha256(os.fsencode(ROOT)).hexdigest()
-    return cache_home() / "asr-tool/views" / digest
+    project = development_root()
+    return (project / "build/cache/views" if project else cache_home() / "asr-tool/views") / digest
 
 
 def main():
