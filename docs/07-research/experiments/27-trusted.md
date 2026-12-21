@@ -43,3 +43,31 @@ Qwen 文件会议模式已经按词对齐。短应答在声学边界附近容易
 九份归档回放，段长不含回听上下文。只计匹配字且词时间与参考句相交的部分。提示数、字数和实际观点数不同。1422 的结果说明直接改发言人会出错。两次从原音独立实跑，1434 和 1447 的全部提示与归档回放一致，分别增加 218.78、190.21 秒，RTF 0.117 和 0.098，系统报告峰值 footprint 5.43 和 5.37 GiB。原稿与输出剔除新字段后完全一致。保留为按需核听，停止自动重标。
 
 [单元测试](../../../tests/evaluation/test_speaker_checks.py)覆盖重复短句、时间、平票、重叠、缺窗和编辑稿。[Agent 回归](../../../tests/integration/agent_transports.py)对照 stdio、HTTP MCP 和 REST。两场手机录音分别抽查首末提示段，MCP 取得的上下文共四段，解码采样与原始 WAV 对应区间一致。只证明按指定区间取音准确，不能证明观点起点误差达标。
+
+## 全篇复核与只听高风险段
+
+用户希望少等第二遍识别，也要知道第一遍漏掉的风险。参考 [Whisper.cpp](https://github.com/ggml-org/whisper.cpp) 在本机的加载方式，沿用产品 Whisper large-v3-turbo Q8。固定 Qwen 原稿。全篇复听与[局部复听](../../../lab/experiments/recognition/selective_review.py)均调用 `--whisper --no-speakers`，只改变音频覆盖和相应启动次数。按主稿中的数字、日期和金额标志、否定、条件或大写缩写选段，两侧各加两秒，合并相交区间。只要耗时或提示覆盖不能跨组保持收益，就保留全篇。复算命令为 `python -m lab.experiments.recognition.selective_review BINARY AUDIO_WAV TRANSCRIPT_JSON NEW_DIRECTORY`，输入使用开发录音与对应的原稿。
+
+| 单声道开发录音 | 复听秒数 / 总秒数 | 分段数 | 全篇 → 局部墙钟秒 | 提示条数 | 同段同类 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ASCEND 11 份 | 470.63 / 1163.08 | 28 | 99.12 → 54.27 | 7 → 4 | 2 |
+| SpeechIO 6 份 | 888.63 / 1413.35 | 46 | 78.32 → 93.86 | 1 → 0 | 0 |
+| AliMeeting 6 份 | 164.06 / 457.93 | 16 | 38.44 → 30.70 | 5 → 3 | 2 |
+
+每份先全篇后局部，各一次，含进程启动和切片，不含主稿识别。原稿没写出的数字无法保证触发。切片还改变了语境，13 条全篇提示只重合 4 条。分歧不是标准答案，不能说局部漏掉了 9 个事实。停止按主稿筛片，不给产品增加第二套调用方式。已有未标注的办公录音保留为流程诊断，不计正确率。
+
+## 数字没变，单位或限制变了
+
+[Microsoft Recognizers Text](https://github.com/microsoft/Recognizers-Text)将数量与单位一起解析，[NeMo 文本归一化](https://github.com/NVIDIA/NeMo-text-processing)区分读法和写法。本轮只在已对齐的两个文本片段中比对明确的单位、上下限和日程差异，避免引入大型词法运行时。沿用 `number` 核听提示，不换算单位或自动改稿。
+
+[可复现实验](../../../lab/experiments/recognition/fact_perturbations.py)从三场手机、六段远场、六段财经和十一份混说的原稿各取首个至少十字符的段落，在副本末尾附上相同的短句。每次只换一处，两种方向都测。按不同短句对计数，26 份上下文不能算 26 次独立事实。运行 `python -m lab.experiments.recognition.fact_perturbations TRANSCRIPT_JSON ...`。
+
+| 构造对照 | 基线提示 | 新版提示 |
+| --- | ---: | ---: |
+| 相同数值、不同单位 | 0/4 | 4/4 |
+| 数量上下限相反 | 0/3 | 3/3 |
+| 半点及日期前后 | 0/2 | 2/2 |
+| 原有金额、日期、百分比和否定 | 5/5 | 5/5 |
+| 同义或相同对照误提示 | 3/6 | 3/6 |
+
+[产品对比器](../../../src/adapters/recognition/qwen/fact_review.py)和[测试](../../../tests/evaluation/test_fact_review.py)另验证 8 种变化。对真实 23 份开发原稿和 Whisper 全篇副稿重跑比较命令，13 条原提示及片段均保持，未发现新提示。仅比较文本与分配时间的五次中位数为 60.9 → 62.0 毫秒。收益限于构造的明确冲突。公里与千米、公斤与千克、半点与三十分仍可能误提示。未证实 99% 事实正确率，保留可选 `--check-facts`。

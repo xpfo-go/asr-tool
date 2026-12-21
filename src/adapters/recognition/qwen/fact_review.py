@@ -237,6 +237,55 @@ def numeric_conflict(left, right):
     return False
 
 
+# Check explicit opposing qualifiers near a shared amount or date. Do not
+# treat every occurrence of 上/下, 前/后 or 半 as a quantity.
+UNIT_NAMES = {
+    "公斤": "kg", "千克": "kg", "kilogram": "kg", "kilograms": "kg",
+    "公里": "km", "千米": "km", "kilometer": "km", "kilometers": "km",
+    "厘米": "cm", "毫米": "mm", "毫升": "ml", "毫秒": "ms",
+    "兆字节": "mb", "吉字节": "gb",
+}
+UNIT_CODES = set(UNIT_NAMES.values()) | {"kb", "tb", "mg", "mhz", "ghz"}
+
+
+def quantity_context(words, start, stop):
+    """Read a single local unit, bound or clock change at the aligned gap."""
+    before = words[max(0, start - 3):start]
+    after = words[stop:stop + 2]
+    gap = words[start:stop]
+    if len(gap) > 3:
+        return None
+    prefix = "".join(before[-1:])
+    edit = "".join(gap)
+    if (prefix in ("至", "最") and edit in ("少", "多") and after
+            and AMOUNT.fullmatch(after[0])):
+        return "limit", edit
+    if prefix in ("之", "以") and edit in ("上", "下", "前", "后"):
+        for word in before[:-1]:
+            if AMOUNT.fullmatch(word) or calendar_key(word) is not None:
+                return "bound", edit
+    if (prefix == "点" and edit in ("", "半") and len(before) >= 2
+            and AMOUNT.fullmatch(before[-2])):
+        return "clock", edit
+    if not gap:
+        return None
+    for width in (0, 1, 2):
+        if len(before) <= width or not AMOUNT.fullmatch(before[-width-1]):
+            continue
+        # Include a shared prefix or suffix, e.g. 公斤/公里 and 厘米/毫米.
+        unit = "".join(before[len(before)-width:]) + edit
+        for n in range(len(after) + 1):
+            name = unit + "".join(after[:n])
+            if name in UNIT_NAMES or name in UNIT_CODES:
+                return "unit", UNIT_NAMES.get(name, name)
+    return None
+
+
+def changed_qualifier(left, i, j, right, k, m):
+    a, b = quantity_context(left, i, j), quantity_context(right, k, m)
+    return bool(a and b and a[0] == b[0] and a[1] != b[1])
+
+
 def language_conflict(left, right):
     """Only flag aligned replacements of a phrase, never a bare insertion."""
     if min(len(left), len(right)) < 2:
@@ -378,7 +427,8 @@ def compare(paragraphs, other, *, hints=None, start_ms=0, limit_ms=0):
             kinds = []
             if negative(left[i:j]) != negative(right[k:m]):
                 kinds.append("negation")
-            if numeric_conflict(left[i-1:j+1], right[k-1:m+1]):
+            if (numeric_conflict(left[i-1:j+1], right[k-1:m+1])
+                    or changed_qualifier(left, i, j, right, k, m)):
                 kinds.append("number")
             if language_conflict(left[i:j], right[k:m]):
                 kinds.append("language")

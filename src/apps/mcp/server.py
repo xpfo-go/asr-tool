@@ -332,7 +332,7 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
             Pass language=auto explicitly for English-led or unknown speech. Auto can translate Mandarin
             in mixed audio. Avoid zh for long English turns.
             With qwen only, zh-en checks English windows for lost Mandarin (slower, experimental).
-            Optional check_facts adds a second local ASR for number, negation and Chinese/English phrase disagreements.
+            Optional check_facts adds a second local ASR for number, unit, limit, negation and Chinese/English phrase disagreements.
             Review flagged paragraphs against audio. Neither version is verified.
             Check speakers_available and verify uncertain claims against paragraph audio.
             """

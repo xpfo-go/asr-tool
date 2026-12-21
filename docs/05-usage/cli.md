@@ -33,7 +33,7 @@ Apple Silicon 上直接传文件和 `task run` 共用模型选择。省略模型
 | 英文长段中夹中文 | `--qwen -l zh-en` | 增加双语复核，原稿保留在 `primary_text` |
 | 中文多人会议 | `--qwen-meeting -l zh` | 需要匿名发言人和重叠提示 |
 
-在 `task run` 中核对数字、金额、日期、否定词和英文表达，追加 `--check-facts`。程序会用 Whisper 再听一遍，保留原稿，在分歧处提供回听提示。若已有同一录音的两份 JSON，可直接[比较稿件](macOS.md#离线核听分歧)。
+在 `task run` 中核对数字、金额、日期、单位、数量上下限、否定词和英文表达，追加 `--check-facts`。程序会用 Whisper 再听一遍，保留原稿，在分歧处提供回听提示。例如两份稿件分别写了“至少三十台”和“至多三十台”，核听时看 `number` 提示。若已有同一录音的两份 JSON，可直接[比较稿件](macOS.md#离线核听分歧)。
 
 ```bash
 asr-tool task run datasets/meeting.m4a --qwen-meeting -l zh --check-facts --progress

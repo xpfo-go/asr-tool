@@ -22,6 +22,24 @@ def transcript(text):
 
 
 class FactReviewTests(unittest.TestCase):
+    def test_conflicting_units_limits_and_schedule_with_same_value(self):
+        for a, b in [("八公里", "八公斤"), ("10 MHz", "10 GHz"), ("12毫升", "12毫秒"),
+                     ("250 mg", "250 kg"), ("最多20人", "最少20人"), ("五万元以上", "五万元以下"),
+                     ("八点半之前", "八点之前"), ("6月15号之前", "6月15号之后")]:
+            for first, second in ((a, b), (b, a)):
+                with self.subTest(first=first):
+                    doc = transcript("项目要求 " + first + " 完成交接")
+                    raw = doc["text"]
+                    attach(doc, transcript("项目要求 " + second + " 完成交接"))
+                    self.assertEqual(doc["paragraphs"][0]["fact_checks"][0]["kinds"], ["number"])
+                    self.assertEqual(doc["text"], raw)
+
+    def test_unit_alias_and_unanchored_qualifiers(self):
+        for a, b in [("20 kg", "20 kilograms"), ("7公里", "七公里"), ("15 MB", "15 mb"),
+                     ("会议前", "会议后"), ("基线上", "基线下"), ("最多", "最少")]:
+            x, y = [paragraph("预计 " + v + " 完工") for v in (a, b)]
+            self.assertEqual(list(compare([x], [y])), [])
+
     def test_explicit_values_with_a_shared_unit_and_short_context(self):
         for left, right in [("到二〇二七年", "到2028年"), ("付八十元", "付90元"),
                             ("等15天", "等50天"), ("use 18 dollars", "use 80 dollars")]:
