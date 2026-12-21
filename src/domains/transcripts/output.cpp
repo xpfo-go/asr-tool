@@ -365,37 +365,10 @@ bool publish_output(const std::filesystem::path& staged, const std::filesystem::
 #endif
 }
 
-}  // anonymous namespace
-
-bool write_output(const TranscriptionResult& result, OutputFormat format,
-                  const std::filesystem::path& output_path, OutputDestination destination,
-                  const CancellationCheck& cancelled) {
-    check_cancelled(cancelled);
-    if (!valid_numbers(result)) {
-        (void)fprintf(stderr, "[ERROR] 输出包含无效时间或非有限数值\n");
-        return false;
-    }
-    if (format == OutputFormat::Json) {
-        // Validate paragraph times against the duration serialized to consumers.
-        std::ostringstream duration;
-        duration << std::fixed << std::setprecision(3) << result.duration_seconds;
-        const auto duration_ms = std::round(std::stold(duration.str()) * 1000.0L);
-        for (const auto& segment : result.segments) {
-            if (std::round(segment.end_ms) > duration_ms) {
-                (void)fprintf(stderr, "[ERROR] 段落时间超出原录音时长\n");
-                return false;
-            }
-        }
-    }
-    if (output_path.empty()) {
-        // 输出到 stdout
-        write_to_stream(std::cout, result, format);
-        if (!std::cout.flush()) {
-            (void)fprintf(stderr, "[ERROR] 无法写入 stdout\n");
-            return false;
-        }
-        return true;
-    } else try {
+template<class Writer>
+bool save_transcript(const std::filesystem::path& output_path, OutputDestination destination,
+                     const CancellationCheck& cancelled, Writer write) {
+    try {
         const auto parent = output_path.has_parent_path() ? output_path.parent_path() : std::filesystem::path(".");
         TemporaryDirectory staging(parent);
         const auto staged_path = staging.path() / "transcript";
@@ -405,7 +378,7 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
                            output_path.string().c_str());
             return false;
         }
-        write_to_stream(file, result, format);
+        write(file);
         if (!file.good()) {
             (void)fprintf(stderr, "[ERROR] 写入输出文件失败: %s\n",
                            output_path.string().c_str());
@@ -441,6 +414,47 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
         (void)fprintf(stderr, "[ERROR] Could not save output; check directory permissions and free space\n");
         return false;
     }
+}
+
+}  // anonymous namespace
+
+bool write_output(const TranscriptionResult& result, OutputFormat format,
+                  const std::filesystem::path& output_path, OutputDestination destination,
+                  const CancellationCheck& cancelled) {
+    check_cancelled(cancelled);
+    if (!valid_numbers(result)) {
+        (void)fprintf(stderr, "[ERROR] 输出包含无效时间或非有限数值\n");
+        return false;
+    }
+    if (format == OutputFormat::Json) {
+        // Validate paragraph times against the duration serialized to consumers.
+        std::ostringstream duration;
+        duration << std::fixed << std::setprecision(3) << result.duration_seconds;
+        const auto duration_ms = std::round(std::stold(duration.str()) * 1000.0L);
+        for (const auto& segment : result.segments) {
+            if (std::round(segment.end_ms) > duration_ms) {
+                (void)fprintf(stderr, "[ERROR] 段落时间超出原录音时长\n");
+                return false;
+            }
+        }
+    }
+    if (output_path.empty()) {
+        // 输出到 stdout
+        write_to_stream(std::cout, result, format);
+        if (!std::cout.flush()) {
+            (void)fprintf(stderr, "[ERROR] 无法写入 stdout\n");
+            return false;
+        }
+        return true;
+    }
+    return save_transcript(output_path, destination, cancelled,
+                           [&](std::ostream& file) { write_to_stream(file, result, format); });
+}
+
+bool write_transcript_json(const std::string& document, const std::filesystem::path& output_path,
+                           OutputDestination destination, const CancellationCheck& cancelled) {
+    return save_transcript(output_path, destination, cancelled,
+                           [&](std::ostream& file) { file << document; });
 }
 
 void write_live_end(std::ostream& output, int64_t received_samples, size_t pending_review_samples,

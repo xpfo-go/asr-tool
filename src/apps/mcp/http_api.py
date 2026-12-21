@@ -15,11 +15,13 @@ from starlette.routing import Mount, Route
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     recording_id: str = Field(min_length=1, max_length=32)
-    mode: Literal["qwen", "qwen-meeting", "native", "native-meeting"] = "qwen"
+    mode: Literal["qwen", "qwen-meeting", "native", "native-meeting"] | None = None
     language: Literal["zh", "en", "zh-en", "auto"] | None = None
     check_facts: bool = False
 
     def arguments(self):
+        if self.mode is None:
+            return dict(recording_id=self.recording_id, language=self.language, check_facts=self.check_facts)
         return dict(recording_id=self.recording_id, speakers=self.mode.endswith("-meeting"),
                     qwen=self.mode == "qwen", qwen_meeting=self.mode == "qwen-meeting",
                     language=self.language, check_facts=self.check_facts)

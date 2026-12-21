@@ -60,6 +60,8 @@ asr-tool --live --x-asr [-o <JSONL>]
 | `-m, --model-dir <目录>` | 指定包含 `ggml-large-v3*.bin` 的模型目录 |
 | `-f, --format <格式>` | `text`、`json`、`srt`、`vtt` |
 | `-v, --verbose` | 输出详细日志 |
+| `--qwen-meeting` | Apple Silicon 上增加匿名说话人分析 |
+| `--whisper` | Mac 上显式使用 Whisper，提供术语时自动选用 |
 | `--no-speakers` | 跳过说话人分析，仅转写 |
 | `--prepare-models` | 预热原生模型。默认首次使用会自动补齐缺失的模型，严格离线时设置 `ASR_OFFLINE=1` |
 | `--live` | 使用 macOS 默认麦克风本地实时转写，输出 JSONL provisional/revision/final 事件 |
@@ -76,7 +78,7 @@ asr-tool video.mov -f srt -o subtitles.srt
 
 ## 输出选择
 
-- 默认用 `text`，按连续发言整理段落，带时间位置和说话人；需要诊断信息时用 `json`。
+- Apple Silicon 默认用 Qwen 中文原稿，按段落输出 `text`。需要说话人时选 `--qwen-meeting`，需要诊断信息时用 `json`。
 - 文本不显示内部 `[需复核]` 标记；不确定的说话人与重叠发言仍如实标注，诊断分数和原因保留在 JSON。
 - 用户要字幕：用 `srt` 或 `vtt`
 - 用户要程序处理、时间戳或结构化数据：用 `json`
@@ -91,7 +93,7 @@ asr-tool video.mov -f srt -o subtitles.srt
 - `FFmpeg 未安装`：提示用户安装 `ffmpeg`。
 - 模型缺失：运行 `asr-tool --prepare-models`（需联网），或复制已准备好的模型目录并传入 `-m`。不要在离线转写中自动运行下载命令。
 - 缺少说话人模型时仍可转写，但需向用户说明结果没有说话人标签。
-- 文件转写保留原始和音量增强后的两路 PCM，内存约每小时 440MiB；临时 WAV 约每小时 220MiB，此外还需要推理内存。磁盘空间不足时检查临时目录。
+- 原生 Whisper 转写保留原始和音量增强后的两路 PCM，内存约每小时 440MiB；临时 WAV 约每小时 220MiB，此外还需要推理内存。磁盘空间不足时检查临时目录。
 
 ## 退出码
 

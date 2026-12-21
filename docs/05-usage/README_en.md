@@ -41,12 +41,12 @@ The client manages the stdio process. Ask it to list recordings and transcribe o
 ### 3. CLI
 
 ```bash
-asr-tool datasets/meeting.m4a --no-speakers
+asr-tool datasets/meeting.m4a -l auto
 asr-tool task run datasets/meeting.m4a --qwen -l auto --progress
 asr-tool task result TASK_ID > datasets/meeting.json
 ```
 
-The first command writes a text file with Whisper. The second runs a separate Qwen task. Use its ID in the last command. Choose `zh` for Mandarin with occasional English and `auto` for English.
+On Apple Silicon, file transcription defaults to Qwen3-ASR 1.7B 8-bit with a Mandarin hint. Use `-l auto` for English or unknown speech, `--qwen-meeting` for speaker labels and `--whisper` for Whisper. The first command writes a text file. The second starts a saved task. Use its ID in the last command.
 
 ### 4. HTTP
 

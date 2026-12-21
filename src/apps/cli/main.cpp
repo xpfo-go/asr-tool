@@ -89,7 +89,7 @@ void print_help(const char* prog) {
                   "  <输入文件>                音频/视频文件路径\n\n"
                   "选项:\n"
                   "  -o, --output <路径>      输出路径 (默认: 输入文件旁的同名 .txt)\n"
-                  "  -l, --language <语言>     源语言，如 zh/en/ja/auto (默认: auto)\n"
+                  "  -l, --language <语言>     源语言，如 zh/en/ja/auto (Qwen 默认 zh，Whisper 默认 auto)\n"
                   "  -p, --prompt <文本>      行业术语、姓名等识别提示\n"
                   "  -m, --model-dir <路径>   指定 .bin 模型目录（默认使用共享模型缓存）\n"
                   "  -f, --format <格式>      text/json/srt/vtt (默认按 -o 扩展名选择)\n"
@@ -98,7 +98,9 @@ void print_help(const char* prog) {
                   "  -v, --verbose             显示详细日志\n"
                   "  --no-speakers             仅转写，跳过说话人分析\n"
 #ifdef __APPLE__
-                  "  task run FILE --qwen       提交文件任务，另见 task --help\n"
+                  "  --qwen | --qwen-meeting   Apple Silicon 文件默认 Qwen，会议模式增加说话人分析\n"
+                  "  --whisper                显式使用 Whisper，术语、其他语言或 -m 自动选用\n"
+                  "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
                   "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
@@ -343,6 +345,9 @@ int main(int argc, char* argv[]) try {
     std::string model_dir;
     std::string format_str = "text";
     bool verbose = false;
+#ifdef __APPLE__
+    asr::tasks::FileOptions options;
+#endif
     bool speakers = true;
     bool prepare_models = false;
     bool live = false;
@@ -363,6 +368,14 @@ int main(int argc, char* argv[]) try {
         }
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
+#ifdef __APPLE__
+        } else if (arg == "--qwen") {
+            options.qwen = true;
+        } else if (arg == "--qwen-meeting") {
+            options.meeting = true;
+        } else if (arg == "--whisper") {
+            options.whisper = true;
+#endif
         } else if (arg == "--no-speakers") {
             speakers = false;
         } else if (arg == "--prepare-models") {
@@ -375,6 +388,9 @@ int main(int argc, char* argv[]) try {
             output_path = argv[++i];
         } else if ((arg == "-l" || arg == "--language") && i + 1 < argc) {
             language = argv[++i];
+#ifdef __APPLE__
+            options.language = language;
+#endif
         } else if ((arg == "-p" || arg == "--prompt") && i + 1 < argc) {
             prompt = argv[++i];
         } else if ((arg == "-m" || arg == "--model-dir") && i + 1 < argc) {
@@ -391,6 +407,22 @@ int main(int argc, char* argv[]) try {
         }
     }
 
+#ifdef __APPLE__
+    if ((live || prepare_models) && (options.qwen || options.meeting || options.whisper)) {
+        std::fprintf(stderr, "[ERROR] --qwen, --qwen-meeting and --whisper are file options only\n");
+        return 1;
+    }
+    if (!live && !prepare_models) {
+        options.no_speakers = !speakers;
+        options.whisper = options.whisper || !model_dir.empty();
+        options.prompt = prompt;
+        options.select_default();
+        if (const auto error = options.error([](const char* code) { return whisper_lang_id(code) >= 0; })) {
+            std::fprintf(stderr, "[ERROR] %s\n", error->c_str());
+            return 1;
+        }
+    }
+#endif
     if (x_asr && !live) {
         (void)fprintf(stderr, "[ERROR] --x-asr 仅用于 --live 中英混说实时转写\n");
         return 1;
@@ -452,7 +484,11 @@ int main(int argc, char* argv[]) try {
         (void)printf("[DONE] 基础本地模型已就绪，转写时不会联网\n");
         return 0;
     }
-    if (language != "auto" && whisper_lang_id(language.c_str()) < 0) {
+    if (language != "auto" && whisper_lang_id(language.c_str()) < 0
+#ifdef __APPLE__
+        && !options.qwen
+#endif
+    ) {
         (void)fprintf(stderr, "[ERROR] 不支持的语言: %s\n", language.c_str());
         return 1;
     }
@@ -568,6 +604,12 @@ int main(int argc, char* argv[]) try {
         return file_cancel_requested.load(std::memory_order_relaxed) ||
                (task_parent != 0 && getppid() != task_parent);
     };
+    if (options.qwen || options.meeting) {
+        std::printf("[INFO] Qwen3-ASR 1.7B 8-bit (%s)\n", options.effective_language().c_str());
+        return asr::tasks::transcribe_to_file(input_path, options, format, output_path,
+            automatic_output ? OutputDestination::NextAvailable : OutputDestination::Exact,
+            source_sha256, cancelled);
+    }
 #endif
     Backend backend = detect_backend();
 

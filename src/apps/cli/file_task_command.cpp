@@ -86,6 +86,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
             const std::string option = argv[i];
             if (option == "--no-speakers") options.no_speakers = true;
             else if (option == "--check-facts") options.check_facts = true;
+            else if (option == "--whisper") options.whisper = true;
             else if (option == "--qwen") options.qwen = true;
             else if (option == "--qwen-meeting") options.meeting = true;
             else if (option == "--progress") stream_progress = true;
@@ -108,14 +109,17 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     }
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "result") || !valid) {
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--qwen | --qwen-meeting] [--check-facts] [--progress]\n"
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--progress]\n"
                      "       asr-tool task {status|cancel} TASK_ID\n"
                      "       asr-tool task retry TASK_ID [--progress]\n"
                      "       asr-tool task result TASK_ID [-f json|srt|vtt]\n"
+                     "       Apple Silicon defaults to Qwen (zh). Prompts and other languages use Whisper.\n"
+                     "       --whisper: native recognition with speakers by default. Use --no-speakers for text only.\n"
                      "       --qwen-meeting: local MLX draft with experimental anonymous speaker labels and alignment.\n"
                      "       --qwen: local MLX draft without speakers or prompt (default zh; auto, zh, en, zh-en).\n";
         return operation.empty() || operation == "--help" ? 0 : 1;
     }
+    if (run) options.select_default();
     if (const auto error = options.error([](const char* code) { return whisper_lang_id(code) >= 0; })) {
         std::cerr << "[ERROR] " << *error << '\n';
         return 1;

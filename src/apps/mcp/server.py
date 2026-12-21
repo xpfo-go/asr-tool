@@ -303,10 +303,12 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         @server.tool(annotations=write_local)
         async def submit_file_task(
             recording_id: str, speakers: bool | None = None, prompt: str = "", language: str | None = None,
-            qwen: bool = False, qwen_meeting: bool = False, check_facts: bool = False
+            qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False
         ) -> TaskStatus:
-            """Use qwen=true for a raw draft (speakers defaults to false), or qwen_meeting=true
-            for experimental anonymous attribution. Both require an empty prompt and support auto/zh/en.
+            """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
+            The CLI selects Qwen by default. Use qwen_meeting=true for Qwen speaker labels.
+            A prompt, speakers=true alone or qwen=false selects Whisper (speakers on by default).
+            Explicit Qwen modes require an empty prompt and support auto/zh/en.
             If a Qwen task omits language, it defaults to zh for Mandarin-led office recordings.
             Pass language=auto explicitly for English-led or unknown speech. Auto can translate Mandarin
             in mixed audio. Avoid zh for long English turns.
@@ -316,27 +318,25 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
             Check speakers_available and verify uncertain claims against paragraph audio.
             """
             path = tasks.recording(recording_id)
-            if speakers is None:
-                speakers = not qwen
-            language_given = language is not None
-            selected_language = language if language_given else ("zh" if qwen or qwen_meeting else "auto")
             options = ["-p", prompt] if prompt else []
             if qwen_meeting:
-                if qwen or not speakers or prompt or selected_language not in ("auto", "en", "zh"):
-                    raise ToolError("Qwen meeting requires speakers=true, qwen=false, no prompt and auto, zh or en.")
+                if qwen or speakers is False or prompt or language not in (None, "auto", "en", "zh"):
+                    raise ToolError("Qwen meeting requires speakers, no prompt and auto, zh or en.")
                 options.append("--qwen-meeting")
-            if qwen:
-                if speakers or prompt or selected_language not in ("auto", "en", "zh", "zh-en"):
-                    raise ToolError("Qwen requires speakers=false, an empty prompt and auto, zh, en or zh-en.")
+            elif qwen:
+                if speakers or prompt or language not in (None, "auto", "en", "zh", "zh-en"):
+                    raise ToolError("Qwen requires no speakers, an empty prompt and auto, zh, en or zh-en.")
                 options.append("--qwen")
+            elif qwen is False or speakers is True:
+                options.append("--whisper")
             if check_facts:
-                if not (qwen or qwen_meeting):
+                if "--whisper" in options or prompt:
                     raise ToolError("check_facts requires a Qwen file task.")
                 options.append("--check-facts")
-            if not speakers:
+            if speakers is False:
                 options.append("--no-speakers")
-            if selected_language != "auto" or ((qwen or qwen_meeting) and language_given):
-                options.extend(["-l", selected_language])
+            if language is not None:
+                options.extend(["-l", language])
             return await tasks.start("run", str(path), *options)
 
         @server.tool(annotations=read_only, structured_output=False)

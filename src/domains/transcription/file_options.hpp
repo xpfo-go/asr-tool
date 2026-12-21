@@ -10,8 +10,18 @@ struct FileOptions {
     bool qwen = false;
     bool meeting = false;
     bool check_facts = false;
+    bool whisper = false;
     std::string prompt;
     std::optional<std::string> language;
+
+    // Resolve only new submissions. A retry always uses the stored engine.
+    void select_default() {
+#if defined(__APPLE__) && defined(__aarch64__)
+        if (whisper || qwen || meeting || !prompt.empty()) return;
+        if (!language || *language == "auto" || *language == "zh" ||
+            *language == "en" || *language == "zh-en") qwen = true;
+#endif
+    }
 
     std::string effective_language() const {
         // Qwen auto can translate Mandarin-led speech into English.
@@ -19,6 +29,7 @@ struct FileOptions {
     }
 
     std::optional<std::string> error(bool (*supports_language)(const char*)) const {
+        if (whisper && (qwen || meeting)) return "--whisper cannot be combined with Qwen.";
         if (check_facts && !qwen && !meeting) return "--check-facts requires --qwen or --qwen-meeting.";
         if (meeting && (qwen || no_speakers))
             return "--qwen-meeting cannot be combined with --qwen or --no-speakers.";

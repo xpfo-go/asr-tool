@@ -237,7 +237,7 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
         }
         return args;
     }
-    std::vector<std::string> args{executable, task.request.source_path, "-o", target.string()};
+    std::vector<std::string> args{executable, task.request.source_path, "--whisper", "-o", target.string()};
     if (!task.speakers) args.emplace_back("--no-speakers");
     if (!task.request.prompt.empty()) {
         args.emplace_back("-p");
@@ -328,10 +328,10 @@ void publish_draft(FileTaskStore& store, const std::string& id, const std::files
 }
 
 int execute(FileTaskStore& store, const std::filesystem::path& directory, const std::string& id,
-            const WorkerLease& lease, const CancellationCheck& cancelled, bool stream_progress = false) {
+            const WorkerLease& lease, const CancellationCheck& cancelled, bool stream_progress, bool direct) {
     const auto task = store.find(id).value();
-    print_status(task);
-    if (!task_output_written(id)) {
+    if (!direct) print_status(task);
+    if (!direct && !task_output_written(id)) {
         // The caller never received a usable ID for monitoring or cancellation.
         store.cancel(id);
         return 4;
@@ -366,8 +366,14 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
         throw;
     }
     const auto final = store.find(id).value();
-    print_status(final);
-    if (!task_output_written(id)) return 4;
+    if (!direct) {
+        print_status(final);
+        if (!task_output_written(id)) return 4;
+    } else if (final.error_code) {
+        std::cerr << "[ERROR] " << *final.error_code << '\n';
+        if (*final.error_code == "qwen_unavailable") return 3;
+        if (*final.error_code == "ffmpeg_unavailable") return 2;
+    }
     if (final.state == FileTaskState::Succeeded) return 0;
     return final.state == FileTaskState::Cancelled ? 130 : 4;
 }
@@ -399,6 +405,30 @@ TranscriptionProgressSink task_progress_sink(const std::filesystem::path& task_o
     };
 }
 
+// Direct exports share the sandbox, validation and cancellation of task runs.
+// An in-memory store keeps direct recordings out of the user's task history.
+int transcribe_to_file(const std::filesystem::path& input, const FileOptions& options, OutputFormat format,
+                       const std::filesystem::path& output, OutputDestination destination,
+                       SourceFingerprint fingerprint, const CancellationCheck& cancelled) {
+    const auto source = std::filesystem::canonical(input);
+    const auto digest = checked_source(source, fingerprint, cancelled);
+    TemporaryDirectory scratch(std::filesystem::temp_directory_path());
+    WorkerLease lease(scratch.path() / "worker.lock");
+    FileTaskStore store(":memory:");
+    const auto id = store.submit({source.string(), digest, options.settings_json(),
+                                  options.prompt, options.effective_language()});
+    const auto status = execute(store, scratch.path(), id, lease, cancelled, false, true);
+    if (status != 0) return status;
+    if (checked_source(source, fingerprint, cancelled) != digest)
+        throw std::runtime_error("Recording changed during transcription");
+    if (format == OutputFormat::Json) {
+        const auto document = store.result(id);
+        return document && write_transcript_json(*document, output, destination, cancelled) ? 0 : 4;
+    }
+    const auto transcript = store.subtitle_result(id);
+    return transcript && write_output(*transcript, format, output, destination, cancelled) ? 0 : 4;
+}
+
 int run_file_task(const std::string& operation, const std::string& argument, const FileOptions& options,
                   bool stream_progress, OutputFormat result_format, SourceFingerprint fingerprint,
                   const CancellationCheck& cancelled) {
@@ -414,7 +444,7 @@ int run_file_task(const std::string& operation, const std::string& argument, con
             const auto hash = checked_source(input, fingerprint, cancelled);
             const FileTaskRequest request{input.string(), hash, options.settings_json(),
                                           options.prompt, options.effective_language()};
-            return execute(store, directory, store.submit(request), lease, cancelled, stream_progress);
+            return execute(store, directory, store.submit(request), lease, cancelled, stream_progress, false);
         }
         const auto original = store.find(argument);
         if (!original) throw std::runtime_error("Unknown task ID");
@@ -426,7 +456,7 @@ int run_file_task(const std::string& operation, const std::string& argument, con
         }
         const auto retry = store.retry(argument, hash);
         if (!retry) throw std::runtime_error("The task is not terminal or the original recording has changed");
-        return execute(store, directory, *retry, lease, cancelled, stream_progress);
+        return execute(store, directory, *retry, lease, cancelled, stream_progress, false);
     }
     auto task = store.find(argument);
     if (!task) throw std::runtime_error("Unknown task ID");

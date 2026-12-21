@@ -117,7 +117,7 @@ async def verify(binary, recording, folder):
                     async with ClientSession(reader, writer) as client:
                         await client.initialize()
                         submitted = await client.call_tool("submit_file_task", dict(
-                            recording_id=item["recording_id"], qwen=True))
+                            recording_id=item["recording_id"]))
                         assert not submitted.isError, submitted.content
                         task_id = submitted.structuredContent["id"]
             # A task submitted over MCP must survive closing that HTTP client.
@@ -131,6 +131,11 @@ async def verify(binary, recording, folder):
             assert status["state"] == "succeeded", status
             page = (await http.get(path + "/result")).raise_for_status().json()
             assert page["paragraphs"]
+            assert page["qwen_language_mode"] == "zh" and not page["speakers_available"]
+            if transport == "REST":
+                reference = page["paragraphs"]
+            else:
+                assert page["paragraphs"] == reference
             print(f"{transport} submitted, HTTP retrieved {len(page['paragraphs'])} paragraphs.")
 
 

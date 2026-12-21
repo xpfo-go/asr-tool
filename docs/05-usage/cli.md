@@ -10,7 +10,7 @@
 tools/dev build
 export PATH="$(tools/dev path):$PATH"
 mkdir -p build/user-data
-asr-tool task run datasets/meeting.m4a --qwen -l zh --progress
+asr-tool task run datasets/meeting.m4a --progress
 ```
 
 记下返回的任务 ID，替换下面的 `TASK_ID`。JSON 保留段落和回听位置，SRT 用于视频字幕。重定向前请选用新的文件名。
@@ -24,16 +24,16 @@ asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 
 ## 可选的中英混说离线原稿
 
-Apple Silicon 上的 Qwen 文件任务使用 1.7B 8-bit 模型和时间对齐。按录音内容替换上面命令中的选项。
+Apple Silicon 上直接传文件和 `task run` 共用模型选择。省略模型和语言时，使用 Qwen3-ASR 1.7B 8-bit、60 秒分窗、中文提示和时间对齐，默认不分析说话人。旧版已打包程序请显式使用 `task run FILE --qwen`。
 
 | 录音 | 选项 | 何时使用 |
 | --- | --- | --- |
-| 普通话、中文夹英语 | `--qwen -l zh` | 主要用中文交流，夹杂英文缩写或人名 |
+| 普通话、中文夹英语 | 省略，或 `--qwen -l zh` | 主要用中文交流，夹杂英文缩写或人名 |
 | 英文为主 | `--qwen -l auto` | 大段英文或语言未知 |
 | 英文长段中夹中文 | `--qwen -l zh-en` | 增加双语复核，原稿保留在 `primary_text` |
 | 中文多人会议 | `--qwen-meeting -l zh` | 需要匿名发言人和重叠提示 |
 
-要核对数字、金额、日期、否定词和英文表达，追加 `--check-facts`。程序会用 Whisper 再听一遍，保留原稿，在分歧处提供回听提示。若已有同一录音的两份 JSON，可直接[比较稿件](macOS.md#离线核听分歧)。
+在 `task run` 中核对数字、金额、日期、否定词和英文表达，追加 `--check-facts`。程序会用 Whisper 再听一遍，保留原稿，在分歧处提供回听提示。若已有同一录音的两份 JSON，可直接[比较稿件](macOS.md#离线核听分歧)。
 
 ```bash
 asr-tool task run datasets/meeting.m4a --qwen-meeting -l zh --check-facts --progress
@@ -85,11 +85,13 @@ asr-tool mcp --audio datasets/meeting.m4a
 
 ## 原生文件转写
 
-直接传入文件名会使用 Whisper。默认按发言人分段，`--no-speakers` 跳过说话人分析。`-p` 可以提供录音涉及的术语。默认输出同名 TXT，已有文件会自动避让。指定 `-o` 时按扩展名选择格式，目标已存在会报错。
+直接传文件会在原音旁生成同名 TXT，重名时追加序号，不保存任务。指定 `-o` 时按扩展名选择格式，目标已存在会报错。Qwen 的 JSON 用 `paragraphs` 保存毫秒区间。需要原生 `segments` 或默认说话人分析时，使用 `--whisper`。
+
+Apple Silicon 上，传入非空术语 `-p`、自定义模型目录 `-m`（仅直接转写）或其他 Whisper 支持的语言如 `-l ja` 时自动选择 Whisper。显式 Qwen 与这些选项冲突时会报错。Whisper 默认自动识别语言并分析说话人，`--no-speakers` 可关闭分析。其他平台的直接转写仍使用 Whisper。
 
 ```bash
 asr-tool datasets/meeting.m4a -p "毛利率、EBITDA" -o build/user-data/native.json
-asr-tool datasets/video.mp4 --no-speakers -o build/user-data/video.vtt
+asr-tool datasets/video.mp4 --whisper --no-speakers -o build/user-data/video.vtt
 ```
 
 ## 实时转写

@@ -64,14 +64,14 @@ claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" m
 ### 3. 本机 CLI
 
 ```bash
-asr-tool "datasets/会议.m4a" --no-speakers
+asr-tool "datasets/会议.m4a"
 asr-tool "datasets/会议.m4a" -o "datasets/会议.srt"
 ```
 
-第一条用 Whisper 在录音旁生成 TXT，第二条独立转写并生成字幕。要使用下方 Benchmark 中的 Qwen 文件流程，运行以下命令。将 `TASK_ID` 换成返回的任务编号。
+Apple Silicon 上两条命令默认用 Qwen3-ASR 1.7B 8-bit，分别生成 TXT 和字幕。需要匿名说话人编号时加 `--qwen-meeting`，要用 Whisper 时加 `--whisper`。需要保存任务、重试或反复取稿时，用下面的命令，将 `TASK_ID` 换成返回的任务编号。
 
 ```bash
-asr-tool task run "datasets/会议.m4a" --qwen -l zh --progress
+asr-tool task run "datasets/会议.m4a" --progress
 asr-tool task result TASK_ID > datasets/meeting.json
 ```
 

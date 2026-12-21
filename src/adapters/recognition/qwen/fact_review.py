@@ -433,7 +433,7 @@ def review(draft, binary, audio, output, progress):
     target = output.with_name("facts.json")
     progress("checking_facts", 0, 1)
     try:
-        subprocess.run([binary, audio, "--no-speakers", "-o", target],
+        subprocess.run([binary, audio, "--whisper", "--no-speakers", "-o", target],
                        env=dict(os.environ, ASR_INTERNAL_TASK_PARENT_PID=str(os.getpid())),
                        stdout=subprocess.DEVNULL, check=True)
         attach(draft, json.loads(target.read_text(encoding="utf-8")))

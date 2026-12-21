@@ -76,10 +76,10 @@ claude mcp get asr
 ## Agent 如何取稿
 
 1. 已有 JSON 时用 `list_transcripts` 取 `document_id`，再调用 `read_transcript`。查指定内容可传 `query`。
-2. 新录音先调 `list_recordings`。选择对应的 `recording_id`，调用一次 `submit_file_task`。下面是中文原稿的参数，实际 ID 以列表为准。
+2. 新录音先调 `list_recordings`。选择对应的 `recording_id`，调用一次 `submit_file_task`。Apple Silicon 上只传 ID 默认生成 Qwen 中文原稿。英文为主加 `"language":"auto"`，匿名说话人加 `"qwen_meeting":true`。指定 `"qwen":false`、单独指定 `"speakers":true` 或提供非空 `prompt` 时使用 Whisper。下面的 ID 以实际列表为准。
 
 ```json
-{"recording_id":"1","qwen":true}
+{"recording_id":"1"}
 ```
 
 3. 保存返回的 `id`，用 `file_task_status` 间隔查询。状态为 `succeeded` 后调用 `read_file_task`。一页最多 20 段，下一页把 `next_paragraph` 作为 `start`。字幕用 `read_file_task_subtitles`。

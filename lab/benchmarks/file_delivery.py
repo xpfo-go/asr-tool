@@ -197,7 +197,7 @@ def measure_file_delivery(binary, audio, output, *, timeout_seconds=1800, qwen_l
     if qwen:
         run.extend(["--qwen-meeting" if qwen_meeting else "--qwen", "-l", qwen_language])
     else:
-        run = [*OFFLINE, *run]
+        run = [*OFFLINE, *run, "--whisper"]
     pressure_before = memory_pressure_level()
     log_path = output / "run.log"
     with log_path.open("w") as log:

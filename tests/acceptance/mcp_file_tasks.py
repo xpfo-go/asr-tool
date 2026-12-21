@@ -132,7 +132,7 @@ exec /bin/sleep 30
             env=dict(env, PATH=f"{work}:{env['PATH']}", ASR_TEST_FFMPEG_PID=str(marker)))
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
             await client.initialize()
-            response = await client.call_tool("submit_file_task", {"recording_id": "1", "speakers": False})
+            response = await client.call_tool("submit_file_task", {"recording_id": "1", "qwen": False, "speakers": False})
             disconnect_id = response.structuredContent["id"]
             deadline = time.monotonic() + 20
             while not marker.exists():

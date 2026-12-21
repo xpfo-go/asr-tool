@@ -217,7 +217,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         statusItem.button?.toolTip = appTitle
         let menu = NSMenu()
         if !filesOnly { addDictationItems(to: menu) }
-        menu.addItem(withTitle: "转写录音…", action: #selector(openRecording), keyEquivalent: "")
+        menu.addItem(withTitle: filesOnly ? "转写录音…" : "转写录音（Whisper 与术语表）…", action: #selector(openRecording), keyEquivalent: "")
         retryFile.isHidden = true
         menu.addItem(retryFile)
         if !filesOnly && FileTranscription.qwenMeetingAvailable {

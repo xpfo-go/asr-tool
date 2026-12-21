@@ -16,6 +16,9 @@ void write_live_end(std::ostream& output, int64_t received_samples, size_t pendi
 
 enum class OutputDestination { Exact, NextAvailable };
 
+bool write_transcript_json(const std::string& document, const std::filesystem::path& output_path,
+                           OutputDestination destination, const CancellationCheck& cancelled);
+
 bool write_output(const TranscriptionResult& result,
                   OutputFormat format,
                   const std::filesystem::path& output_path,

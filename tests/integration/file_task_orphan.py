@@ -34,7 +34,7 @@ exec /bin/sleep 30
         env = dict(os.environ, ASR_TASK_DIRECTORY=str(tasks), TMPDIR=str(scratch),
                    ASR_TEST_CONVERSION=str(marker), PATH=f"{work}:{os.environ['PATH']}")
         command = [str(binary), "task"]
-        controller = subprocess.Popen(command + ["run", str(recording), "--no-speakers"],
+        controller = subprocess.Popen(command + ["run", str(recording), "--whisper", "--no-speakers"],
                                       env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                       text=True)
         worker_group = None
@@ -86,7 +86,7 @@ exec /bin/sleep 30
         env = dict(os.environ, ASR_TASK_DIRECTORY=str(work / "tasks"),
                    ASR_TEST_FFMPEG_PID=str(marker), PATH=f"{work}:{os.environ['PATH']}")
         command = [str(binary), "task"]
-        controller = subprocess.Popen(command + ["run", str(recording), "--no-speakers"],
+        controller = subprocess.Popen(command + ["run", str(recording), "--whisper", "--no-speakers"],
                                       env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                       text=True)
         process_group = None

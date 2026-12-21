@@ -46,10 +46,10 @@ async def verify(binary, recording, *, meeting=False, bilingual=False, facts=Fal
             assert (proc.returncode == 0) == ok, proc.stderr.decode(errors="replace")
             return proc.stdout
 
-        cli("run", recording, "--check-facts", ok=False)
+        cli("run", recording, "--whisper", "--check-facts", ok=False)
         cli("run", recording, "--qwen", "-p", "ignored", ok=False)
         cli("run", recording, "--qwen", "-l", "de", ok=False)
-        cli("run", recording, "-l", "zh-en", ok=False)
+        cli("run", recording, "--whisper", "-l", "zh-en", ok=False)
         cli("run", recording, "--qwen-meeting", "-l", "zh-en", ok=False)
         cli("run", recording, "--qwen-meeting", "--no-speakers", ok=False)
         cli("run", recording, "--qwen-meeting", "--qwen", ok=False)

@@ -167,7 +167,11 @@ final class FileTranscription {
                     arguments += draftLanguage.arguments
                     if checkFacts { arguments.append("--check-facts") }
                 }
-                else if !terms.isEmpty { arguments += ["-p", terms] }
+                else {
+                    // The dictation app's native import keeps its terms and correction workflow.
+                    arguments.append("--whisper")
+                    if !terms.isEmpty { arguments += ["-p", terms] }
+                }
                 let published = try await transcribe(binary, arguments: arguments, previousID: previousID)
                 retryID = nil
                 let data = try await readResult(binary, id: published.id)

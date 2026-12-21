@@ -12,6 +12,32 @@ void require(bool condition) {
 int main() {
     using namespace asr::tasks;
     const auto supported = [](const char* code) { return std::string(code) == "zh"; };
+    FileOptions draft;
+    draft.select_default();
+#if defined(__APPLE__) && defined(__aarch64__)
+    require(draft.qwen && draft.effective_language() == "zh");
+    require(draft.settings_json() == R"({"speakers":false,"qwen":true})");
+    FileOptions automatic;
+    automatic.language = "auto";
+    automatic.select_default();
+    require(automatic.qwen && automatic.effective_language() == "auto");
+#else
+    require(!draft.qwen);
+#endif
+    FileOptions terms;
+    terms.prompt = "SAP";
+    terms.select_default();
+    require(!terms.qwen && terms.effective_language() == "auto");
+    FileOptions native;
+    native.whisper = true;
+    native.select_default();
+    require(!native.qwen && !native.error(supported));
+    native.qwen = true;
+    require(native.error(supported).has_value());
+    FileOptions other;
+    other.language = "ja";
+    other.select_default();
+    require(!other.qwen);
     FileOptions options;
     require(options.effective_language() == "auto");
     require(options.settings_json() == R"({"speakers":true})");

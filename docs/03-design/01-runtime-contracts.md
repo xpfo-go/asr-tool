@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `asr-tool <文件>` | 文件路径是必填输入。支持 `-o`、`-f`、`-p`、`-l`、`-m` 和 `--no-speakers`。默认在原文件旁输出文本，重名时追加序号 | 显式 `-f` 优先于输出扩展名。原文件路径与指向原文件的路径返回 1，其他已占用的 `-o` 路径返回 4。退出码 `0/1/2/3/4` 对应成功、参数或输入、FFmpeg、模型、转写或输出错误 |
 | macOS 文件取消 | 文件任务可用 `Ctrl-C` 或向 CLI 发送 `SIGTERM` 取消。取消返回 130，可对同一原音重试 | FFmpeg 转码被取消时回收子进程并清理暂存。ASR 支持协作中止，VAD 和说话人分析在阶段返回时检查取消。最终成稿发布前再次检查取消 |
-| 文件 JSON | `segments` 提供 `start`、`end`、`text` 和说话人等字段，时间单位为秒。根字段 `duration` 给出输入总时长，`speakers_available` 表示有无可用的说话人分析 | `speaker: null` 与 `overlap` 保留未知和重叠证据。`confidence` 为数值或 `null`，缺失置信度的段落标记 `needs_review` 并带 `confidence_unavailable` 原因。可能有近似时间、纠错前后文本与诊断 |
+| 文件 JSON | Qwen 使用 `paragraphs` 的 `start_ms` 和 `end_ms`。Whisper 的 `segments` 提供 `start`、`end`、`text` 和说话人等字段，时间单位为秒。根字段 `duration` 给出输入总时长，`speakers_available` 表示有无可用的说话人分析 | `speaker: null` 与 `overlap` 保留未知和重叠证据。`confidence` 为数值或 `null`，缺失置信度的段落标记 `needs_review` 并带 `confidence_unavailable` 原因。可能有近似时间、纠错前后文本与诊断 |
 | 文件 JSON 的 `decoding_reviews` | 记录窗口候选及是否采纳 | `original_score` 和 `candidate_score` 为数值或 `null`。比较分数增益时双方评分均须存在。解码器返回无效 UTF-8 时，对应的诊断文本字段为空字符串 |
 | 文件 JSON 的 `paragraphs` | 每段包含稿件内的 `id`、`start_ms`、`end_ms`、`speaker`、`overlap`、`timing` 和 `text`。同一份结果的 CLI 文本与桌面使用这些段落 | ID 从 0 开始，作用域为本次稿件。区间对应输入音轨的毫秒轴，结束点排除在外。`estimated` 表示解码定位，`approximate` 表示段内至少一处依赖补齐或插值 |
 | 文件 JSON 的 `source.sha256` | macOS CLI 对输入文件字节计算 SHA-256，转写结束时复核后写入。桌面读取同一字段并在回听前再次核对 | 素材由调用方提供。JSON 仅包含小写十六进制指纹。转写中发现素材变化时返回 4，无稿件发布。旧 JSON 和其他平台的该字段可能缺失 |
@@ -43,9 +43,9 @@ asr-tool task retry TASK_ID --progress
 
 运行中的状态可附带 `progress`。`phase` 为 `preparing` 时，正在转换音频、检测语音或初始化模型，`completed` 和 `total` 固定为 0 和 1，桌面只显示阶段名称。说话人分析适配器提供块计数时，`phase` 为 `analyzing_speakers`，两字段分别是已处理块数和分析总块数。`phase` 为 `transcribing` 或 `reviewing` 时，两字段分别是当前阶段已完成窗口数和总窗口数。准备阶段和各阶段的计数按实际观察更新。终态只用 `state` 表示结果。
 
-任务入口复用 `-p` 术语提示、`-l` 指定语言和 `--no-speakers`。普通 Whisper 任务默认自动识别。Qwen 文件任务省略语言时默认 `zh`，英文为主或未知语言应显式传 `-l auto`。已知录音语言时也可用 `-l en` 或 `-l zh`。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹、沿用选项并产生新 ID。控制器退出后遗留的 `queued` 任务也可显式重试，取得执行锁且原音指纹匹配后，旧任务转为 `cancelled` 并创建关联的新尝试。创建失败时旧任务仍可重试。
+Apple Silicon 下，直接导出和新建任务共用[模型选择](../../src/domains/transcription/file_options.hpp)。MCP 和 HTTP 未指定模式时将选择交给任务入口。普通文件默认用 Qwen 中文原稿，非空术语、其他语种或自定义 Whisper 模型目录走原生识别。`--whisper` 显式选择原生识别，`--no-speakers` 可关闭其说话人分析。直接导出使用内存任务库，JSON 保留模型输出，TXT 和字幕按段落导出。普通 Whisper 任务默认自动识别。Qwen 文件任务省略语言时默认 `zh`，英文为主或未知语言应显式传 `-l auto`。已知录音语言时也可用 `-l en` 或 `-l zh`。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹、沿用选项并产生新 ID。控制器退出后遗留的 `queued` 任务也可显式重试，取得执行锁且原音指纹匹配后，旧任务转为 `cancelled` 并创建关联的新尝试。创建失败时旧任务仍可重试。
 
-Apple Silicon 的 `--qwen` 须[单独配置](../05-usage/cli.md#可选的中英混说离线原稿)，仅用于文件原稿。支持 `auto`、`zh`、`en`，关闭说话人，不接受非空提示。重试保留引擎和语言，使用运行时的本地配置。工作进程由 macOS 拒绝网络访问。缺少配置时返回 `qwen_unavailable`，不自动换引擎。此模式下 `transcribing` 按已完成及总采样点数计，`reviewing` 按定位窗口数计。原稿 `text`、`windows`、`model`、`settings` 与可选 `playback` 一起保存到任务结果和桌面 JSON。无纠错时可省略 `correction_fallback`。字幕按 `paragraphs` 的近似区间输出。未知归属为 `null`，`overlap: false` 不能证明没有重叠。
+Apple Silicon 的 `--qwen` 使用[共享缓存](../05-usage/cli.md#模型)，首次使用按需准备模型。支持 `auto`、`zh`、`en`，关闭说话人，不接受非空提示。重试保留引擎和语言，使用运行时的本地配置。工作进程由 macOS 拒绝网络访问。缺少配置时返回 `qwen_unavailable`，不自动换引擎。此模式下 `transcribing` 按已完成及总采样点数计，`reviewing` 按定位窗口数计。原稿 `text`、`windows`、`model`、`settings` 与可选 `playback` 一起保存到任务结果和桌面 JSON。无纠错时可省略 `correction_fallback`。字幕按 `paragraphs` 的近似区间输出。未知归属为 `null`，`overlap: false` 不能证明没有重叠。
 
 文件回听索引的 `playback.windows[].status` 可为 `partial`。此时 `tokens` 只含可定位的前缀，最后一个越过窗口边界的词另存于 `untimed_suffix`，没有时间戳。正文和最后一段仍保留该词。分句只用有效词首，会议模式下该窗口的说话人归属保留未知。调用方按当前任务的 `paragraphs` 定位和回听，重新转写后段落编号可能变化。
 

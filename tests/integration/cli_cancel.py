@@ -28,7 +28,7 @@ exec /bin/sleep 30
         original = recording.read_bytes()
         environment = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}",
                            ASR_TEST_FFMPEG_PID=str(marker), TMPDIR=directory)
-        args = [binary, recording, "--no-speakers", "-o", output]
+        args = [binary, recording, "--whisper", "--no-speakers", "-o", output]
         with (work / "cancel.log").open("w+") as log:
             process = subprocess.Popen(args, env=environment, stdout=log, stderr=log)
             child = None
