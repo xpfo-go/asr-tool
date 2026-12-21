@@ -74,3 +74,5 @@ uv run --with mcp==1.26.0 python -B tests/integration/agent_transports.py "$(too
 ```
 
 已准备 `transcription` 模型后，在第二条命令末尾追加 `--audio datasets/meeting.wav`，换成一段简短、有人声的开发录音。测试会分别通过 REST 和 HTTP MCP 提交转写，关闭 MCP 客户端后继续查询，再读取两份稿件。使用临时任务库和离线模式。
+
+如需验证事实核听，同时追加 `--check-facts`，提前准备 Whisper。脚本会逐页比较 CLI、REST 和 MCP 的段落、全稿提示段号、复核模型和提示总数。没有分歧时，复核也应返回零条提示。

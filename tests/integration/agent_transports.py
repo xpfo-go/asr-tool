@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import subprocess
 import tempfile
 
 import httpx
@@ -52,7 +53,7 @@ async def http_service(binary, env, *args):
             raise
 
 
-async def verify(binary, recording, folder):
+async def verify(binary, recording, folder, check_facts=False):
     env = dict(os.environ, ASR_OFFLINE="1", ASR_TASK_DIRECTORY=str(folder / "tasks"))
     env.pop("ASR_HTTP_TOKEN", None)
     transcript = folder / "test 稿件.json"
@@ -114,17 +115,20 @@ async def verify(binary, recording, folder):
         assert (await http.post("/v1/tasks", json={"recording_id": "1", "path": str(transcript)})).status_code == 400
         assert (await http.get("/v1/tasks/unknown")).status_code == 404
         assert not (folder / "tasks").exists()
+        request = {"recording_id": item["recording_id"]}
+        if check_facts:
+            request["check_facts"] = True
+        reference = None
         for transport in ("REST", "MCP"):
             if transport == "REST":
-                response = await http.post("/v1/tasks", json={"recording_id": item["recording_id"]})
+                response = await http.post("/v1/tasks", json=request)
                 assert response.status_code == 202, response.text
                 task_id = response.json()["id"]
             else:
                 async with streamable_http_client(base + "/mcp", http_client=http) as (reader, writer, _):
                     async with ClientSession(reader, writer) as client:
                         await client.initialize()
-                        submitted = await client.call_tool("submit_file_task", dict(
-                            recording_id=item["recording_id"]))
+                        submitted = await client.call_tool("submit_file_task", request)
                         assert not submitted.isError, submitted.content
                         task_id = submitted.structuredContent["id"]
             # A task submitted over MCP must survive closing that HTTP client.
@@ -136,20 +140,44 @@ async def verify(binary, recording, folder):
                         break
                     await asyncio.sleep(0.5)
             assert status["state"] == "succeeded", status
-            page = (await http.get(path + "/result")).raise_for_status().json()
-            assert page["paragraphs"]
-            assert page["qwen_language_mode"] == "zh" and not page["speakers_available"]
+            raw = json.loads(subprocess.check_output([binary, "task", "result", task_id, "-f", "json"], env=env))
+            paragraphs = raw["paragraphs"]
+            assert paragraphs
+            flagged = [p["id"] for p in paragraphs if p.get("fact_checks")]
+            if check_facts:
+                review = raw["fact_review"]
+                assert review and review["model"], review
+                assert review["count"] == sum(len(p.get("fact_checks") or []) for p in paragraphs)
+            start = 0
+            async with streamable_http_client(base + "/mcp", http_client=http) as (reader, writer, _):
+                async with ClientSession(reader, writer) as client:
+                    await client.initialize()
+                    while start is not None:
+                        page = (await http.get(path + "/result", params={"start": start})).raise_for_status().json()
+                        result = await client.call_tool("read_file_task", dict(task_id=task_id, start=start))
+                        assert not result.isError and result.structuredContent == page
+                        assert page["qwen_language_mode"] == "zh" and not page["speakers_available"]
+                        assert page["fact_review"] == raw.get("fact_review")
+                        assert page["fact_paragraph_ids"] == flagged
+                        stop = start + len(page["paragraphs"])
+                        assert stop > start and page["paragraphs"] == paragraphs[start:stop]
+                        start = page["next_paragraph"]
+                        assert start == (stop if stop < len(paragraphs) else None)
             if transport == "REST":
-                reference = page["paragraphs"]
+                reference = paragraphs, raw.get("fact_review")
             else:
-                assert page["paragraphs"] == reference
-            print(f"{transport} submitted, HTTP retrieved {len(page['paragraphs'])} paragraphs.")
+                assert (paragraphs, raw.get("fact_review")) == reference
+            print(f"{transport} submitted, CLI, REST and MCP matched {len(paragraphs)} paragraphs, "
+                  f"{len(flagged)} flagged.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("--audio", type=Path, help="Optional short speech sample for two real offline Qwen tasks")
+    parser.add_argument("--check-facts", action="store_true", help="Compare local Whisper fact checks on both transports")
     options = parser.parse_args()
+    if options.check_facts and not options.audio:
+        parser.error("--check-facts requires --audio")
     with tempfile.TemporaryDirectory() as root:
-        asyncio.run(verify(options.binary.resolve(), options.audio, Path(root)))
+        asyncio.run(verify(options.binary.resolve(), options.audio, Path(root), options.check_facts))
