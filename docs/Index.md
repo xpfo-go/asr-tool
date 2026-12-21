@@ -1,12 +1,12 @@
 # asr-tool 文档
 
-[返回首页](../README.md) · [3.0.0 版本说明](releases/v3.0.0.md) · [当前进度](08-progress/current.md)
+[返回首页](../README.md) · [3.1.0 版本说明](releases/v3.1.0.md) · [当前进度](08-progress/current.md)
 
 ## 第一次来
 
 - **接入 Agent**　[Codex 与 Claude Code 的 Skill 和 MCP](05-usage/agents.md) · [后台进程与模型占用](05-usage/agents.md#模型什么时候占用内存)
 - **转写录音或听写**　[本机 CLI](05-usage/cli.md) · [HTTP 调用](05-usage/http.md) · [macOS 操作](05-usage/macOS.md)
-- **了解识别效果**　[Benchmark 结果](04-testing/results.md)列出样本、模型对比和复现方法。
+- **了解识别效果**　[运行对照实验](04-testing/benchmark/quickstart.md) · [Benchmark 结果](04-testing/results.md)列出样本、模型对比和复现方法。
 - **参与开发**　先读[项目导览](02-architecture/project.md)，再按[贡献指南](09-contributing/CONTRIBUTING.md)和[构建步骤](04-testing/development.md)运行测试。
 
 ## 按任务查找

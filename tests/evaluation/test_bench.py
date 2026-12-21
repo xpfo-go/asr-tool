@@ -1,0 +1,196 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from lab.benchmarks import cli, evaluate
+from lab.benchmarks.backends import Backend
+from lab.benchmarks.plan import expand, Variant
+from lab.reports.comparison import compare, read_run, regressions, save
+
+
+def parse(*args):
+    return cli.plan(cli.parser().parse_args(args))
+
+
+class PlanTests(unittest.TestCase):
+    def test_default_and_explicit_mlx_defaults(self):
+        _, variants, _ = parse("run", "--suite", "mixed")
+        self.assertEqual(variants, [Variant("qwen-1.7b-q8", 60, "zh")])
+        _, variants, _ = parse("compare", "--models", "whisper-turbo,qwen-1.7b-q8")
+        self.assertEqual(variants[0].label, "whisper-turbo")
+        self.assertEqual(variants[1].label, "qwen-1.7b-q8-60s-zh")
+
+    def test_ablation_order_and_size(self):
+        spec = {"suite": "mixed", "models": ["qwen-0.6b-q8", "qwen-1.7b-q8"],
+                "repeat": 3, "parameters": {"window_seconds": [60, 20], "language": ["zh", "auto"]}}
+        variants = expand(spec)
+        self.assertEqual(len(variants), 8)
+        self.assertEqual(variants[0].window, 60)
+        self.assertEqual(variants[-1].language, "auto")
+
+    def test_unsupported_or_ambiguous_options_stop_before_build(self):
+        for spec in [{"parameters": {"language": ["zh"]}, "models": ["whisper-turbo"]},
+                     {"models": ["typo"]}, {"parameters": {"window_seconds": [30]}},
+                     {"parameters": {"language": ["zh", "zh"]}}, {"repeat": 0}, {"repeat": True},
+                     {"pipeline": "meeting"}, {"pipeline": "transcription"}, {"models": []},
+                     {"case": "../control-silence-dev"}, {"case": "control-*-dev"}, {"test": 1}]:
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                expand(dict(suite="smoke", **spec))
+
+    def test_not_allowed_to_select_reserved_recordings(self):
+        with self.assertRaises(ValueError):
+            parse("run", "--suite", "mixed", "--case", "ascend-spk17-ses1-mixed-acceptance")
+        with self.assertRaises(ValueError):
+            parse("regression", "--baseline", "../release")
+        spec, variants, _ = parse("regression", "--baseline", "v3.0.0")
+        self.assertEqual(spec["suite"], "office")
+        self.assertEqual([v.name for v in variants], ["v3.0.0", "current"])
+
+    def test_interface_checks_returned_settings(self):
+        runner = Backend(Variant("qwen-1.7b-q8", 60, "zh"), Path("a"), Path("b"), "qwen", Path("python"))
+        with self.assertRaises(ValueError):
+            runner.validate(dict(settings={"window_seconds": 20, "temperature": 0,
+                                           "window_policy": "fixed_nonoverlapping"}))
+
+
+def row(name, length, errors, seconds=2):
+    return dict(id=name, split="dev", reference_sha256="ref", audio_sha256=name, duration=10,
+                reference_characters=length, character_errors=errors, elapsed_seconds=seconds,
+                cer=errors / length if length else None, resources={"timing_consistent": True})
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_weighted_paired_results_and_outliers(self):
+        a, b = row("a", 10, 2), row("b", 90, 3)
+        c, d = row("a", 10, 3), row("b", 90, 0, 4)
+        result = compare({"base": [[a, b], [a, b]], "new": [[d, c], [c, dict(d, elapsed_seconds=6)]]})
+        self.assertEqual(result["base"]["metrics"]["cer"], .05)
+        self.assertAlmostEqual(result["new"]["delta"]["cer"], -.02)
+        self.assertEqual(result["new"]["metrics"]["seconds"], {"p50": 7, "p95": 8})
+        self.assertEqual(result["new"]["metrics"]["rtf"]["p50"], .35)
+        self.assertEqual(result["new"]["character_error_delta"], {"a": 1, "b": -3})
+
+    def test_empty_reference_insertions_and_invalid_clocks(self):
+        a = row("silence", 0, 0)
+        b = dict(row("silence", 0, 4), resources={"timing_consistent": False})
+        result = compare({"base": [[a]], "new": [[b]]})["new"]
+        self.assertIsNone(result["metrics"]["cer"])
+        self.assertIsNone(result["metrics"]["rtf"])
+        self.assertEqual(result["delta"]["nonspeech_insertions"], 4)
+
+    def test_no_intersection_or_mixed_splits(self):
+        a = row("a", 10, 2)
+        for bad in [[], [a, a], [dict(a, audio_sha256="different")], [dict(a, reference_sha256="different")],
+                    [dict(a, split="validation")], [dict(a, speaker_scoring_applicable=True)]]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compare({"a": [[a]], "b": [bad]})
+
+    def test_quality_gate_separates_timing_from_text_changes(self):
+        base = row("a", 100, 3)
+        slower = dict(base, elapsed_seconds=3)
+        result = compare({"base": [[base]], "slow": [[slower]], "worse": [[row("a", 100, 4)]]})
+        self.assertEqual(result["slow"]["delta"]["seconds_p50"], 1)
+        self.assertEqual(regressions({"mixed": result}), [("mixed", "worse", "cer")])
+
+    def test_saved_results_require_same_scoring(self):
+        with patch("lab.reports.comparison.read_run", side_effect=[
+                (dict(scoring_packages={}, scoring_sources={"code": key}), []) for key in ("one", "two")]):
+            with self.assertRaisesRegex(ValueError, "scoring versions"):
+                cli.archive([Path("a"), Path("b")])
+
+
+@unittest.skipIf(sys.platform == "win32", "POSIX executable fixture")
+class AdapterTests(unittest.TestCase):
+    def test_real_local_process_to_verified_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            binary = root / "fixture"
+            binary.write_text(f"#!{sys.executable}\n" + """
+import sys, json, wave
+from pathlib import Path
+with wave.open(sys.argv[1]) as wav:
+    seconds = wav.getnframes() / wav.getframerate()
+assert sys.argv[2] == '-m' and sys.argv[-1] == '--no-speakers'
+Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({
+    'model': 'fixture', 'language': 'zh', 'segments': [], 'text': '',
+    'duration': seconds, 'decoding_settings': {}}))
+""")
+            binary.chmod(0o700)
+            weights = root / "weights"
+            weights.mkdir()
+            (weights / "fixture.bin").write_bytes(b"test")
+            output = root / "reports"
+            output.mkdir()
+            spec, variants, adapters = parse("run", "--model", "fixture", "--adapter", "fixture",
+                                              str(binary), str(weights), "--case", "control-silence-dev")
+            # Only the tiny synthetic worker runs here. Production memory handling is tested separately.
+            with patch.object(evaluate, "CACHE", root), patch("lab.validation.provenance.memory_pressure_level", return_value=1):
+                results = cli.execute(spec, variants, adapters, output)
+            save(output, results)
+            self.assertEqual(results["controls"]["fixture"]["metrics"]["nonspeech_insertions"], 0)
+            directory = output / "controls-fixture-1"
+            manifest, rows = read_run(directory)
+            self.assertEqual(manifest["backend"]["name"], "fixture")
+            self.assertEqual(rows[0]["model_weight_bytes"], 4)
+            self.assertTrue((output / "comparison.md").exists())
+            report = directory / "report.json"
+            original = report.read_bytes()
+            report.write_text("[]")
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                read_run(directory)
+            report.write_bytes(original)
+            (directory / "control-silence-dev.log").write_text("modified")
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                read_run(directory)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS file delivery")
+class PipelineTests(unittest.TestCase):
+    def test_file_task_through_submission_storage_and_retrieval(self):
+        import wave
+        from lab.benchmarks.backends import FilePipeline
+        from lab.experiments.recognition.mlx_qwen_candidate import LARGE_ID
+        from lab.validation.provenance import sha256
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            case = root / "cases/test-dev"
+            case.mkdir(parents=True)
+            with wave.open(str(case / "audio.wav"), "wb") as wav:
+                wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                wav.writeframes(bytes(32000))
+            speaker = dict(speaker="a", start=0, end=1)
+            digest = sha256(case / "audio.wav")
+            (case / "reference.json").write_text(json.dumps(dict(
+                id=case.name, corpus="office", split="dev", duration=1, audio_sha256=digest, text="你好",
+                turns=[speaker], language="zh", words=[dict(speaker, text="你好")])))
+            binary = root / "fixture"
+            binary.write_text(f"#!{sys.executable}\nmodel={LARGE_ID!r}\ndigest={digest!r}\n" + """
+import json, os, sys
+from pathlib import Path
+target = Path(os.environ["ASR_TASK_DIRECTORY"]) / "output"
+if sys.argv[2] == "run":
+    assert sys.argv[-3:] == ["--qwen", "-l", "zh"]
+    settings = dict(backend="mlx", language="Chinese", window_policy="fixed_nonoverlapping",
+                    window_seconds=60, temperature=0)
+    target.parent.mkdir()
+    target.write_text(json.dumps(dict(duration=1, source={"sha256": digest}, text="你好", model=model,
+        settings=settings, decoding_settings=settings, speakers_available=False,
+        paragraphs=[dict(id=0, start_ms=0, end_ms=1000, text="你好")],
+        windows=[dict(start=0, end=1, samples=16000, result={"text": "你好"})])))
+    print(json.dumps(dict(id="a"*32, state="succeeded")))
+else:
+    assert sys.argv[2] == "result"
+    print(target.read_text())
+""")
+            binary.chmod(0o700)
+            pipeline = FilePipeline(Variant("current", pipeline="transcription"), binary)
+            with patch.object(evaluate, "CACHE", root), patch("lab.validation.provenance.memory_pressure_level", return_value=1):
+                rows = pipeline.run("test-dev", root / "out")
+            result = compare({"pipeline": [rows]})["pipeline"]["metrics"]
+            self.assertEqual(result["paragraph_cer"], 0)
+            self.assertEqual(result["model"], LARGE_ID)
+            self.assertGreater(result["seconds"]["p50"], 0)

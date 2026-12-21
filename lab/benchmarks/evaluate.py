@@ -349,6 +349,33 @@ def completed_rows(output, cases, manifest_checksum):
     return rows
 
 
+def checked_cases(pattern, requested_split, no_speakers):
+    from lab.validation.split_guard import group
+    cases = sorted((CACHE / "cases").glob(pattern))
+    if not cases:
+        raise ValueError("No cases prepared")
+    references = {}
+    identities = {}
+    for case in cases:
+        reference = json.loads((case / "reference.json").read_text())
+        if group(reference["split"]) != requested_split:
+            raise ValueError("Keep acceptance separate. Select --validation or --acceptance for reserved cases")
+        if reference.get("speaker_scoring_applicable") is False and not no_speakers:
+            raise ValueError("Synthetic clip replay cannot establish diarization accuracy; use --no-speakers")
+        expected_checksum = None
+        if "-full-" in case.name or reference["corpus"] in ("ascend", "fleurs", "earnings21", "speechio"):
+            selection_name = {"ami": "ami-expanded-selection.json", "ali": "ali-manual-selection.json",
+                              "ascend": "ascend-selection.json",
+                              "speechio": "speechio-selection.json",
+                              "earnings21": "earnings21-selection.json",
+                              "fleurs": "fleurs-mandarin-selection.json"}[reference["corpus"]]
+            selection = json.loads((CACHE / selection_name).read_text())
+            expected_checksum = selection["reference_checksums"][case.name]
+        identities[case.name] = validate_case(case, reference, expected_checksum)
+        references[case.name] = reference
+    return cases, references, identities
+
+
 def run(args):
     pause_aware = getattr(args, "pause_aware", False)
     longest_pause = getattr(args, "longest_pause", False)
@@ -386,30 +413,10 @@ def run(args):
         raise ValueError("Evaluation label must be a single directory name")
     if args.deny_network and sys.platform != "darwin":
         raise ValueError("This network-denied runner requires macOS sandbox-exec")
-    output = CACHE / "reports" / args.label
+    output = getattr(args, "report_root", CACHE / "reports") / args.label
     output.mkdir(parents=True, exist_ok=True)
-    cases = sorted((CACHE / "cases").glob(args.cases))
-    if not cases:
-        raise ValueError("No cases prepared")
-    references = {}
-    identities = {}
-    for case in cases:
-        reference = json.loads((case / "reference.json").read_text())
-        if group(reference["split"]) != requested_split:
-            raise ValueError("Keep acceptance separate. Select --validation or --acceptance for reserved cases")
-        if reference.get("speaker_scoring_applicable") is False and not args.no_speakers:
-            raise ValueError("Synthetic clip replay cannot establish diarization accuracy; use --no-speakers")
-        expected_checksum = None
-        if "-full-" in case.name or reference["corpus"] in ("ascend", "fleurs", "earnings21", "speechio"):
-            selection_name = {"ami": "ami-expanded-selection.json", "ali": "ali-manual-selection.json",
-                              "ascend": "ascend-selection.json",
-                              "speechio": "speechio-selection.json",
-                              "earnings21": "earnings21-selection.json",
-                              "fleurs": "fleurs-mandarin-selection.json"}[reference["corpus"]]
-            selection = json.loads((CACHE / selection_name).read_text())
-            expected_checksum = selection["reference_checksums"][case.name]
-        identities[case.name] = validate_case(case, reference, expected_checksum)
-        references[case.name] = reference
+    cases, references, identities = checked_cases(args.cases, requested_split, args.no_speakers)
+    backend = getattr(args, "backend", None)
     if ledger:
         check_splits(exposed() + prior + [record(case) for case in cases])
     manifest = {"binary_sha256": binary_checksum, "models": models,
@@ -425,6 +432,8 @@ def run(args):
                 "scoring_sources": {name: sha256(scoring_source(name))
                                     for name in ("evaluate.py", "metrics.py", "provenance.py", "candidates.py", "fixtures.py",
                                                  "split_guard.py", "exposed_sources.json", "frozen_development.json")}}
+    if backend:
+        manifest["backend"] = backend.identity()
     if ledger:
         manifest["prior_sources_sha256"] = sha256_bytes(ledger_bytes).hexdigest()
     if args.candidate in MLX_CANDIDATES:
@@ -469,6 +478,8 @@ def run(args):
             command += ["-p", args.prompt]
         if args.no_speakers:
             command += ["--no-speakers"]
+        if backend:
+            command = backend.command(command)
         if args.deny_network:
             command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] + command
         log_path = output / (case.name + ".log")
@@ -479,6 +490,8 @@ def run(args):
             if sha256(adapter) != manifest["adapter_sha256"]:
                 raise ValueError("MLX adapter changed during evaluation")
             target.replace(destination)
+        if backend and manifest["backend"] != backend.identity():
+            raise ValueError("Benchmark backend changed during evaluation")
         if sha256(binary) != binary_checksum:
             raise ValueError("Binary changed during evaluation; rebuild first and rerun the complete set")
         if model_fingerprint(model_dir) != models:
@@ -486,8 +499,13 @@ def run(args):
         if audio_frontend_fingerprint() != manifest["audio_frontend"]:
             raise ValueError("FFmpeg changed during evaluation; rerun with a new label")
         validate_case(case, reference, identities[case.name])
-        hypothesis = json.loads(destination.read_text())
-        if args.candidate not in ("whisper", "diarization", "sortformer"):
+        hypothesis = json.loads(destination.read_text(), parse_constant=reject_json_constant)
+        if backend:
+            backend.validate(hypothesis)
+        if args.candidate == "standard":
+            if not backend:
+                raise ValueError("Missing standard ASR backend")
+        elif args.candidate not in ("whisper", "diarization", "sortformer"):
             from lab.benchmarks.candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
             if args.candidate == "qwen":
                 validate_qwen_log(log_path.read_text())
@@ -517,13 +535,18 @@ def run(args):
                       reference_sha256=identities[case.name], output_sha256=sha256(destination),
                       log_sha256=sha256(log_path), model=hypothesis.get("model"),
                       decoding_settings=hypothesis.get("decoding_settings"))
+        if backend:
+            report["model_weight_bytes"] = sum(entry["bytes"] for name, entry in models.items()
+                                               if name.endswith((".bin", ".onnx", ".gguf", ".safetensors")))
         report["row_sha256"] = row_checksum(report)
         reports.append(report)
         progress_file = output / "report.json.tmp"
         progress_file.write_text(json.dumps(reports, indent=2) + "\n")
         progress_file.replace(output / "report.json")
         write_summary(output, reports)
-        print(json.dumps(report), flush=True)
+        if not getattr(args, "quiet", False):
+            print(json.dumps(report), flush=True)
+    return reports
 
 
 def main():

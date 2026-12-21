@@ -12,4 +12,7 @@ finally:
     sys.path.pop(0)
 
 if __name__ == "__main__":
+    # Match the file worker's reusable Metal buffer budget on Apple Silicon.
+    import mlx.core as mx
+    mx.set_cache_limit(256 * 1024**2)
     main(benchmark=True)

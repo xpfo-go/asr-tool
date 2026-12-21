@@ -70,12 +70,14 @@ Desktop apps require macOS 15 or later.
 
 ```bash
 tools/dev package
-open "build/releases/v3.0.0/ASR 文件转写.app"
+open "build/releases/v3.1.0/ASR 文件转写.app"
 ```
 
 Select a timestamp to replay the original audio. For dictation, launch `ASR Dictation.app` and hold right Option while speaking. The dictation engine stays ready in the background until you quit the app.
 
 ## Benchmark
+
+Run `tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo --suite mixed` from the repository root. See the [benchmark guide](../04-testing/benchmark/quickstart.md) for whole-file delivery, parameter sweeps and local release comparisons.
 
 On an M2 Pro with 16 GB of memory, the RC3.3 file pipeline used Qwen3-ASR 1.7B 8-bit with independent 60-second windows. Text correction and speaker attribution were off.
 

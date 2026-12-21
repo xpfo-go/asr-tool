@@ -101,7 +101,7 @@ def main():
     skill = commands.add_parser("skill", help="Link the project Skill for Codex or Claude Code")
     skill.add_argument("clients", nargs="+", choices=["codex", "claude"])
     package = commands.add_parser("package")
-    package.add_argument("--output", type=Path, default=RELEASE / "v3.0.0")
+    package.add_argument("--output", type=Path, default=RELEASE / "v3.1.0")
     cache = commands.add_parser("cache")
     cache.add_argument("operation", choices=["status"])
     clean = commands.add_parser("clean")
@@ -111,6 +111,14 @@ def main():
     lab.add_argument("--dataset", choices=sorted(p.stem for p in (ROOT / "lab/datasets/manifests").glob("*.json")), required=True)
     lab.add_argument("--offline", action="store_true")
     lab.add_argument("--prepare-only", action="store_true")
+    commands.add_parser("bench", add_help=False, help="Run reproducible model and file benchmarks")
+    if sys.argv[1:2] == ["bench"]:
+        if "--offline" in sys.argv[2:]:
+            os.environ.update(ASR_OFFLINE="1", UV_OFFLINE="1", ASR_OFFLINE_BUILD="1")
+        # Keep relative experiment and report paths relative to the caller.
+        os.environ["ASR_BENCH_CWD"] = os.getcwd()
+        run(evaluation_python(), "-B", "-m", "lab.benchmarks.cli", *sys.argv[2:])
+        return
     args = parser.parse_args()
     if args.action == "path":
         print(BUILD)

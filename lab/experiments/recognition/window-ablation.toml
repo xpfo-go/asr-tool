@@ -1,0 +1,8 @@
+name = "qwen-window-ablation"
+suite = "mixed"
+models = ["qwen-1.7b-q8"]
+repeat = 1
+
+[parameters]
+window_seconds = [60, 20]
+language = ["zh", "auto"]

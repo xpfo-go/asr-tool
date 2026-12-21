@@ -1,0 +1,161 @@
+"""Paired development scores from complete runs, with per-recording deltas."""
+
+import json
+import math
+from pathlib import Path
+from statistics import median
+
+from lab.metrics.metrics import summarize
+from lab.validation.provenance import sha256
+from lab.validation.split_guard import group
+
+
+def read_run(directory):
+    """Verify saved model results without reloading a model or opening the audio."""
+    from lab.benchmarks.evaluate import completed_rows
+    path = directory / "manifest.json"
+    manifest = json.loads(path.read_text())
+    expected = manifest["references"]
+    if not expected or any(Path(name).name != name or name in (".", "..") for name in expected):
+        raise ValueError("Invalid reference inventory")
+    rows = completed_rows(directory, [Path(name) for name in sorted(expected)], sha256(path))
+    if len(rows) != len(expected) or any(expected[row["id"]] != row["reference_sha256"] for row in rows):
+        raise ValueError("Incomplete or inconsistent benchmark")
+    return manifest, rows
+
+
+def index(rows):
+    result = {}
+    for row in rows:
+        if group(row["split"]) != "dev" or row["id"] in result or "character_errors" not in row:
+            raise ValueError("Expected unique development cases with ASR scores")
+        result[row["id"]] = (row["reference_sha256"], row["audio_sha256"], row["duration"],
+                             row.get("speaker_scoring_applicable"), row.get("reference_characters"),
+                             row.get("reference_words"), row.get("reference_english_words"))
+    if not result:
+        raise ValueError("Empty benchmark")
+    return result
+
+
+def percentiles(values):
+    if not values or any(v is None for v in values):
+        return None
+    if any(not math.isfinite(v) or v < 0 for v in values):
+        raise ValueError("Invalid performance measurement")
+    return {"p50": median(values), "p95": sorted(values)[math.ceil(.95 * len(values)) - 1]}
+
+
+def aggregate(runs):
+    rows = [row for run in runs for row in run]
+    stats = summarize([dict(row, domain="all") for row in rows])["all"]
+    times = [sum(r["elapsed_seconds"] for r in run) for run in runs]
+    comparable = not stats["timing_inconsistent_cases"]
+    audio = stats["audio_seconds"] / len(runs)
+    if len({r.get("model") for r in rows}) != 1 or len({r.get("binary_sha256") for r in rows}) != 1:
+        raise ValueError("Model or executable changed between repetitions")
+    settings = [r.get("decoding_settings") or {} for r in rows]
+    controls = [r["character_errors"] for r in rows if r.get("reference_characters") == 0]
+
+    def rate(key):
+        return stats.get(key, {}).get("error_rate")
+
+    return dict(model=rows[0].get("model"), model_weight_bytes=rows[0].get("model_weight_bytes"),
+                cases=len(runs[0]), repeat=len(runs), audio_seconds=audio,
+                cer=rate("cer"), wer=rate("chronological_wer"), english_wer=rate("english_wer"),
+                cpcer=rate("speaker_text_cer"), der=stats["paragraph_timeline" if "paragraph_timeline" in stats
+                                                      else "attributed_timeline"]["der"],
+                paragraph_cer=rate("paragraph_cer"),
+                nonspeech_insertions=sum(controls) / len(runs) if controls else None,
+                seconds=percentiles(times) if comparable else None,
+                rtf=percentiles([t / audio for t in times]) if comparable else None,
+                load_seconds=percentiles([s.get("model_load_seconds") for s in settings]),
+                decode_seconds=percentiles([s.get("elapsed_seconds") for s in settings]),
+                peak_rss_bytes=stats["peak_sampled_tree_rss_bytes"] or None,
+                unchecked=sorted(set(stats["timing_unchecked_cases"])),
+                inconsistent=sorted(set(stats["timing_inconsistent_cases"])))
+
+
+def compare(groups):
+    """Each group is an ordered list of repetitions. Require an exact pair for every input."""
+    baseline = next(iter(groups))
+    expected = index(groups[baseline][0])
+    result = {}
+    for name, runs in groups.items():
+        if len(runs) != len(groups[baseline]) or any(index(rows) != expected for rows in runs):
+            raise ValueError("Cannot pair different cases, references, speakers or repetition counts")
+        stats = aggregate(runs)
+        case_errors = {key: 0 for key in expected}
+        for rows in runs:
+            for row in rows:
+                case_errors[row["id"]] += row["character_errors"] / len(runs)
+        if name == baseline:
+            initial, errors = stats, case_errors
+        delta = {key: stats[key] - initial[key] for key in (
+            "cer", "wer", "english_wer", "cpcer", "der", "paragraph_cer", "nonspeech_insertions"
+        ) if initial[key] is not None and stats[key] is not None}
+        if any((stats[key] is None) != (initial[key] is None) for key in ("cer", "wer", "english_wer", "cpcer", "der")):
+            raise ValueError("Different scoring coverage")
+        for key in ("seconds", "rtf"):
+            if stats[key] and initial[key]:
+                delta[key + "_p50"] = stats[key]["p50"] - initial[key]["p50"]
+        if stats["peak_rss_bytes"] and initial["peak_rss_bytes"]:
+            delta["peak_rss_bytes"] = stats["peak_rss_bytes"] - initial["peak_rss_bytes"]
+        result[name] = dict(metrics=stats, delta=delta, character_errors=case_errors,
+                            character_error_delta={key: case_errors[key] - errors[key] for key in expected})
+    return result
+
+
+def regressions(comparisons):
+    # Timing is diagnostic. Positive deltas in rates or nonspeech errors fail the quality gate.
+    quality = {"cer", "wer", "english_wer", "cpcer", "der", "paragraph_cer", "nonspeech_insertions"}
+    return [(dataset, name, key) for dataset, groups in comparisons.items()
+            for name, entry in groups.items() for key, delta in entry["delta"].items()
+            if key in quality and delta > 0]
+
+
+def save(directory, comparisons):
+    def number(value, scale=1):
+        return "—" if value is None else f"{value * scale:.3f}"
+
+    lines = ["# ASR benchmark", "", "首行为各组基线。错误率用 %，ΔCER 用百分点。耗时和 RTF 按整轮统计，内存为采样峰值。", ""]
+    for suite, groups in comparisons.items():
+        first = next(iter(groups.values()))["metrics"]
+        lines.extend([f"## {suite}", "", f"{first['cases']} 条，{first['audio_seconds']:.1f} 秒，重复 {first['repeat']} 轮。", "",
+                      "|配置|CER|ΔCER|WER|英文 WER|cpCER|DER|无语音插字/轮|耗时 P50 / P95 (s)|RTF P50|RSS GiB|",
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
+        notes = []
+        for name, entry in groups.items():
+            m = entry["metrics"]
+            seconds = m["seconds"] or {}
+            cols = [name, number(m["cer"], 100), number(entry["delta"].get("cer"), 100),
+                    *(number(m[key], 100) for key in ("wer", "english_wer", "cpcer", "der")),
+                    number(m["nonspeech_insertions"]),
+                    " / ".join(number(seconds.get(k)) for k in ("p50", "p95")),
+                    number((m["rtf"] or {}).get("p50")), number(m["peak_rss_bytes"], 1 / 1024**3)]
+            lines.append("|" + "|".join(cols) + "|")
+            differences = entry["character_error_delta"]
+            worse = sorted((k for k in differences if differences[k] > 0), key=differences.get, reverse=True)
+            better = sum(d < 0 for d in differences.values())
+            if name != next(iter(groups)):
+                cases = ", ".join(f"{k} (+{differences[k]:g})" for k in worse[:5])
+                notes.append(f"- {name} 字符错误减少 {better} 条，增加 {len(worse)} 条。" + cases)
+            if m["inconsistent"] or m["unchecked"]:
+                notes.append(f"- {name} 计时未核对 {len(m['unchecked'])} 条，计时不一致 {len(m['inconsistent'])} 条。")
+        lines.extend(["", *notes, ""])
+        if any(e["metrics"]["paragraph_cer"] is not None for e in groups.values()):
+            lines.extend(["|配置|段落 CER (%)|相对基线耗时变化 (s)|", "|---|---:|---:|"])
+            for name, entry in groups.items():
+                lines.append("|" + "|".join([name, number(entry["metrics"]["paragraph_cer"], 100),
+                                             number(entry["delta"].get("seconds_p50"))]) + "|")
+            lines.append("")
+        if any(e["metrics"]["load_seconds"] or e["metrics"]["model_weight_bytes"] for e in groups.values()):
+            lines.extend(["|配置|权重 GiB|单文件加载 P50 (s)|单文件解码 P50 (s)|",
+                          "|---|---:|---:|---:|"])
+            for name, entry in groups.items():
+                m = entry["metrics"]
+                lines.append("|" + "|".join([name, number(m["model_weight_bytes"], 1 / 1024**3),
+                             number((m["load_seconds"] or {}).get("p50")),
+                             number((m["decode_seconds"] or {}).get("p50"))]) + "|")
+            lines.append("")
+    (directory / "comparison.md").write_text("\n".join(lines))
+    (directory / "comparison.json").write_text(json.dumps(comparisons, indent=2, allow_nan=False) + "\n")

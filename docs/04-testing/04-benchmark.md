@@ -1,5 +1,7 @@
 # Benchmark 方案
 
+先看 [3.1.0 评测快速开始](benchmark/quickstart.md)，选择模型、数据集或产品流程。下文保留专项实验和评分规则。
+
 [实测结果与模型对比](results.md) · [验收记录](03-acceptance-records.md)
 
 新机器先按[开发与验证](development.md)准备指定数据集。以下原始实验命令中的 `.cache/evaluation` 指旧工作区，复现时先参考[历史批次](development.md#历史批次)。新评测结果按批次放在 `datasets/reports/`。

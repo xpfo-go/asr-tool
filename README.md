@@ -22,7 +22,7 @@
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-**使用本分支的 3.0.0**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下面的 MCP 和 HTTP 示例使用本分支新入口，尚未随公开版发布。
+**使用本分支的 3.1.0**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下面的 MCP 和 HTTP 示例使用本分支新入口，尚未随公开版发布。
 
 ```bash
 brew install cmake ffmpeg uv
@@ -102,7 +102,7 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: applicati
 
 ```bash
 tools/dev package
-open "build/releases/v3.0.0/ASR 文件转写.app"
+open "build/releases/v3.1.0/ASR 文件转写.app"
 ```
 
 选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，按住右 Option 说话，松开定稿。[macOS 操作指南](docs/05-usage/macOS.md)
@@ -114,6 +114,13 @@ open "build/releases/v3.0.0/ASR 文件转写.app"
 文件转写使用 Qwen3-ASR 1.7B 8-bit，在 Apple Silicon 上通过 MLX 每次处理 60 秒音频。对齐模型把文字映射回录音时间。会议模式再标注匿名发言人和重叠区域。实时听写走独立流程，边说边显示文字。[项目导览](docs/02-architecture/project.md)介绍各入口如何共用任务、稿件和模型。
 
 ## Benchmark
+
+用同一批录音对比模型，或通过 CLI 测完整出稿时间。参见 [3.1.0 评测快速开始](docs/04-testing/benchmark/quickstart.md)，了解数据准备、消融实验和版本回归。
+
+```bash
+tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo --suite mixed
+tools/dev bench run --pipeline transcription --suite mixed
+```
 
 下表来自 [RC3.3 文件版的 23 份单声道开发回放](docs/04-testing/results.md#文件转写)。测试机为 M2 Pro、16 GB。沿用原始参考稿，关闭文字纠错、额外复核和说话人分析。字错率（CER）和词错率（WER）越低越好。
 

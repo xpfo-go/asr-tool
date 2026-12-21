@@ -1,0 +1,118 @@
+"""Bridge the shared model cache and local ASR executables to the measured runner."""
+
+from argparse import Namespace
+from dataclasses import dataclass
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from lab.benchmarks import evaluate
+from lab.benchmarks.candidates import validate_text
+from lab.benchmarks.plan import LANGUAGES, MODELS, Variant
+from lab.validation.provenance import sha256
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def prepare_models(binary, profile):
+    subprocess.run([binary, "models", "ensure", profile], check=True)
+    return Path(json.loads(subprocess.check_output([binary, "models", "path"]))["view"])
+
+
+@dataclass(frozen=True)
+class Backend:
+    variant: Variant
+    binary: Path
+    directory: Path
+    candidate: str
+    python: Path | None = None
+
+    def identity(self):
+        info = {"name": self.variant.name, "bridge_sha256": sha256(Path(__file__))}
+        if self.python:
+            info["interpreter_sha256"] = sha256(self.python)
+            info["runtime"] = json.loads(subprocess.check_output([
+                self.python, "-I", "-B", "-c",
+                "import json,sys,importlib.metadata as m; print(json.dumps([sys.version,m.version('mlx'),m.version('mlx-audio')]))"
+            ]))
+        return info
+
+    def command(self, command):
+        return [str(self.python), "-I", "-B", *command] if self.python else command
+
+    def validate(self, raw):
+        if self.python:
+            settings = raw["settings"]
+            if (settings["window_seconds"] != self.variant.window or
+                    settings["window_policy"] != "fixed_nonoverlapping" or settings["temperature"] != 0):
+                raise ValueError("Actual window or sampling settings differ from the experiment")
+        if self.candidate == "standard":
+            if raw["model"] != self.variant.name or not isinstance(raw["decoding_settings"], dict):
+                raise ValueError("Adapter model identity or settings mismatch")
+            validate_text(raw["text"])
+            if not isinstance(raw["language"], str) or not isinstance(raw["segments"], list):
+                raise ValueError("Invalid adapter result")
+            for segment in raw["segments"]:
+                validate_text(segment["text"])
+                if (not 0 <= segment["start"] < segment["end"] <= raw["duration"] + .02
+                        or not math.isfinite(segment["end"]) or segment["speaker"] is not None):
+                    raise ValueError("Expected timed ASR segments without speakers")
+
+    def run(self, pattern, directory):
+        return evaluate.run(Namespace(
+            binary=self.binary, model_dir=self.directory, candidate=self.candidate, backend=self,
+            report_root=directory.parent, label=directory.name, cases=pattern, no_speakers=True, prompt="", acceptance=False, quiet=True,
+            mlx_language=LANGUAGES.get(self.variant.language, "auto"), window_seconds=self.variant.window,
+            deny_network=sys.platform == "darwin"))
+
+
+def resolve(variant, binary, adapters):
+    if variant.name in adapters:
+        executable, directory = adapters[variant.name]
+        if not executable.is_file() or not os.access(executable, os.X_OK) or not directory.is_dir():
+            raise ValueError(f"Missing adapter executable or model directory for {variant.name}")
+        return Backend(variant, executable, directory, "standard")
+    model = MODELS[variant.name]
+    view = prepare_models(binary, model.profile)
+    directory = view / model.folder
+    if model.mlx:
+        return Backend(variant, ROOT / "lab/experiments/recognition/mlx_qwen_candidate.py",
+                       directory, model.candidate, directory.parent / "venv/bin/python")
+    return Backend(variant, binary, directory, model.candidate)
+
+
+@dataclass(frozen=True)
+class FilePipeline:
+    """Run the actual CLI task, including loading, alignment, storage and retrieval."""
+    variant: Variant
+    binary: Path
+
+    def run(self, pattern, directory):
+        from lab.benchmarks.file_delivery import measure_file_delivery
+        from lab.validation.provenance import validate_case, memory_pressure_level
+        meeting = self.variant.pipeline == "meeting"
+        cases, refs, hashes = evaluate.checked_cases(pattern, "dev", not meeting)
+        directory.mkdir()
+        rows = []
+        for case in cases:
+            if memory_pressure_level() in (2, 4):
+                raise MemoryError("macOS memory pressure elevated, stopping before file delivery")
+            output = directory / case.name
+            ref = case / "reference.json"
+            validate_case(case, refs[case.name], hashes[case.name])
+            delivery = measure_file_delivery(self.binary, case / "audio.wav", output,
+                                             qwen_language="auto" if refs[case.name]["language"] == "en" else "zh",
+                                             qwen_meeting=meeting)
+            row = evaluate.score_delivery(ref, output)
+            validate_case(case, refs[case.name], hashes[case.name])
+            row.update(resources=dict(delivery["resources"], timing_consistent=delivery["timing_comparable"]),
+                       elapsed_seconds=delivery["delivery_seconds"], model=delivery["model"],
+                       decoding_settings=delivery["decoding_settings"], binary_sha256=delivery["binary_sha256"])
+            row["row_sha256"] = evaluate.row_checksum(row)
+            rows.append(row)
+            (directory / "report.json").write_text(json.dumps(rows, indent=2, allow_nan=False) + "\n")
+            evaluate.write_summary(directory, rows)
+        return rows
