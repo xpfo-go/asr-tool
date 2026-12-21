@@ -22,3 +22,9 @@ Qwen 文件会议模式已经按词对齐。短应答在声学边界附近容易
 三场手机对话中，单纯投票使疑似错归从 3,035 增到 3,045，停止。联合识别降至 2,986，1434 的 DER 从 15.92% 降至 14.24%，1447 从 10.12% 降至 9.70%。最差 1422 的 DER 从 46.48% 降至 46.09%，疑似错归却从 2,826 增至 2,829。该录音的[编号争议](19-dictation.md#unresolved-identity-discrepancy)仍待核听。远场两段受益、四段持平。联合识别另需一次推理，且存在新增错归，只验证能否提示核听，保留主稿、段号和已知标签。关键观点原意与归属仍待人工标注。
 
 复算用 [word_assignment.py](../../../lab/experiments/meetings/word_assignment.py) 和[测试](../../../tests/evaluation/test_word_assignment.py)。将已归档的 RC3.2 六段单路和 1434、file-level 的 1422 与 1447 分别放到 `meet/<开发编号>/{transcript,reference}.json`，同级 `joint/` 放 mono-joint 的 whole 单路和 long 手机输出，文件名为 `<开发编号>.<从零开始的窗号>.json`。在评测环境执行 `python -m lab.experiments.meetings.word_assignment datasets/reports/trust32/meet/*`，逐份核对指纹与原段落，输出仅含汇总、匿名编号和文件摘要。
+
+## 共享模型已就绪但没有重叠提示
+
+[原有复核器](../../../src/adapters/recognition/qwen/speaker_draft.py)只认目录软链接，公共缓存生成的是目录内逐文件链接。改为检查目录是否可用，继续由加载器验证每个权重。手动软链接和缺少可选模型的路径均保留[回归测试](../../../tests/evaluation/test_overlap_hints.py)。
+
+用前述六份单路原音，依次在基线和修复版执行 `asr-tool FILE --qwen-meeting -l zh -o NEW.json`。修复前六份均无复核记录。修复后有三份共六处候选，生成 4 条 `speaker_hint`，另三份无候选。排除新增提示后，六份段落逐字段一致，仍不将重叠中的候选人写成发言人。六次命令总耗时 56.92 → 72.92 秒，每版一次，包含进程和模型启动。额外时间只适用于选择会议模式且有符合条件的重叠，普通文件默认关闭说话人。

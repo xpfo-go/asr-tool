@@ -216,7 +216,9 @@ def background_analysis(worker, audio):
 def analyze_draft(draft, worker, audio, progress, *, pending=None):
     """Publish assignments on the caller only after alignment succeeds."""
     folder = Path(__file__).resolve().parents[1] / "overlap-model"
-    hints = folder.is_symlink()
+    # Managed views link each weight in a real directory. Manual installs
+    # link the directory itself. Both layouts go through model verification.
+    hints = folder.is_dir()
 
     def speaker_progress(phase, done, total):
         if progress:

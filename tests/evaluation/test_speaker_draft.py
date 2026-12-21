@@ -41,7 +41,7 @@ class SpeakerDraftTests(unittest.TestCase):
 
         with (patch("speaker_draft.analyze", side_effect=acoustic) as analyze,
               patch.object(speaker_review, "review", return_value=revised),
-              patch.object(Path, "is_symlink", return_value=False)):
+              patch.object(Path, "is_dir", return_value=False)):
             current, baseline = draft(), draft()
             with background_analysis(None, None) as finish:
                 self.assertTrue(started.wait(3))
@@ -93,7 +93,7 @@ class SpeakerDraftTests(unittest.TestCase):
 
         with (patch("speaker_draft.analyze", side_effect=acoustic),
               patch.object(speaker_review, "review", return_value=None),
-              patch.object(Path, "is_symlink", return_value=False),
+              patch.object(Path, "is_dir", return_value=False),
               background_analysis(None, None) as finish):
             self.assertTrue(started.wait(3))
             analyze_draft(draft(), None, None, visible, pending=finish)

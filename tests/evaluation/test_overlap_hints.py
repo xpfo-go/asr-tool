@@ -68,10 +68,32 @@ class OverlapHintsTests(unittest.TestCase):
                 hints.review(doc, np.ones(16000 * 15), None, None)
                 load.assert_not_called()
 
+    def test_managed_directory_and_manual_link_both_enable_review(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / "overlap-model"
+            directory.mkdir()
+            with (patch.object(speaker_draft, "__file__", str(root / "asr/speaker_draft.py")),
+                  patch.object(speaker_draft, "analyze", return_value=(sample()["speaker_turns"], "local")),
+                  patch.object(speaker_draft, "attach_speakers"),
+                  patch.object(speaker_review, "review", return_value=None),
+                  patch.object(hints, "review") as review):
+                speaker_draft.analyze_draft(sample(), None, None, None)
+                review.assert_called_once()
+                directory.rename(root / "model")
+                directory.symlink_to(root / "model")
+                speaker_draft.analyze_draft(sample(), None, None, None)
+                self.assertEqual(review.call_count, 2)
+                directory.unlink()
+                speaker_draft.analyze_draft(sample(), None, None, None)
+                self.assertEqual(review.call_count, 2)
+
     def test_failed_optional_model_preserves_first_pass_and_finishes_progress(self):
         doc = sample()
         events = []
-        with (patch.object(Path, "is_symlink", return_value=True),
+        with (patch.object(Path, "is_dir", return_value=True),
               patch.object(speaker_draft, "analyze", return_value=(doc["speaker_turns"], "local")),
               patch.object(speaker_draft, "attach_speakers"), patch.object(speaker_review, "review", return_value=None),
               patch.object(hints, "local_model", side_effect=ValueError("unverified"))):
