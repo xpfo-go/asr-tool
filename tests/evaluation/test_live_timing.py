@@ -3,6 +3,41 @@ import unittest
 from lab.benchmarks.live_evaluate import score_live
 
 
+class EndpointAblationTest(unittest.TestCase):
+    def test_paired_deadlines_keep_missing_text_and_separate_gains_from_losses(self):
+        from lab.experiments.dictation.endpoint_ablation import deadline_flags, paired_deadlines
+        units = [dict(start=a, end=b) for a, b in [(0, 1), (.9, 2), (2.8, 3), (4.6, 5)]]
+        cut = dict(type="provisional", reason="endpoint", text="一", start=0, end=2, received_samples=48000)
+        empty = dict(cut, start=2, end=3, text="")
+        before = list(deadline_flags(units, [cut, empty]))
+        self.assertEqual(before, [("under_800ms", True), ("800_to_1599ms", True),
+                                  ("at_least_1600ms", False), ("last", False)])
+        after = deadline_flags(units, [dict(cut, received_samples=48001), dict(empty, text="二")])
+        groups = paired_deadlines(before, after)
+        self.assertEqual(groups["under_800ms"]["lost"], 1)
+        self.assertEqual(groups["at_least_1600ms"]["gained"], 1)
+        self.assertEqual(groups["last"]["total"], 1)
+        with self.assertRaises(ValueError):
+            paired_deadlines(before, before[:-1])
+
+    def test_direct_pair_changes_only_silence(self):
+        from lab.experiments.dictation.endpoint_ablation import verify_pair
+        base = dict(review="none", review_models={}, references={"a": "ref"}, network_denied=True,
+                    endpoint_ms=1600, binary_sha256="original", paced=False)
+        trial = dict(base, endpoint_ms=800)
+        verify_pair(base, trial)
+        for change in [dict(review="whisper"), dict(paced=True), dict(endpoint_ms=1600),
+                       dict(references={"a": "different"}), dict(binary_sha256="different")]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify_pair(base, dict(trial, **change))
+
+    def test_visible_line_count_ignores_empty_events_but_never_joins_across_them(self):
+        from lab.experiments.dictation.endpoint_ablation import display_lines
+        events = [dict(utterance_id=i, text=t, join_previous=True)
+                  for i, t in enumerate(("audio", "book", "", "note", "s"), 1)]
+        self.assertEqual(display_lines(reversed(events)), ["audiobook", "notes"])
+
+
 class LiveTimingTest(unittest.TestCase):
     def setUp(self):
         self.ref = dict(id="sample", domain="test", duration=3, text="first second", text_timing="utterance",
@@ -15,6 +50,35 @@ class LiveTimingTest(unittest.TestCase):
                                     emitted_seconds=end + .1, received_samples=end * 16000))
         self.events.append(dict(type="run_end", received_samples=48000, pending_review_samples=0,
                                 peak_review_samples=24000, elapsed_seconds=3.1))
+
+    def test_direct_mode_rejects_review_or_different_threshold(self):
+        from lab.benchmarks.live_evaluate import validate_mode
+        events = [dict(e) for e in self.events]
+        events[0].update(model="x-asr", continuous=True, review="none", endpoint_silence_seconds=.8,
+                         review_model_load_seconds=0)
+        events[3]["reason"] = "streaming_final"
+        validate_mode(events, "x-asr", True, False, "none", 800)
+        with self.assertRaises(ValueError):
+            validate_mode(events, "x-asr", True, False, "none", 1600)
+        events[3]["reviewed"] = True
+        with self.assertRaises(ValueError):
+            validate_mode(events, "x-asr", True, False, "none", 800)
+
+    def test_unpaced_input_wait_uses_lookahead_and_counts_missing_outputs(self):
+        events = [dict(e) for e in self.events]
+        events[0]["paced"] = False
+        for event in events[2:4]:
+            event.update(received_samples=48000, emitted_seconds=3.1)
+        report = score_live(self.ref, events, pcm=[0] * 48000)
+        self.assertEqual(report["input_wait_p95_seconds"], 1.5)
+        self.assertIsNone(report["utterance_end_to_final_p95_seconds"])
+        self.assertEqual(report["cuts_within_2s"], 2)
+        for event in events[1:4]:
+            event["text"] = ""
+        report = score_live(self.ref, events, pcm=[0] * 48000)
+        self.assertEqual(report["reference_units"], 2)
+        self.assertEqual(report["ends_without_text"], 2)
+        self.assertEqual(report["cuts_within_2s"], 0)
 
     def test_deadline_partitions_endpoint_and_post_cut_waits(self):
         ref = dict(self.ref, words=[dict(start=.5, end=.6, text="first"),

@@ -13,46 +13,63 @@
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <stdexcept>
 
 int main(int argc, char** argv) {
     try {
-        if (argc < 2) throw std::runtime_error("Expected AUDIO -m REVIEW_MODEL_DIR --stream-model-dir STREAM_MODEL_DIR -o OUTPUT.jsonl");
+        if (argc < 2) throw std::runtime_error("Expected AUDIO (-m REVIEW_MODEL_DIR | --no-review) --stream-model-dir STREAM_MODEL_DIR -o OUTPUT.jsonl");
         std::filesystem::path model_dir, streaming_dir, destination;
         std::string prompt;
-        bool paced = true;
+        bool paced = true, x_asr = false, continuous = false, direct = false;
+        std::chrono::milliseconds trailing_silence{1600};
         for (int i = 2; i < argc; ++i) {
             const std::string option = argv[i];
+            if (option == "--no-review") { direct = true; continue; }
+            if (option == "--x-asr") { x_asr = true; continue; }
+            if (option == "--continuous") { continuous = true; continue; }
             if (option == "--unpaced") { paced = false; continue; }
             if (++i == argc) throw std::runtime_error("Missing value for " + option);
             if (option == "-m") model_dir = argv[i];
             else if (option == "--stream-model-dir") streaming_dir = argv[i];
-            else if (option == "-p") prompt = argv[i];
+            else if (option == "--endpoint-ms") {
+                const std::string value = argv[i];
+                if (value != "800" && value != "1600") throw std::runtime_error("Invalid endpoint");
+                trailing_silence = std::chrono::milliseconds{std::stoi(value)};
+            } else if (option == "-p") prompt = argv[i];
             else if (option == "-o") destination = argv[i];
             else throw std::runtime_error("Unsupported replay option: " + option);
         }
-        if (model_dir.empty() || streaming_dir.empty() || destination.empty())
+        if (model_dir.empty() != direct || streaming_dir.empty() || destination.empty())
             throw std::runtime_error("Missing replay model/output path");
         auto reader = open_audio(argv[1]);
         const auto samples = reader.read_all();
         if (samples.empty()) throw std::runtime_error("Empty public replay");
         using Clock = std::chrono::steady_clock;
         const auto loading = Clock::now();
-        Transcriber transcriber(get_default_model_path(model_dir).string(), "auto", prompt, detect_backend(), false);
-        if (!transcriber.prepare_decoder()) throw std::runtime_error(transcriber.error_message());
+        std::unique_ptr<Transcriber> transcriber;
+        if (!direct) {
+            transcriber = std::make_unique<Transcriber>(get_default_model_path(model_dir).string(),
+                                                        "auto", prompt, detect_backend(), false);
+            if (!transcriber->prepare_decoder()) throw std::runtime_error(transcriber->error_message());
+        }
         auto review = [&](const std::vector<float>& audio) {
-            const auto result = transcriber.transcribe_samples(audio);
-            if (!result.success) throw std::runtime_error(transcriber.error_message());
+            if (direct) return LiveReviewResult{"", false, "streaming_final"};
+            const auto result = transcriber->transcribe_samples(audio);
+            if (!result.success) throw std::runtime_error(transcriber->error_message());
             return assess_live_review(result);
         };
         const auto loaded = Clock::now();
-        // Warm both actual models from public audio only. Decode state is reset
-        // at each utterance; no reference text or previous hypothesis is supplied.
+        const StreamingModel stream_model(streaming_dir, prompt, x_asr ? StreamingModelKind::XAsr480
+                                                                      : StreamingModelKind::Bilingual,
+                                          trailing_silence);
+        const auto mode = continuous ? EndpointMode::ContinuousBilingual : EndpointMode::Restart;
+        // Warm the models on public audio. A fresh decoder starts the measured replay.
         const std::vector<float> warm(samples.begin(), samples.begin() + std::min(samples.size(), size_t(10 * LIVE_SAMPLE_RATE)));
-        review(warm);
+        if (!direct) review(warm);
         {
             LiveReviewQueue warm_queue([](const auto&) { return LiveReviewResult{}; }, [](const auto&) {});
-            StreamingTranscriber warm_stream(streaming_dir, prompt, warm_queue, [](const auto&) {});
+            StreamingTranscriber warm_stream(stream_model, warm_queue, [](const auto&) {}, PreviewLevel::Original, mode);
             warm_stream.push(warm.data(), warm.size());
             warm_stream.finish();
             warm_queue.finish();
@@ -71,13 +88,18 @@ int main(int argc, char** argv) {
             if (!output.flush()) throw std::runtime_error("Could not write replay event");
         };
         LiveReviewQueue queue(review, sink);
-        StreamingTranscriber streaming(streaming_dir, prompt, queue, sink);
+        StreamingTranscriber streaming(stream_model, queue, sink, PreviewLevel::Original, mode);
         epoch = Clock::now();
         output << std::setprecision(12) << "{\"type\":\"run_start\",\"duration\":" << samples.size() / 16000.0
                << ",\"paced\":" << (paced ? "true" : "false") << ",\"sample_rate\":16000,\"chunk_samples\":2560,"
                   "\"max_utterance_seconds\":20,\"review_limit_seconds\":20,\"stream_threads\":2,"
-                  "\"stream_beam_paths\":4,\"endpoint_silence_seconds\":1.6,\"final_padding_seconds\":1,"
-                  "\"review_model_load_seconds\":" << std::chrono::duration<double>(loaded - loading).count()
+               << "\"model\":\"" << (x_asr ? "x-asr" : "zipformer") << "\","
+               << "\"continuous\":" << (continuous ? "true" : "false") << ","
+               << "\"stream_beam_paths\":" << (x_asr ? 1 : 4) << ","
+               << "\"review\":\"" << (direct ? "none" : "whisper") << "\","
+               << "\"endpoint_silence_seconds\":" << trailing_silence.count() / 1000.0
+               << ",\"final_padding_seconds\":1,\"review_model_load_seconds\":"
+               << (direct ? 0.0 : std::chrono::duration<double>(loaded - loading).count())
                << ",\"warmup_seconds\":" << std::chrono::duration<double>(epoch - loaded).count() << "}\n";
         for (size_t offset = 0; offset < samples.size();) {
             const size_t count = std::min(size_t(2560), samples.size() - offset);

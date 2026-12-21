@@ -72,7 +72,8 @@ struct StreamingModel::Impl {
     size_t shift_samples = 0;
     bool x_asr = false;
 
-    Impl(const std::filesystem::path& model_directory, const std::string& prompt, StreamingModelKind kind);
+    Impl(const std::filesystem::path& model_directory, const std::string& prompt, StreamingModelKind kind,
+         std::chrono::milliseconds trailing_silence);
 };
 
 struct StreamingTranscriber::Impl {
@@ -177,7 +178,9 @@ struct StreamingTranscriber::Impl {
 };
 
 StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const std::string& prompt,
-                           StreamingModelKind kind) {
+                           StreamingModelKind kind, std::chrono::milliseconds trailing_silence) {
+    if (trailing_silence.count() <= 0 || trailing_silence.count() > 2400)
+        throw std::invalid_argument("Invalid trailing silence for streaming endpoint");
     const bool english = kind == StreamingModelKind::English;
     x_asr = kind == StreamingModelKind::XAsr480;
     // Sherpa's Zipformer and Zipformer2 advance by decode_chunk_len
@@ -219,15 +222,15 @@ StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const s
     }
     config.enable_endpoint = 1;
     config.rule1_min_trailing_silence = 2.4f;
-    config.rule2_min_trailing_silence = 1.6f;
+    config.rule2_min_trailing_silence = std::chrono::duration<float>(trailing_silence).count();
     config.rule3_min_utterance_length = 10.0f;
     recognizer.reset(SherpaOnnxCreateOnlineRecognizer(&config));
     if (!recognizer) throw std::runtime_error("Could not initialize local streaming recognizer");
 }
 
 StreamingModel::StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt,
-                               StreamingModelKind kind)
-    : impl_(std::make_shared<Impl>(model_directory, prompt, kind)) {}
+                               StreamingModelKind kind, std::chrono::milliseconds trailing_silence)
+    : impl_(std::make_shared<Impl>(model_directory, prompt, kind, trailing_silence)) {}
 
 StreamingTranscriber::StreamingTranscriber(const StreamingModel& model, LiveReviewQueue& review,
                                            LiveReviewQueue::Sink sink, PreviewLevel level, EndpointMode mode)

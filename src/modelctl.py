@@ -130,16 +130,23 @@ def main():
         if missing and args.action == "verify":
             raise SystemExit(3)
         return
-    with locked(cache / "models"):
-        for key in keys:
-            model = MODELS[key]
+    (cache / "models").mkdir(parents=True, exist_ok=True)
+    for key in keys:
+        model = MODELS[key]
+        # A new multi-GB download must not block a different, cached recognizer.
+        # URL archives share a resumable file, even across different profiles.
+        origin = model.get("url") or model["repo"]
+        lock_id = hashlib.sha256(origin.encode()).hexdigest()
+        with locked(cache / "locks" / lock_id):
             target = view / LOCATIONS.get(key, "native") / model.get("folder", "")
             for name, source in resolve(model, cache / "models", cache / "verified").items():
                 publish_link(source, target / name)
-        if "qwen" in keys:
-            workers(view, "qwen")
-        if "live-qwen" in keys:
-            workers(view, "qwen-live")
+            if key == "cohere-2-q8":
+                publish_link(mlx_runtime(), view / "cohere-2-q8/venv")
+            elif key == "qwen":
+                workers(view, "qwen")
+            elif key == "live-qwen":
+                workers(view, "qwen-live")
 
 
 if __name__ == "__main__":

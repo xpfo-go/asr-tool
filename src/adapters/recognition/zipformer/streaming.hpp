@@ -2,6 +2,7 @@
 
 #include "src/domains/dictation/live.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 
@@ -14,7 +15,8 @@ enum class EndpointMode { Restart, ContinuousBilingual };
 class StreamingModel {
 public:
     StreamingModel(const std::filesystem::path& model_directory, const std::string& prompt,
-                   StreamingModelKind kind = StreamingModelKind::Bilingual);
+                   StreamingModelKind kind = StreamingModelKind::Bilingual,
+                   std::chrono::milliseconds trailing_silence = std::chrono::milliseconds{1600});
 
 private:
     friend class StreamingTranscriber;

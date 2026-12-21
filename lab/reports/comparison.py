@@ -49,27 +49,47 @@ def aggregate(runs):
     rows = [row for run in runs for row in run]
     stats = summarize([dict(row, domain="all") for row in rows])["all"]
     times = [sum(r["elapsed_seconds"] for r in run) for run in runs]
-    comparable = not stats["timing_inconsistent_cases"]
+    quality_only = any(row.get("resources", {}).get("quality_only") for row in rows)
+    comparable = not stats["timing_inconsistent_cases"] and not quality_only
     audio = stats["audio_seconds"] / len(runs)
     if len({r.get("model") for r in rows}) != 1 or len({r.get("binary_sha256") for r in rows}) != 1:
         raise ValueError("Model or executable changed between repetitions")
     settings = [r.get("decoding_settings") or {} for r in rows]
     controls = [r["character_errors"] for r in rows if r.get("reference_characters") == 0]
 
+    warm = [s.get("warm_seconds", []) for s in settings]
+    if len({len(seq) for seq in warm}) > 1:
+        raise ValueError("Different warm replay counts within one configuration")
+    warm_times = [t for seq in warm for t in seq]
+    # Wall-clock samples of a multi-decode process are not single-file latency.
+    decode_comparable = comparable
+    comparable = comparable and not warm_times
+
+    def mean_count(key):
+        if all(key in row for row in rows):
+            return sum(r[key] for r in rows) / len(runs)
+        return None
+
     def rate(key):
         return stats.get(key, {}).get("error_rate")
 
-    return dict(model=rows[0].get("model"), model_weight_bytes=rows[0].get("model_weight_bytes"),
+    return dict(quality_only=quality_only, model=rows[0].get("model"), model_weight_bytes=rows[0].get("model_weight_bytes"),
                 cases=len(runs[0]), repeat=len(runs), audio_seconds=audio,
                 cer=rate("cer"), wer=rate("chronological_wer"), english_wer=rate("english_wer"),
                 cpcer=rate("speaker_text_cer"), der=stats["paragraph_timeline" if "paragraph_timeline" in stats
                                                       else "attributed_timeline"]["der"],
                 paragraph_cer=rate("paragraph_cer"),
+                deletions=mean_count("character_deletions"), insertions=mean_count("character_insertions"),
+                substitutions=mean_count("character_substitutions"), worst_cer=stats["cer"]["worst_error_rate"],
+                worst_case=stats["cer"]["worst_case"], warm_runs=len(warm[0]),
+                warm_seconds=percentiles(warm_times) if decode_comparable else None,
+                warm_rtf=sum(warm_times) / (stats["audio_seconds"] * len(warm[0])) if warm_times and decode_comparable else None,
+                mlx_peak_bytes=max((s.get("mlx_peak_bytes", 0) for s in settings), default=0) or None,
                 nonspeech_insertions=sum(controls) / len(runs) if controls else None,
                 seconds=percentiles(times) if comparable else None,
                 rtf=percentiles([t / audio for t in times]) if comparable else None,
-                load_seconds=percentiles([s.get("model_load_seconds") for s in settings]),
-                decode_seconds=percentiles([s.get("elapsed_seconds") for s in settings]),
+                load_seconds=percentiles([s.get("model_load_seconds") for s in settings]) if decode_comparable else None,
+                decode_seconds=percentiles([s.get("elapsed_seconds") for s in settings]) if decode_comparable else None,
                 peak_rss_bytes=stats["peak_sampled_tree_rss_bytes"] or None,
                 unchecked=sorted(set(stats["timing_unchecked_cases"])),
                 inconsistent=sorted(set(stats["timing_inconsistent_cases"])))
@@ -101,7 +121,17 @@ def compare(groups):
         if stats["peak_rss_bytes"] and initial["peak_rss_bytes"]:
             delta["peak_rss_bytes"] = stats["peak_rss_bytes"] - initial["peak_rss_bytes"]
         result[name] = dict(metrics=stats, delta=delta, character_errors=case_errors,
+                            manifests=[run[0].get("manifest_sha256") for run in runs],
                             character_error_delta={key: case_errors[key] - errors[key] for key in expected})
+    # Diagnostic only. The reference is unavailable to an actual file router.
+    counts = [r["reference_characters"] for r in groups[baseline][0]]
+    if len(result) > 1 and all(counts):
+        best = {key: min(entry["character_errors"][key] for entry in result.values()) for key in expected}
+        for entry in result.values():
+            entry["reference_only"] = {
+                "best_per_file_cer": sum(best.values()) / sum(counts),
+                "best_with_baseline_cer": sum(min(entry["character_errors"][k], errors[k]) for k in expected) / sum(counts),
+            }
     return result
 
 
@@ -139,9 +169,32 @@ def save(directory, comparisons):
             if name != next(iter(groups)):
                 cases = ", ".join(f"{k} (+{differences[k]:g})" for k in worse[:5])
                 notes.append(f"- {name} 字符错误减少 {better} 条，增加 {len(worse)} 条。" + cases)
+            if m["quality_only"]:
+                notes.append(f"- {name} 仅比较原稿质量，不报告速度。")
             if m["inconsistent"] or m["unchecked"]:
                 notes.append(f"- {name} 计时未核对 {len(m['unchecked'])} 条，计时不一致 {len(m['inconsistent'])} 条。")
+        if "reference_only" in next(iter(groups.values())):
+            floor = next(iter(groups.values()))["reference_only"]["best_per_file_cer"]
+            notes.append(f"- 假设已知参考稿，每条录音都选平均字符错误最少的配置，CER 最低为 {floor:.3%}。"
+                         "这只用于估计按文件选模型的收益上限。")
         lines.extend(["", *notes, ""])
+        if any(e["metrics"]["deletions"] is not None for e in groups.values()):
+            lines.extend(["|配置|漏字/轮|插字/轮|替换/轮|最差 CER (%)|录音|", "|---|---:|---:|---:|---:|---|"])
+            for name, entry in groups.items():
+                m = entry["metrics"]
+                lines.append("|" + "|".join([name, *(number(m[k]) for k in ("deletions", "insertions", "substitutions")),
+                                             number(m["worst_cer"], 100), m["worst_case"] or "—"]) + "|")
+            lines.append("")
+        if any(e["metrics"]["warm_runs"] for e in groups.values()):
+            lines.extend(["|配置|每条追加次数|热解码 P50 / P95 (s)|热解码 RTF|MLX 峰值 GiB|",
+                          "|---|---:|---:|---:|---:|"])
+            for name, entry in groups.items():
+                m = entry["metrics"]
+                times = m["warm_seconds"] or {}
+                lines.append("|" + "|".join([name, str(m["warm_runs"]),
+                             " / ".join(number(times.get(k)) for k in ("p50", "p95")),
+                             number(m["warm_rtf"]), number(m["mlx_peak_bytes"], 1 / 1024**3)]) + "|")
+            lines.append("")
         if any(e["metrics"]["paragraph_cer"] is not None for e in groups.values()):
             lines.extend(["|配置|段落 CER (%)|相对基线耗时变化 (s)|", "|---|---:|---:|"])
             for name, entry in groups.items():

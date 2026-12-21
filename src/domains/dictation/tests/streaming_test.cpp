@@ -21,6 +21,7 @@ int accepted = 0;
 std::vector<float> preview_input;
 int closed = 0;
 int model_loads = 0;
+float trailing_silence = 0;
 int forced_endpoints = 0;
 bool simulate_chunks = false;
 int chunk_samples = 5120;
@@ -48,6 +49,9 @@ void fails(Function action, const std::string& message) {
 extern "C" {
 const SherpaOnnxOnlineRecognizer* SherpaOnnxCreateOnlineRecognizer(const SherpaOnnxOnlineRecognizerConfig* config) {
     ++model_loads;
+    trailing_silence = config->rule2_min_trailing_silence;
+    check(config->rule1_min_trailing_silence == 2.4f && config->rule3_min_utterance_length == 10.f,
+          "changing the speech endpoint must leave other rules alone");
     loaded_encoder = config->model_config.transducer.encoder;
     loaded_modeling_unit = config->model_config.modeling_unit ? config->model_config.modeling_unit : "";
     if (loaded_modeling_unit.empty()) {
@@ -138,7 +142,13 @@ int main() {
             }
             fails([&] { StreamingModel model(model_dir.path(), "API", StreamingModelKind::XAsr480); },
                   "X-ASR does not support hotwords");
+            fails([&] { StreamingModel invalid(model_dir.path(), "", StreamingModelKind::XAsr480,
+                                                std::chrono::milliseconds{0}); },
+                  "Invalid trailing silence for streaming endpoint");
+            StreamingModel shorter(model_dir.path(), "", StreamingModelKind::XAsr480, std::chrono::milliseconds{800});
+            check(trailing_silence == .8f, "experimental trailing silence not applied");
             StreamingModel model(model_dir.path(), "", StreamingModelKind::XAsr480);
+            check(trailing_silence == 1.6f, "product trailing silence changed");
             check(loaded_encoder == (model_dir.path() / "encoder.int8.onnx").string() &&
                   loaded_modeling_unit.empty(), "X-ASR must use its own layout");
             simulate_chunks = true;

@@ -15,11 +15,6 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
-import pyarrow.parquet as pq
-from pyannote.core import Annotation, Segment, Timeline
-from pyannote.metrics.diarization import DiarizationErrorRate, JaccardErrorRate
-import soundfile as sf
-
 from lab.benchmarks.file_delivery import (qwen_delivery_hypothesis, reject_json_constant, validate_transcript,
                            verify_delivery_sources)
 from lab.metrics.metrics import (correction_scores, covered_seconds, english_word_counts, error_counts, normalize,
@@ -105,6 +100,8 @@ def prepare(args):
     name = "ami-test-00.parquet" if args.corpus == "ami" else "ali-test-00.parquet"
     parquet = source(name, args.download)
     archive = source("ami-annotations.zip", args.download) if args.corpus == "ami" else None
+    import pyarrow.parquet as pq
+    import soundfile as sf
     table = pq.read_table(parquet)
     # Legacy filenames retained, but every previously inspected case is development data.
     choices = [(1, "dev"), (2, "holdout"), (5, "blind")] if archive else [(0, "holdout")]
@@ -147,6 +144,7 @@ def prepare(args):
 
 
 def annotation(turns, duration):
+    from pyannote.core import Annotation, Segment
     result = Annotation()
     for i, turn in enumerate(turns):
         a, b = turn["start"], turn["end"]
@@ -160,6 +158,8 @@ def annotation(turns, duration):
 
 def diarization_scores(reference, turns, duration):
     ref, hyp = annotation(reference, duration), annotation(turns, duration)
+    from pyannote.core import Segment, Timeline
+    from pyannote.metrics.diarization import DiarizationErrorRate, JaccardErrorRate
     uem = Timeline([Segment(0, duration)])
     exact = DiarizationErrorRate(collar=0.0, skip_overlap=False)(ref, hyp, uem=uem, detailed=True)
     forgiving = DiarizationErrorRate(collar=.25, skip_overlap=False)(ref, hyp, uem=uem)
@@ -235,7 +235,9 @@ def score(reference, hypothesis, speakers=True):
                       english_substitutions=english["substitutions"])
         result.update(chronological_wer=words["error_rate"], cer=chars["error_rate"],
                       reference_words=words["length"], word_errors=words["errors"],
-                      reference_characters=chars["length"], character_errors=chars["errors"])
+                      reference_characters=chars["length"], character_errors=chars["errors"],
+                      character_insertions=chars["insertions"], character_deletions=chars["deletions"],
+                      character_substitutions=chars["substitutions"])
         if speakers and "words" in reference:
             result["speaker_text"] = speaker_text_scores(reference["words"], segments)
     return result
@@ -434,6 +436,9 @@ def run(args):
                                                  "split_guard.py", "exposed_sources.json", "frozen_development.json")}}
     if backend:
         manifest["backend"] = backend.identity()
+    grace = 15 if getattr(args, "quality_only", False) else 0
+    if grace:
+        manifest["resource_limits"].update(warning_grace_seconds=grace, max_rss_bytes=min(MAX_RSS_BYTES, 4 * 1024**3))
     if ledger:
         manifest["prior_sources_sha256"] = sha256_bytes(ledger_bytes).hexdigest()
     if args.candidate in MLX_CANDIDATES:
@@ -460,7 +465,7 @@ def run(args):
         validate_case(case, reference, identities[case.name])
         destination = output / (case.name + ".json")
         target = destination
-        if "adapter_sha256" in manifest:
+        if backend or "adapter_sha256" in manifest:
             target = output / (case.name + "-" + uuid.uuid4().hex + ".json")
         command = [str(binary), str(case / "audio.wav"), "-m", str(model_dir),
                    "-f", "json", "-o", str(target)]
@@ -483,12 +488,18 @@ def run(args):
         if args.deny_network:
             command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] + command
         log_path = output / (case.name + ".log")
+        if backend:
+            from lab.validation.provenance import wait_for_memory
+            wait_for_memory()
         with log_path.open("w") as log:
-            resources = run_measured(command, log, timeout=3600, max_rss_bytes=MAX_RSS_BYTES,
-                                     stop_on_memory_pressure=True)
+            resources = run_measured(command, log, timeout=3600, max_rss_bytes=manifest["resource_limits"]["max_rss_bytes"],
+                                     stop_on_memory_pressure=True, warning_grace_seconds=grace)
+        if grace:
+            resources["quality_only"] = True
         if "adapter_sha256" in manifest:
             if sha256(adapter) != manifest["adapter_sha256"]:
                 raise ValueError("MLX adapter changed during evaluation")
+        if target != destination:
             target.replace(destination)
         if backend and manifest["backend"] != backend.identity():
             raise ValueError("Benchmark backend changed during evaluation")
@@ -536,14 +547,15 @@ def run(args):
                       log_sha256=sha256(log_path), model=hypothesis.get("model"),
                       decoding_settings=hypothesis.get("decoding_settings"))
         if backend:
-            report["model_weight_bytes"] = sum(entry["bytes"] for name, entry in models.items()
-                                               if name.endswith((".bin", ".onnx", ".gguf", ".safetensors")))
+            report["model_weight_bytes"] = backend.weight_bytes(models)
         report["row_sha256"] = row_checksum(report)
         reports.append(report)
         progress_file = output / "report.json.tmp"
         progress_file.write_text(json.dumps(reports, indent=2) + "\n")
         progress_file.replace(output / "report.json")
         write_summary(output, reports)
+        if backend:
+            print(f"  {len(reports)}/{len(cases)} {case.name} {report['elapsed_seconds']:.2f}s", flush=True)
         if not getattr(args, "quiet", False):
             print(json.dumps(report), flush=True)
     return reports

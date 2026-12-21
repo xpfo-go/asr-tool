@@ -328,6 +328,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     parser.add_argument("--max-tokens", type=int, choices=(640, MAX_TOKENS), default=MAX_TOKENS,
                         help="Per-attempt generation limit. Exhausted attempts are discarded and split.")
     if benchmark:
+        parser.add_argument("--warm-runs", type=int, default=0)
         parser.add_argument("-p", "--prompt", default="", help="Comma-separated development vocabulary")
     args = parser.parse_args()
     terms = vocabulary(getattr(args, "prompt", ""))
@@ -463,6 +464,17 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         "speakers_available": False,
         "timing": "approximate",
     }
+    if benchmark:
+        warm = []
+        for _ in range(args.warm_runs):
+            start = time.monotonic()
+            replay = decode_windows(model, audio, SAMPLE_RATE, args.window_seconds, args.max_tokens, mx.eval,
+                                    pause_aware=args.pause_aware, longest_pause=args.longest_pause,
+                                    language=None if args.language == "auto" else args.language, hotwords=terms)
+            warm.append(time.monotonic() - start)
+            if transcript(replay) != output["text"]:
+                raise ValueError("Text changed on warm replay")
+        output["settings"].update(warm_seconds=warm, mlx_peak_bytes=mx.get_peak_memory())
     if bilingual_worker:
         output["settings"]["language"] = "zh-en"
         output["primary_text"] = primary_text

@@ -1,7 +1,7 @@
 """Bridge the shared model cache and local ASR executables to the measured runner."""
 
 from argparse import Namespace
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import math
 import os
@@ -30,8 +30,15 @@ class Backend:
     candidate: str
     python: Path | None = None
 
+    def weight_bytes(self, files):
+        # The native view may also contain unrelated streaming or speaker models.
+        if self.variant.name in MODELS:
+            return MODELS[self.variant.name].capabilities()["weights_bytes"]
+        return sum(entry["bytes"] for name, entry in files.items()
+                   if name.endswith((".bin", ".onnx", ".gguf", ".safetensors")))
+
     def identity(self):
-        info = {"name": self.variant.name, "bridge_sha256": sha256(Path(__file__))}
+        info = {"name": self.variant.name, "variant": asdict(self.variant), "bridge_sha256": sha256(Path(__file__))}
         if self.python:
             info["interpreter_sha256"] = sha256(self.python)
             info["runtime"] = json.loads(subprocess.check_output([
@@ -41,11 +48,25 @@ class Backend:
         return info
 
     def command(self, command):
-        return [str(self.python), "-I", "-B", *command] if self.python else command
+        if not self.python:
+            return command
+        if self.candidate == "standard":
+            command += ["--language", self.variant.language]
+            if self.variant.words:
+                command.append("--word-timestamps")
+        return [str(self.python), "-I", "-B", *command, "--warm-runs", str(self.variant.warm_runs)]
 
     def validate(self, raw):
         if self.python:
-            settings = raw["settings"]
+            settings = raw["decoding_settings"] if self.candidate == "standard" else raw["settings"]
+            warm = settings.get("warm_seconds", [])
+            if len(warm) != self.variant.warm_runs or any(not math.isfinite(t) or t <= 0 for t in warm):
+                raise ValueError("Invalid warm replay count or timings")
+            if self.candidate == "standard" and (
+                    settings["language"] != self.variant.language or settings["window_seconds"] != self.variant.window
+                    or settings["word_timestamps"] != self.variant.words or settings["transcript_mode"] != "verbatim"):
+                raise ValueError("Unexpected raw decoder settings")
+        if self.python and self.candidate != "standard":
             if (settings["window_seconds"] != self.variant.window or
                     settings["window_policy"] != "fixed_nonoverlapping" or settings["temperature"] != 0):
                 raise ValueError("Actual window or sampling settings differ from the experiment")
@@ -61,11 +82,13 @@ class Backend:
                         or not math.isfinite(segment["end"]) or segment["speaker"] is not None):
                     raise ValueError("Expected timed ASR segments without speakers")
 
-    def run(self, pattern, directory):
-        return evaluate.run(Namespace(
+    def run(self, pattern, directory, *, resume=False, quality_only=False):
+        qwen = self.candidate in evaluate.MLX_CANDIDATES
+        return evaluate.run(Namespace(resume=resume, quality_only=quality_only,
             binary=self.binary, model_dir=self.directory, candidate=self.candidate, backend=self,
             report_root=directory.parent, label=directory.name, cases=pattern, no_speakers=True, prompt="", acceptance=False, quiet=True,
-            mlx_language=LANGUAGES.get(self.variant.language, "auto"), window_seconds=self.variant.window,
+            mlx_language=LANGUAGES[self.variant.language] if qwen else "auto",
+            window_seconds=self.variant.window if qwen else None,
             deny_network=sys.platform == "darwin"))
 
 
@@ -79,7 +102,8 @@ def resolve(variant, binary, adapters):
     view = prepare_models(binary, model.profile)
     directory = view / model.folder
     if model.mlx:
-        return Backend(variant, ROOT / "lab/experiments/recognition/mlx_qwen_candidate.py",
+        entry = {"qwen": "mlx_qwen_candidate.py", "cohere": "cohere_candidate.py"}[model.family]
+        return Backend(variant, ROOT / "lab/experiments/recognition" / entry,
                        directory, model.candidate, directory.parent / "venv/bin/python")
     return Backend(variant, binary, directory, model.candidate)
 

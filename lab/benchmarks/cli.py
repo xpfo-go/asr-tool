@@ -1,7 +1,6 @@
 """Reproducible, sequential development benchmarks for asr-tool."""
 
 import argparse
-from contextlib import redirect_stdout
 from dataclasses import asdict
 from datetime import datetime
 from importlib.metadata import version
@@ -28,8 +27,20 @@ def local(path):
 def parser():
     cmd = argparse.ArgumentParser(prog="tools/dev bench", description=__doc__)
     sub = cmd.add_subparsers(dest="action", required=True)
-    sub.add_parser("models", help="List ready-to-configure model profiles")
+    models = sub.add_parser("models", help="List model capabilities and pinned resources")
+    models.add_argument("--json", action="store_true")
     sub.add_parser("suites", help="List public development suites")
+    live = sub.add_parser("live", help="Compare paced or throughput streaming replays")
+    live.add_argument("--models", default="zipformer,x-asr")
+    live.add_argument("--suite", choices=["mixed", "mandarin"], default="mixed")
+    live.add_argument("--case")
+    live.add_argument("--offline", action="store_true")
+    live.add_argument("--unpaced", action="store_true", help="Skip real-time pacing and disable latency metrics")
+    live.add_argument("--restart", action="store_true", help="Restart streaming state at each endpoint")
+    live.add_argument("--review", choices=["whisper", "none"], default="whisper",
+                      help="Run with the Whisper reviewer or deliver the streaming draft directly")
+    live.add_argument("--endpoint-ms", type=int, choices=[800, 1600], default=1600,
+                      help="Trailing silence after speech for the native endpoint rule")
     report = sub.add_parser("report", help="Compare saved model run directories without inference")
     report.add_argument("directories", nargs="+", type=local)
     for name in ("run", "compare", "regression"):
@@ -45,6 +56,10 @@ def parser():
             p.add_argument("--baseline", required=True, help="Local version under build/releases, e.g. v3.0.0")
             p.add_argument("--pipeline", choices=["transcription", "meeting"], default="transcription")
             continue
+        p.add_argument("--quality-only", action="store_true", help="Omit speed comparisons, tolerate brief macOS warnings")
+        p.add_argument("--resume", type=local, help="Continue an interrupted model benchmark directory")
+        p.add_argument("--warm-runs", type=int, help="Additional same-process decodes per recording")
+        p.add_argument("--word-timestamps", action="store_true", help="Include optional word timestamps")
         p.add_argument("--adapter", nargs=3, action="append", metavar=("NAME", "EXECUTABLE", "WEIGHTS"),
                        default=[], help="Register a trusted local ASR executable for this run")
         if name == "compare":
@@ -66,7 +81,7 @@ def plan(args):
             raise ValueError("Duplicate adapter")
         adapters[name] = (local(program).absolute(), local(weights).absolute())
     if getattr(args, "experiment", None):
-        if any(value is not None for value in (args.suite, args.repeat, args.case, args.language, args.window_seconds)):
+        if args.word_timestamps or any(value is not None for value in (args.suite, args.repeat, args.case, args.language, args.window_seconds, args.warm_runs)):
             raise ValueError("Configure suite, repeat and parameters in the experiment file")
         spec = tomllib.loads(args.experiment.read_text())
     else:
@@ -75,6 +90,10 @@ def plan(args):
         spec = dict(suite=args.suite or default, repeat=1 if args.repeat is None else args.repeat,
                     parameters={k: [v] for k, v in vars(args).items()
                                 if k in ("window_seconds", "language") and v is not None})
+        if getattr(args, "warm_runs", None) is not None:
+            spec["warm_runs"] = args.warm_runs
+        if getattr(args, "word_timestamps", False):
+            spec["word_timestamps"] = True
         if args.case:
             spec["case"] = args.case
         if pipeline:
@@ -86,6 +105,12 @@ def plan(args):
         elif args.model:
             spec["models"] = [args.model]
     variants = expand(spec, adapters)
+    if getattr(args, "quality_only", False):
+        if variants[0].pipeline or any(v.warm_runs for v in variants):
+            raise ValueError("Quality-only runs require raw models without warm timings")
+        spec["quality_only"] = True
+    if getattr(args, "resume", None) and variants[0].pipeline:
+        raise ValueError("Resume is only supported for raw model runs")
     if args.action == "regression":
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.baseline):
             raise ValueError("Expected a version such as v3.0.0")
@@ -116,7 +141,8 @@ def archive(directories):
             raise ValueError("Cannot compare different scoring versions")
         weights = sum(entry["bytes"] for name, entry in manifest.get("models", {}).items()
                       if name.endswith((".bin", ".onnx", ".gguf", ".safetensors")))
-        groups[f"{i + 1}-{directory.name}"] = [[dict(row, model_weight_bytes=weights) for row in rows]]
+        groups[f"{i + 1}-{directory.name}"] = [[
+            dict(row, model_weight_bytes=row.get("model_weight_bytes", weights)) for row in rows]]
     return {"archive": compare(groups)}
 
 
@@ -152,7 +178,7 @@ def setup(variants, adapters, output):
     return runners, binary
 
 
-def execute(spec, variants, adapters, output):
+def execute(spec, variants, adapters, output, *, resume=False):
     from lab.benchmarks import evaluate
     from lab.reports.comparison import compare
     from lab.validation.provenance import sha256
@@ -169,17 +195,31 @@ def execute(spec, variants, adapters, output):
                                 ROOT / "lab/benchmarks/file_delivery.py", ROOT / "lab/benchmarks/backends.py"]})
     if sys.platform == "darwin":
         plan_record["cpu"] = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-    (output / "plan.json").write_text(json.dumps(plan_record, indent=2) + "\n")
+    plan_path = output / "plan.json"
+    plan_record["profiles"] = {v.name: MODELS[v.name].capabilities() for v in variants if v.name in MODELS}
+    if resume:
+        previous = json.loads(plan_path.read_text())
+        for key in ("spec", "variants", "sources", "scoring", "profiles", "machine", "cpu", "memory_bytes"):
+            if previous[key] != json.loads(json.dumps(plan_record[key])):
+                raise ValueError(f"Cannot resume with changed {key}")
+    else:
+        plan_path.write_text(json.dumps(plan_record, indent=2) + "\n")
     runners, binary = setup(variants, adapters, output)
     if binary:
         plan_record["version"] = subprocess.check_output([binary, "--version"], text=True).strip()
         plan_record["runners"] = {v.label: sha256(runner.binary) for v, runner in runners.items()}
-        (output / "plan.json").write_text(json.dumps(plan_record, indent=2) + "\n")
+        if resume and previous.get("runners") != plan_record["runners"]:
+            raise ValueError("Cannot resume with different executables")
+        if not resume:
+            plan_path.write_text(json.dumps(plan_record, indent=2) + "\n")
     comparisons = {}
     for dataset in SUITES[spec["suite"]]:
         selection = DATASETS[dataset]
-        with (output / f"{dataset}.log").open("w") as log, redirect_stdout(log):
-            evaluate.prepare(argparse.Namespace(corpus=selection["corpus"], download=not offline()))
+        # Drop parquet tables and decoded sample buffers before starting the model.
+        with (output / f"{dataset}.log").open("w") as log:
+            subprocess.run([sys.executable, "-B", "-m", "lab.benchmarks.evaluate", "prepare",
+                            "--corpus", selection["corpus"], *([] if offline() else ["--download"])],
+                           env=dict(os.environ, ASR_LAB_HOME=str(evaluate.CACHE)), cwd=ROOT, stdout=log, check=True)
         groups = {v.label: [] for v in variants}
         for i in range(spec.get("repeat", 1)):
             # Rotate the first model across repetitions to reduce order effects.
@@ -187,7 +227,10 @@ def execute(spec, variants, adapters, output):
             for variant in variants[offset:] + variants[:offset]:
                 target = output / f"{dataset}-{variant.label}-{i + 1}"
                 print(target.name, flush=True)
-                rows = runners[variant].run(spec.get("case", selection["cases"]), target)
+                pattern = spec.get("case", selection["cases"])
+                runner = runners[variant]
+                rows = runner.run(pattern, target) if variant.pipeline else runner.run(
+                    pattern, target, resume=resume, quality_only=spec.get("quality_only", False))
                 groups[variant.label].append(rows)
         comparisons[dataset] = compare(groups)
     return comparisons
@@ -197,8 +240,13 @@ def main():
     cmd = parser()
     args = cmd.parse_args()
     if args.action == "models":
+        if args.json:
+            print(json.dumps({name: m.capabilities() for name, m in MODELS.items()}, indent=2))
+            return
         for name, model in MODELS.items():
-            print(name, model.candidate, "60s zh" if model.mlx else "native auto")
+            info = model.capabilities()
+            print(name, info["runtime"], f"{info['weights_bytes']/1e9:.2f} GB",
+                  f"{model.windows[0]}s zh" if model.mlx else "native auto", model.timing)
         return
     if args.action == "suites":
         for name, datasets in sorted(SUITES.items()):
@@ -206,6 +254,10 @@ def main():
         return
     if getattr(args, "offline", False):
         os.environ.update(ASR_OFFLINE="1", UV_OFFLINE="1", ASR_OFFLINE_BUILD="1")
+    if args.action == "live":
+        from lab.benchmarks.streaming import run
+        run(args, output_directory())
+        return
     if args.action == "report":
         result = archive(args.directories)
         output = output_directory()
@@ -214,10 +266,13 @@ def main():
         if args.dry_run:
             print(json.dumps(dict(datasets=SUITES[spec["suite"]], case=spec.get("case"),
                                   variants=[asdict(v) for v in variants],
-                                  repeat=spec.get("repeat", 1)), indent=2))
+                                  quality_only=spec.get("quality_only", False), repeat=spec.get("repeat", 1)), indent=2))
             return
-        output = output_directory()
-        result = execute(spec, variants, adapters, output)
+        resume = getattr(args, "resume", None)
+        output = resume.resolve(strict=True) if resume else output_directory()
+        if resume and (output.parent != (workspace() / "reports").resolve() or not output.name.startswith("bench-")):
+            raise ValueError("Expected a bench-* directory in the active reports folder")
+        result = execute(spec, variants, adapters, output, resume=bool(resume))
     from lab.reports.comparison import save
     save(output, result)
     print((output / "comparison.md").read_text())

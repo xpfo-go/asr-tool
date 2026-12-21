@@ -7,13 +7,13 @@
 ## 先跑一条录音
 
 ```bash
-tools/dev bench models
+tools/dev bench models --json
 tools/dev bench suites
 tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo \
   --suite mixed --case ascend-spk12-ses1-mixed-dev
 ```
 
-第一项是基线。加 `--dry-run` 预览模型和参数，跳过构建、数据准备和推理。指定 `--case` 只限制推理范围，首次仍需获取该数据集的源文件。去掉它即可跑完整开发组。
+`models --json` 列出离线原稿模型的运行时、语言参数、可选分窗、时间戳能力、权重字节数、版本和许可证。对照时第一个模型是基线。加 `--dry-run` 预览模型和参数，跳过构建、数据准备和推理。指定 `--case` 只限制推理范围，首次仍需获取该数据集的源文件。去掉它即可跑完整开发组。
 
 | 套件 | 输入 | 适合检查 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo \
 | `meeting` | AliMeeting 和 AMI | 单路会议，可用 `alimeeting` 或 `ami` 单独跑 |
 | `full` | 上述五组 | 模型开发回归，下载量较大 |
 
-套件只使用开发数据。独立验证和验收继续使用[来源台账](../04-benchmark.md#独立验证前检查来源)。实时回放有独立的[评测程序](../../../lab/benchmarks/live_evaluate.py)。
+套件只使用开发数据。独立验证和验收继续使用[来源台账](../04-benchmark.md#独立验证前检查来源)。实时回放用下方的 [live 命令](#对比实时首轮和复核)。
 
 ## 比模型或比产品
 
@@ -38,8 +38,49 @@ tools/dev bench regression --baseline v3.0.0 --suite mixed
 ```
 
 - `--model` 评原始转写，关闭说话人分析。默认用 Qwen 1.7B 8-bit、中文提示和 60 秒固定窗。两个 Qwen 模型都可指定 `--language zh|auto|en` 和 `--window-seconds 20|60|120`。英文录音建议显式选 `en` 或 `auto`。Whisper 保留原生自动语言和分段。两者的差异包含推理策略。
-- `--pipeline` 通过 CLI 提交任务，再取回稿件，计入对齐、存储和取稿。英文会议选自动语言，其余选中文。任务库隔离在本轮目录。文件流程要求有文字的录音，会议流程还需要说话人标注。Qwen 和文件流程需要 Apple Silicon Mac。
+- `cohere-2b-q8` 使用 [Cohere Transcribe 2.0 的 MLX 8-bit 版](https://huggingface.co/mlx-community/cohere-transcribe-2.0-8bit)。默认逐字转写，最长 35 秒，优先在末尾 5 秒内的安静处切分。加 `--word-timestamps` 可检查对齐，单条 JSON 的 `decoding_settings` 给出已对齐数、未对齐数和错误。覆盖率只表示模型返回了多少时间标记，回听误差需另评。
+- `--pipeline` 通过 CLI 提交任务，再取回稿件，计入对齐、存储和取稿。英文会议选自动语言，其余选中文。任务库隔离在本轮目录。文件流程要求有文字的录音，会议流程还需要说话人标注。Qwen、Cohere 和文件流程需要 Apple Silicon Mac。
 - `regression` 检查本机 `build/releases/v3.0.0` 文件清单和版本，用同一批音频依次跑基线包与当前源码。可用 `ASR_RELEASE_HOME` 指定发布目录。任一组可比较的汇总错误率升高时，写出报告并返回非零状态。性能仅报告，单条退化另列。产品硬指标见[验收标准](../01-acceptance-criteria.md)。
+
+## 区分原稿质量和推理速度
+
+```bash
+tools/dev bench compare --suite mixed --quality-only \
+  --models qwen-1.7b-q8,cohere-2b-q8,qwen-0.6b-q8,whisper-turbo
+tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
+  --models qwen-1.7b-q8,qwen-0.6b-q8,cohere-2b-q8 --warm-runs 2
+tools/dev bench run --suite mixed --model cohere-2b-q8 --word-timestamps
+```
+
+`--quality-only` 只比较原稿。默认性能测试遇到 macOS 内存警告立即停止。只测质量时，进程树 RSS 上限从 8 GiB 收紧到 4 GiB，允许最多 15 秒的连续警告，严重压力仍立即停止。每条启动前最多等 60 秒恢复正常。报告保留资源日志，隐藏速度比较。
+
+`--warm-runs 2` 在同一进程内加载一次模型，首先转写一次，再用同一段音频解码两次。两次都必须与首次原稿一致。报告单列加载、首次解码、热解码和 MLX 分配峰值。热解码 RTF 等于追加解码总耗时除以追加音频总时长。它不能预测一次 CLI 调用的完整耗时。仅 MLX 原稿模型支持此选项，不能与 `--quality-only` 合用。
+
+## 对比实时首轮和复核
+
+```bash
+tools/dev bench live --suite mixed --case ascend-spk12-ses1-mixed-dev
+tools/dev bench live --suite mixed --models zipformer,x-asr --unpaced
+tools/dev bench live --suite mixed --models x-asr --review none --endpoint-ms 1600 --unpaced
+tools/dev bench live --suite mixed --models x-asr --review none --endpoint-ms 800 --unpaced
+```
+
+在 Mac 上用相同单声道录音比较 Zipformer 和 X-ASR。默认保留连续识别状态，`--restart` 在每个端点重置。首轮取每次断句时的文字。默认用 Whisper 复核两种首轮模型。产品里的 X-ASR 直接交付原稿，复现时选 `--models x-asr --review none`，此时不会准备或加载 Whisper。逐条看字符错误增减和英文 WER，检查复核是否误改。
+
+`--endpoint-ms` 控制识别出文字后等待多少毫秒的尾部静音。默认值 1600 与产品保持一致。实验值 800 仅改变这一项，保留原有最长发言和无文字时的断句规则。两种回放都统计参考片段结束后，识别器还要接收多长的音频才触发覆盖该片段的最后一次断句。该指标包含模型前瞻，不能当作墙钟延迟。2 秒内断句比例的分母保留无输出片段。
+
+默认原速回放，按人工片段起点到首次文字变化、片段结束到定稿分别统计延迟，汇总表列出最差一条的 P95。缺失输出单列在 JSON。片段边界可能含静音，首段文字还需核对内容。加速回放 `--unpaced` 沿用只测质量的内存限制，跳过延迟统计。加速会改变复核队列负载，真实麦克风体验须另测。
+
+将上面最后两次命令打印的报告目录分别填入 `base` 和 `trial`，复算同一批片段的变化。
+
+```bash
+base=datasets/reports/bench-...  # 1600 毫秒
+trial=datasets/reports/bench-... # 800 毫秒
+.venv/lab-*/bin/python -B -m lab.experiments.dictation.endpoint_ablation \
+  "$base/x-asr" "$trial/x-asr" datasets/cases
+```
+
+程序核对音频、参考、模型、可执行文件和原始事件，要求两次直接出稿的配置只有静音阈值不同。结果列出忽略空白后文字或标点变化的录音、桌面文本行数，以及按相邻标注间隔计算的 2 秒内断句变化。`gained` 表示从超时转为及时，`lost` 表示从及时转为超时。见[混说和自然对话的对照](../../07-research/experiments/25-scenario-ablation.md)。
 
 ## 改变一个或多个参数
 
@@ -52,7 +93,16 @@ tools/dev bench run --experiment lab/experiments/recognition/window-ablation.tom
 
 ## 阅读结果和复用旧报告
 
-每次在 `datasets/reports/bench-*` 下新建目录。`plan.json` 记录配置与设备，`comparison.md` 给出对照表，`comparison.json` 提供指标和逐条字符错误差值。各子目录保留原始结果、日志与评分。发生内存压力时任务停止，可检查已完成的单条记录。
+每次在 `datasets/reports/bench-*` 下新建目录。`plan.json` 记录配置与设备，`comparison.md` 给出对照表，`comparison.json` 提供指标和逐条字符错误差值。各子目录保留原始结果、日志与评分。字符错误拆为漏字、插字、替换，另列最差录音。多组有声原稿还会在 `reference_only` 下给出事后分析。按录音取各配置平均字符错误的最小值再汇总，可估计整份录音自动选模型最多能改善多少。此值用到了参考稿，不能作为识别成绩。
+
+原稿评测中断后，重复原命令并加 `--resume` 指向首行输出的整轮目录。例如首次跑下面第一条，发生中断时用实际目录替换第二条的 `bench-...`。
+
+```bash
+tools/dev bench run --model cohere-2b-q8 --suite mixed --offline
+tools/dev bench run --model cohere-2b-q8 --suite mixed --offline --resume datasets/reports/bench-...
+```
+
+续跑会核对实验参数、设备、模型、代码、评分环境、输入和已完成的逐条记录。只跳过通过核验的录音。文件交付、版本回归和实时回放需要重新运行。
 
 字错率和词错率按参考单位数加权。负差值表示错误减少。静音没有字符分母，只报告插字数。RTF 为耗时除以录音时长。P50 和 P95 按每轮总耗时计算，只有一轮时两者相同。每条录音启动新进程，模型报告的加载和解码时间单列。采样 RSS 是进程树的内存估计，未覆盖全部 GPU 分配。
 

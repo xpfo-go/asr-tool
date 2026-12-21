@@ -92,7 +92,17 @@ def memory_pressure_level():
     return level
 
 
-def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_pressure=False):
+def wait_for_memory(seconds=60):
+    """Do not start a model on a busy Mac. Waiting is outside measured time."""
+    deadline = time.monotonic() + seconds
+    while memory_pressure_level() in (2, 4):
+        if time.monotonic() >= deadline:
+            raise MemoryError("macOS memory pressure remains elevated. Resume when the host is ready.")
+        time.sleep(1)
+
+
+def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_pressure=False,
+                 warning_grace_seconds=0):
     measured = command
     if sys.platform == "darwin":
         measured = ["/usr/bin/time", "-l"] + command
@@ -101,6 +111,7 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
     samples = 0
     pressure_peak = None
     pressure_samples = 0
+    warning_start = None
     next_pressure_check = started
     with subprocess.Popen(measured, stdout=log, stderr=log, start_new_session=True) as process:
         root = psutil.Process(process.pid)
@@ -124,7 +135,11 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
                     if level is not None:
                         pressure_samples += 1
                         pressure_peak = max(pressure_peak or level, level)
-                        if level != 1:
+                        if level == 1:
+                            warning_start = None
+                        elif warning_start is None:
+                            warning_start = time.monotonic()
+                        if level == 4 or (level == 2 and time.monotonic() - warning_start >= warning_grace_seconds):
                             message = (f"macOS host memory pressure level {level} is elevated; "
                                        "stopping evaluation to preserve host responsiveness "
                                        f"(process-tree RSS: {rss} bytes, sampled peak: {peak} bytes, "

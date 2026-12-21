@@ -4,6 +4,14 @@ from lab.validation.number_audit import inspect_numbers, spoken_forms
 
 
 class NumberAuditTest(unittest.TestCase):
+    def test_cross_model_audit_keeps_original_segments(self):
+        from lab.validation.number_audit import raw_transcript
+        self.assertEqual(raw_transcript({"windows": [{"result": {"text": "五月"}}]}), "五月")
+        raw = {"text": "5月", "segments": [{"text": "5"}, {"text": "月"}]}
+        self.assertEqual(raw_transcript(raw), "5月")
+        with self.assertRaisesRegex(ValueError, "raw transcript"):
+            raw_transcript(dict(raw, text="6月"))
+
     def test_calendar_cardinal_and_scale(self):
         for number, spoken in [("1979", "一九七九"), ("19500", "一万九千五百"),
                                ("21", "二十一"), ("200", "两百"), ("2008", "二千零八"),
@@ -11,6 +19,16 @@ class NumberAuditTest(unittest.TestCase):
             self.assertIn(spoken, spoken_forms(number))
         self.assertNotIn("一千二", spoken_forms("1200"))
         self.assertNotIn("一百二十", spoken_forms("102"))
+
+    def test_integer_sensitivity_only_removes_unambiguous_spelling_differences(self):
+        from lab.validation.number_audit import integer_sensitivity
+        source = "共有21人出席，另有300人缺席。"
+        both = integer_sensitivity(source, "共有二十一人出席，另有三百人缺席。")
+        self.assertEqual((both["matched"], both["errors"]), (2, 0))
+        wrong = integer_sensitivity(source, "共有二十人出席，另有三百人缺席。")
+        self.assertEqual(wrong["matched"], 1)
+        self.assertGreater(wrong["errors"], 0)
+        self.assertEqual(integer_sensitivity("人数为21名。人数为21名。", "人数为二十一名。")["matched"], 0)
 
     def test_context_and_actual_value(self):
         for raw, outcome in [("四千八百九十二", "spoken"), ("4,892", "digits"),

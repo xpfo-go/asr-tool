@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 from lab.benchmarks import cli, evaluate
 from lab.benchmarks.backends import Backend
-from lab.benchmarks.plan import expand, Variant
+from lab.benchmarks.plan import expand, MODELS, Variant
 from lab.reports.comparison import compare, read_run, regressions, save
 
 
@@ -22,6 +23,24 @@ class PlanTests(unittest.TestCase):
         _, variants, _ = parse("compare", "--models", "whisper-turbo,qwen-1.7b-q8")
         self.assertEqual(variants[0].label, "whisper-turbo")
         self.assertEqual(variants[1].label, "qwen-1.7b-q8-60s-zh")
+
+    def test_capabilities_and_model_specific_options(self):
+        cohere = MODELS["cohere-2b-q8"].capabilities()
+        self.assertEqual(cohere["resources"][0]["license"], "Apache-2.0")
+        self.assertEqual(cohere["timestamps"], "optional_words")
+        _, variants, _ = parse("run", "--model", "cohere-2b-q8", "--warm-runs", "2", "--word-timestamps")
+        self.assertEqual(variants[0].label, "cohere-2b-q8-35s-zh-words-warm2")
+        for args in [("--warm-runs", "-1"), ("--warm-runs", "1", "--quality-only"),
+                     ("--word-timestamps",), ("--model", "whisper-turbo", "--warm-runs", "1"),
+                     ("--pipeline", "transcription", "--resume", "a"),
+                     ("--model", "cohere-2b-q8", "--window-seconds", "60")]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                parse("run", *args)
+
+    def test_native_weight_size_excludes_unrelated_cached_models(self):
+        runner = Backend(Variant("whisper-turbo"), Path("a"), Path("b"), "whisper")
+        self.assertEqual(runner.weight_bytes({"stream/model.onnx": {"bytes": 42}}),
+                         MODELS["whisper-turbo"].capabilities()["weights_bytes"])
 
     def test_ablation_order_and_size(self):
         spec = {"suite": "mixed", "models": ["qwen-0.6b-q8", "qwen-1.7b-q8"],
@@ -72,6 +91,22 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(result["new"]["metrics"]["seconds"], {"p50": 7, "p95": 8})
         self.assertEqual(result["new"]["metrics"]["rtf"]["p50"], .35)
         self.assertEqual(result["new"]["character_error_delta"], {"a": 1, "b": -3})
+        self.assertEqual(result["new"]["reference_only"]["best_per_file_cer"], .02)
+        self.assertEqual(result["new"]["reference_only"]["best_with_baseline_cer"], .02)
+
+    def test_quality_only_and_warm_do_not_report_single_pass_wall_time(self):
+        original = dict(row("a", 100, 3), character_insertions=1, character_deletions=2, character_substitutions=0)
+        quality = dict(original, resources={"quality_only": True, "timing_consistent": True})
+        warm = dict(original, decoding_settings={"warm_seconds": [1, 2], "mlx_peak_bytes": 100})
+        result = compare({"cold": [[original]], "quality": [[quality]], "warm": [[warm]]})
+        for name in ("quality", "warm"):
+            self.assertIsNone(result[name]["metrics"]["seconds"])
+            self.assertNotIn("rtf_p50", result[name]["delta"])
+        self.assertEqual(result["quality"]["metrics"]["deletions"], 2)
+        self.assertEqual(result["warm"]["metrics"]["warm_rtf"], .15)
+        self.assertEqual(result["warm"]["metrics"]["warm_seconds"]["p95"], 2)
+        with self.assertRaisesRegex(ValueError, "warm replay"):
+            compare({"a": [[original], [warm]]})
 
     def test_empty_reference_insertions_and_invalid_clocks(self):
         a = row("silence", 0, 0)
@@ -80,6 +115,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertIsNone(result["metrics"]["cer"])
         self.assertIsNone(result["metrics"]["rtf"])
         self.assertEqual(result["delta"]["nonspeech_insertions"], 4)
+        self.assertNotIn("reference_only", result)
 
     def test_no_intersection_or_mixed_splits(self):
         a = row("a", 10, 2)
@@ -111,6 +147,7 @@ class AdapterTests(unittest.TestCase):
             binary.write_text(f"#!{sys.executable}\n" + """
 import sys, json, wave
 from pathlib import Path
+from types import SimpleNamespace
 with wave.open(sys.argv[1]) as wav:
     seconds = wav.getnframes() / wav.getframerate()
 assert sys.argv[2] == '-m' and sys.argv[-1] == '--no-speakers'
@@ -136,6 +173,11 @@ Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({
             self.assertEqual(manifest["backend"]["name"], "fixture")
             self.assertEqual(rows[0]["model_weight_bytes"], 4)
             self.assertTrue((output / "comparison.md").exists())
+            with patch.object(evaluate, "CACHE", root), patch.object(evaluate, "run_measured") as infer:
+                self.assertEqual(cli.execute(spec, variants, adapters, output, resume=True), results)
+                infer.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "changed spec"):
+                    cli.execute(dict(spec, repeat=2), variants, adapters, output, resume=True)
             report = directory / "report.json"
             original = report.read_bytes()
             report.write_text("[]")
@@ -145,6 +187,83 @@ Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({
             (directory / "control-silence-dev.log").write_text("modified")
             with self.assertRaisesRegex(ValueError, "identity changed"):
                 read_run(directory)
+
+
+class ReplayTests(unittest.TestCase):
+    def test_chunk_integrity_budget_and_word_intervals(self):
+        from lab.experiments.recognition.cohere_candidate import CheckedTokenizer, alignment_counts, segments
+        parts = [dict(text="one", start=0, end=1, words=[dict(start=.1, end=.8)]),
+                 dict(text="two", start=1, end=2, words=[])]
+        result = SimpleNamespace(segments=parts, text="one two", unaligned_words=[{}], alignment_error=None)
+        self.assertEqual("".join(p["text"] for p in segments(result, 2)), result.text)
+        self.assertEqual(alignment_counts(parts, 2, result)["alignment_coverage"], .5)
+        with self.assertRaises(ValueError):
+            list(segments(result, 3))
+        parts[0]["words"][0]["end"] = 8
+        with self.assertRaises(ValueError):
+            alignment_counts(parts, 2, result)
+        with self.assertRaisesRegex(ValueError, "token budget"):
+            CheckedTokenizer(None, 2).decode([0, 1])
+
+    def test_live_summary_weights_by_length_and_handles_unpaced(self):
+        from lab.benchmarks.streaming import summary
+        def sample(length, errors):
+            score = dict(length=length, errors=errors)
+            return dict(id=str(length), provisional_cer=score, final_cer=score, provisional_wer=score, final_wer=score,
+                        provisional_english=score, final_english=score,
+                        utterance_onset_to_text_p95_seconds=None, utterance_end_to_final_p95_seconds=None,
+                        endpoint_wait_p95_seconds=None, post_cut_wait_p95_seconds=None,
+                        ends_late_by_cut=None, ends_late_after_cut=None,
+                        reference_units=2, cuts_within_2s=1, input_wait_p95_seconds=2.2,
+                        onsets_without_output=1, ends_without_text=0, resources=dict(peak_sampled_tree_rss_bytes=3))
+        result = summary([sample(10, 1), sample(90, 3)])
+        self.assertEqual(result["first_cer"], .04)
+        self.assertEqual(result["missed_onsets"], 2)
+        self.assertIsNone(result["worst_final_p95"])
+
+    def test_english_word_across_endpoint_uses_display_hint(self):
+        from lab.benchmarks.live_evaluate import display_text
+        self.assertEqual(display_text({1: {"text": "audio"}, 2: {"text": "book", "join_previous": True},
+                                       3: {"text": "review"}}), "audiobook review")
+
+    def test_live_orchestration_uses_matching_cases_and_respects_endpoint_mode(self):
+        from lab.benchmarks import streaming
+        args = cli.parser().parse_args(["live", "--restart", "--models", "x-asr", "--unpaced",
+                                         "--review", "none", "--endpoint-ms", "800"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            rows = [dict(id="a", reference_sha256="same")]
+            with (patch.object(streaming.sys, "platform", "darwin"),
+                  patch.object(streaming.subprocess, "check_output", return_value=temp),
+                  patch.object(streaming.subprocess, "run"),
+                  patch.object(streaming, "prepare_models", return_value=root) as prepare,
+                  patch.object(evaluate, "checked_cases", return_value=([], {}, {"a": "same"})),
+                  patch.object(streaming.live_evaluate, "run", return_value=rows) as replay,
+                  patch.object(streaming, "summary", return_value={}),
+                  patch.object(streaming, "markdown", return_value="test"),
+                  patch("builtins.print")):
+                streaming.run(args, root)
+                request = replay.call_args.args[0]
+                self.assertEqual(request.stream, "x-asr")
+                self.assertFalse(request.continuous)
+                self.assertTrue(request.unpaced)
+                self.assertEqual(request.review, "none")
+                self.assertEqual(request.endpoint_ms, 800)
+                prepare.assert_called_once_with(root / "asr-tool", "x-asr")
+                self.assertTrue((root / "comparison.md").exists())
+                rows[0]["reference_sha256"] = "changed"
+                with self.assertRaisesRegex(ValueError, "selection changed"):
+                    streaming.run(args, root)
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX process groups")
+    def test_pressure_grace_never_applies_to_critical_pressure(self):
+        from lab.validation.provenance import run_measured, wait_for_memory
+        with tempfile.TemporaryFile(mode="w+") as log, patch("lab.validation.provenance.memory_pressure_level", return_value=4):
+            with self.assertRaises(MemoryError):
+                wait_for_memory(0)
+            with self.assertRaisesRegex(MemoryError, "level 4"):
+                run_measured([sys.executable, "-c", "import time; time.sleep(2)"], log, timeout=1,
+                             stop_on_memory_pressure=True, warning_grace_seconds=15)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS file delivery")
@@ -171,6 +290,7 @@ class PipelineTests(unittest.TestCase):
             binary.write_text(f"#!{sys.executable}\nmodel={LARGE_ID!r}\ndigest={digest!r}\n" + """
 import json, os, sys
 from pathlib import Path
+from types import SimpleNamespace
 target = Path(os.environ["ASR_TASK_DIRECTORY"]) / "output"
 if sys.argv[2] == "run":
     assert sys.argv[-3:] == ["--qwen", "-l", "zh"]

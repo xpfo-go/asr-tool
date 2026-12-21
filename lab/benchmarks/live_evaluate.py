@@ -9,14 +9,21 @@ from lab.datasets.catalog import workspace
 import sys
 
 from lab.benchmarks.candidates import validate_text
-from lab.metrics.metrics import correction_scores, error_counts
-from lab.validation.provenance import audio_frontend_fingerprint, scoring_source, model_fingerprint, run_measured, sha256, validate_case
+from lab.metrics.metrics import correction_scores, english_word_counts, error_counts
+from lab.validation.provenance import (audio_frontend_fingerprint, finalize_resources, model_fingerprint,
+                                       run_measured, scoring_source, sha256, validate_case, wait_for_memory)
 
 CACHE = workspace()
 
 
 def percentile(values, fraction):
     return sorted(values)[max(0, math.ceil(len(values) * fraction) - 1)] if values else None
+
+
+def display_text(events):
+    """The streaming protocol can split an English token at a native endpoint."""
+    return "".join(("" if i == 1 or events[i].get("join_previous") else " ") + events[i]["text"]
+                   for i in sorted(events))
 
 
 def score_live(reference, records, *, pcm=None):
@@ -97,7 +104,7 @@ def score_live(reference, records, *, pcm=None):
     # Clip/utterance onset is available in these references, but not acoustic
     # first-word completion. Report it separately from compute/input lag.
     onset_latencies, end_latencies = [], []
-    endpoint_waits, post_cut_waits = [], []
+    endpoint_waits, post_cut_waits, input_waits = [], [], []
     late_before_decode = late_after_cut = 0
     units = reference.get("words", []) if reference.get("text_timing") == "utterance" else []
     for unit in units:
@@ -111,6 +118,10 @@ def score_live(reference, records, *, pcm=None):
                     if e["start"] < unit["end"] and e["end"] > unit["start"]]
         if any(e["text"].strip() for e in covering):
             cut = max(e["end"] for e in covering)
+            # PCM received at the final overlapping endpoint includes lookahead.
+            # This measures input required for a cut, even in unpaced replays.
+            received = max(endpoints[e["utterance_id"]]["received_samples"] for e in covering)
+            input_waits.append(max(0, received / 16000 - unit["end"]))
             delivered = max(e["emitted_seconds"] for e in covering)
             end_latencies.append(max(0, delivered - unit["end"]))
             endpoint_waits.append(max(0, cut - unit["end"]))
@@ -124,6 +135,8 @@ def score_live(reference, records, *, pcm=None):
             "final_cer": error_counts(reference["text"], final, True),
             "provisional_wer": error_counts(reference["text"], initial),
             "final_wer": error_counts(reference["text"], final),
+            "provisional_english": english_word_counts(reference["text"], display_text(endpoints)),
+            "final_english": english_word_counts(reference["text"], display_text(finals)),
             "corrections": correction_scores(reference, changes), "utterances": len(finals),
             "reviewed": sum(e["reviewed"] for e in finals.values()),
             "final_reasons": dict(Counter(e.get("reason", "") for e in finals.values())),
@@ -137,6 +150,9 @@ def score_live(reference, records, *, pcm=None):
             "post_cut_wait_p95_seconds": percentile(post_cut_waits, .95) if start["paced"] else None,
             "ends_late_by_cut": late_before_decode if start["paced"] else None,
             "ends_late_after_cut": late_after_cut if start["paced"] else None,
+            "input_wait_p95_seconds": percentile(input_waits, .95),
+            "cuts_within_2s": sum(delay <= 2 for delay in input_waits),
+            "reference_units": len(units),
             "ends_without_text": len(units) - len(end_latencies),
             "ends_with_final_within_2s_fraction": (
                 sum(delay <= 2 for delay in end_latencies) / len(units) if start["paced"] and units else None),
@@ -145,6 +161,21 @@ def score_live(reference, records, *, pcm=None):
             "onsets_without_output": len(units) - len(onset_latencies),
             "onsets_with_change_within_1s_fraction": (
                 sum(delay <= 1 for delay in onset_latencies) / len(units) if start["paced"] and units else None)}
+
+
+def validate_mode(records, model, continuous, unpaced, review, endpoint_ms):
+    if not records:
+        raise ValueError("Empty replay")
+    start = records[0]
+    if (start.get("model") != model or start.get("continuous") != continuous
+            or start.get("paced") != (not unpaced) or start.get("review") != review
+            or start.get("endpoint_silence_seconds") != endpoint_ms / 1000):
+        raise ValueError("Unexpected streaming backend, endpoint, reviewer or pacing")
+    if review == "none" and (start.get("review_model_load_seconds") != 0 or any(
+            e["type"] == "revision" or e.get("reviewed") or e.get("review_text")
+            or (e["type"] == "final" and e["reason"] not in ("streaming_final", "review_queue_full"))
+            for e in records)):
+        raise ValueError("Unexpected review in direct streaming mode")
 
 
 def run(args):
@@ -158,11 +189,20 @@ def run(args):
     references = {p.name: json.loads((p / "reference.json").read_text()) for p in cases}
     if any(r["split"] != "dev" for r in references.values()):
         raise ValueError("Live model selection uses development data only")
-    output = CACHE / "reports" / args.label
+    output = getattr(args, "report_root", CACHE / "reports") / args.label
+    model = getattr(args, "stream", "zipformer")
+    continuous = getattr(args, "continuous", False)
     output.mkdir(parents=True, exist_ok=True)
-    model_dir, stream_dir, binary = args.model_dir.resolve(), args.stream_model_dir.resolve(), args.binary.resolve()
-    manifests = {"binary_sha256": sha256(binary), "review_models": model_fingerprint(model_dir),
+    review = getattr(args, "review", "whisper")
+    endpoint_ms = getattr(args, "endpoint_ms", 1600)
+    model_dir = args.model_dir.resolve() if review == "whisper" else None
+    stream_dir, binary = args.stream_model_dir.resolve(), args.binary.resolve()
+    grace = 15 if args.unpaced else 0
+    budget = (4 if args.unpaced else 8) * 1024**3
+    manifests = {"resource_limits": dict(warning_grace_seconds=grace, max_rss_bytes=budget),
+                 "binary_sha256": sha256(binary), "review_models": model_fingerprint(model_dir) if model_dir else {},
                  "streaming_models": model_fingerprint(stream_dir), "network_denied": True,
+                 "stream": model, "continuous": continuous, "review": review, "endpoint_ms": endpoint_ms,
                  "paced": not args.unpaced, "prompt": args.prompt,
                  "references": {p.name: validate_case(p, references[p.name]) for p in cases},
                  "audio_frontend": audio_frontend_fingerprint(),
@@ -176,17 +216,25 @@ def run(args):
     for case in cases:
         destination = output / (case.name + ".jsonl")
         command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)", str(binary),
-                   str(case / "audio.wav"), "-m", str(model_dir), "--stream-model-dir", str(stream_dir),
-                   "-o", str(destination)]
+                   str(case / "audio.wav"), "--stream-model-dir", str(stream_dir),
+                   "--endpoint-ms", str(endpoint_ms), "-o", str(destination)]
+        command += ["-m", str(model_dir)] if model_dir else ["--no-review"]
         if args.prompt:
             command += ["-p", args.prompt]
         if args.unpaced:
             command += ["--unpaced"]
+        if model == "x-asr":
+            command.append("--x-asr")
+        if continuous:
+            command.append("--continuous")
+        wait_for_memory()
         with (output / (case.name + ".log")).open("w") as log:
             resources = run_measured(command, log, timeout=math.ceil(references[case.name]["duration"] + 900),
-                                     max_rss_bytes=8 * 1024**3, stop_on_memory_pressure=True)
-        if sha256(binary) != manifests["binary_sha256"] or model_fingerprint(model_dir) != manifests["review_models"] or \
-                model_fingerprint(stream_dir) != manifests["streaming_models"] or audio_frontend_fingerprint() != manifests["audio_frontend"]:
+                                     max_rss_bytes=budget, stop_on_memory_pressure=True, warning_grace_seconds=grace)
+        if (sha256(binary) != manifests["binary_sha256"]
+                or (model_dir and model_fingerprint(model_dir) != manifests["review_models"])
+                or model_fingerprint(stream_dir) != manifests["streaming_models"]
+                or audio_frontend_fingerprint() != manifests["audio_frontend"]):
             raise ValueError("Live runtime or models changed during evaluation")
         validate_case(case, references[case.name], manifests["references"][case.name])
         records = [json.loads(line) for line in destination.read_text().splitlines()]
@@ -194,11 +242,22 @@ def run(args):
         pcm, rate = sf.read(case / "audio.wav", dtype="float32")
         if rate != 16000 or pcm.ndim != 1:
             raise ValueError("Expected 16 kHz mono replay")
+        validate_mode(records, model, continuous, args.unpaced, review, endpoint_ms)
         report = score_live(references[case.name], records, pcm=pcm)
+        resources = finalize_resources(resources, (output / (case.name + ".log")).read_text())
+        if not args.unpaced and (resources["timing_consistent"] is not True or
+                                 report["elapsed_seconds"] > resources["elapsed_seconds"] + 1):
+            raise ValueError("Replay clocks disagree. Retry paced measurement without host suspension.")
+        report.update(audio_sha256=references[case.name]["audio_sha256"],
+                      reference_sha256=manifests["references"][case.name])
         report.update(resources=resources, output_sha256=sha256(destination), manifest_sha256=sha256(manifest))
         reports.append(report)
         (output / "report.json").write_text(json.dumps(reports, indent=2) + "\n")
-        print(json.dumps(report), flush=True)
+        if getattr(args, "quiet", False):
+            print(f"  {len(reports)}/{len(cases)} {case.name}", flush=True)
+        else:
+            print(json.dumps(report), flush=True)
+    return reports
 
 
 if __name__ == "__main__":

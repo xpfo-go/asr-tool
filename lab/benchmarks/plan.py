@@ -19,12 +19,36 @@ class Model:
     candidate: str
     profile: str
     folder: str
-    mlx: bool = False
+    family: str = "whisper"
+    languages: tuple = ("auto",)
+    windows: tuple = ()
+    timing: str = "segments"
+
+    @property
+    def mlx(self):
+        return self.family in ("qwen", "cohere")
+
+    def capabilities(self):
+        from src.domains.models.catalog import MODELS as registry, required
+        keys = required([self.profile])
+        return dict(runtime="mlx-audio" if self.mlx else "whisper.cpp",
+                    language_options=self.languages, windows=self.windows, timestamps=self.timing,
+                    warm_replay=self.mlx, streaming=False, speakers=False,
+                    weights_bytes=sum(size for key in keys for name, (size, _) in registry[key]["files"].items()
+                                      if name.endswith((".safetensors", ".bin", ".onnx", ".gguf"))),
+                    resources=[dict(name=k, revision=registry[k].get("revision"),
+                                    license=registry[k].get("license")) for k in keys])
+
+
+def qwen(candidate, profile, folder):
+    return Model(candidate, profile, folder, "qwen", ("zh", "auto", "en"), (60, 20, 120), "window")
 
 
 MODELS = {
-    "qwen-1.7b-q8": Model("qwen3-mlx-1.7b-8bit", "qwen", "qwen/model", True),
-    "qwen-0.6b-q8": Model("qwen3-mlx-8bit", "live-qwen", "qwen-live/model", True),
+    "qwen-1.7b-q8": qwen("qwen3-mlx-1.7b-8bit", "qwen", "qwen/model"),
+    "qwen-0.6b-q8": qwen("qwen3-mlx-8bit", "live-qwen", "qwen-live/model"),
+    "cohere-2b-q8": Model("standard", "bench-cohere", "cohere-2-q8/model",
+                          "cohere", ("zh", "auto", "en"), (35,), "optional_words"),
     "whisper-turbo": Model("whisper", "native", "native"),
 }
 
@@ -35,13 +59,16 @@ class Variant:
     window: int | None = None
     language: str | None = None
     pipeline: str | None = None
+    warm_runs: int = 0
+    words: bool = False
 
     @property
     def label(self):
         if self.pipeline:
             return f"{self.pipeline}-{self.name}"
         if self.window:
-            return f"{self.name}-{self.window}s-{self.language}"
+            return (f"{self.name}-{self.window}s-{self.language}" + ("-words" if self.words else "")
+                    + (f"-warm{self.warm_runs}" if self.warm_runs else ""))
         return self.name
 
 
@@ -55,7 +82,7 @@ def options(values, allowed):
 
 
 def expand(spec, external=()):
-    unknown = spec.keys() - {"name", "suite", "repeat", "models", "parameters", "pipeline", "case"}
+    unknown = spec.keys() - {"name", "suite", "repeat", "models", "parameters", "pipeline", "case", "warm_runs", "word_timestamps"}
     if unknown:
         raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
     suite = spec.get("suite")
@@ -73,7 +100,13 @@ def expand(spec, external=()):
     parameters = spec.get("parameters", {})
     if not isinstance(parameters, dict) or parameters.keys() - {"window_seconds", "language"}:
         raise ValueError("Only window_seconds and language are supported in parameters")
+    warm = spec.get("warm_runs", 0)
+    words = spec.get("word_timestamps", False)
+    if type(warm) is not int or warm < 0 or type(words) is not bool:
+        raise ValueError("Expected a nonnegative warm_runs count and boolean word_timestamps")
     if "pipeline" in spec:
+        if warm or words:
+            raise ValueError("Warm runs and optional timestamps require a compatible model")
         pipeline = spec["pipeline"]
         if pipeline not in ("transcription", "meeting") or parameters or "models" in spec:
             raise ValueError("Select either a fixed file pipeline or model parameters")
@@ -89,11 +122,14 @@ def expand(spec, external=()):
     variants = []
     for name in names:
         if name not in MODELS or not MODELS[name].mlx:
-            if parameters:
-                raise ValueError(f"{name} does not expose window or language overrides")
+            if parameters or warm or words:
+                raise ValueError(f"{name} does not support these overrides")
             variants.append(Variant(name))
             continue
-        windows = options(parameters.get("window_seconds", [60]), [20, 60, 120])
-        languages = options(parameters.get("language", ["zh"]), LANGUAGES)
-        variants.extend(Variant(name, w, lang) for w, lang in product(windows, languages))
+        model = MODELS[name]
+        if words and model.timing != "optional_words":
+            raise ValueError(f"{name} does not expose word timestamps in raw mode")
+        windows = options(parameters.get("window_seconds", [model.windows[0]]), model.windows)
+        languages = options(parameters.get("language", [model.languages[0]]), model.languages)
+        variants.extend(Variant(name, w, lang, warm_runs=warm, words=words) for w, lang in product(windows, languages))
     return variants

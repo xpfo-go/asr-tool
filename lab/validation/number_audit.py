@@ -56,7 +56,7 @@ def inspect_numbers(reference, hypothesis):
     for match in INTEGER.finditer(source):
         value = match.group().replace(",", "")
         left, right = source[max(0, match.start() - 3):match.start()], source[match.end():match.end() + 3]
-        outcome, actual = "unresolved", None
+        outcome, actual, span = "unresolved", None, None
         for size in (3, 2):
             a, b = left[-size:], right[:size]
             if not a or not b:
@@ -66,10 +66,11 @@ def inspect_numbers(reference, hypothesis):
             pattern = re.compile(re.escape(a) + r"(.{0,12}?)" + re.escape(b))
             if pattern.findall(source) != [match.group()]:
                 continue
-            found = pattern.findall(target)
+            found = list(pattern.finditer(target))
             if len(found) != 1:
                 continue
-            actual = found[0]
+            actual = found[0].group(1)
+            span = found[0].span(1)
             if actual == value or (len(value) <= 5 and not value.startswith("0") and actual == format(int(value), ",")):
                 outcome = "digits"
             elif actual in spoken_forms(value):
@@ -82,8 +83,23 @@ def inspect_numbers(reference, hypothesis):
         excerpt = target[max(0, position - 14):position + 22]
         findings.append(dict(offset=match.start(), context=left + match.group() + right,
                              approximate_excerpt=excerpt, value=value,
-                             observed=actual, outcome=outcome))
+                             observed=actual, outcome=outcome, observed_span=span))
     return findings
+
+
+def integer_sensitivity(reference, hypothesis):
+    """Diagnostic CER only. Use exact, unambiguous matches and never write revised text."""
+    target = compact(hypothesis)
+    edits = sorted((item["observed_span"], item["value"]) for item in inspect_numbers(reference, hypothesis)
+                   if item["outcome"] == "spoken")
+    boundary = len(target)
+    for (a, b), value in reversed(edits):
+        if b > boundary:
+            raise ValueError("Overlapping integer evidence")
+        target = target[:a] + value + target[b:]
+        boundary = a
+    counts = error_counts(reference, target, True)
+    return dict(matched=len(edits), errors=counts["errors"], length=counts["length"])
 
 
 def locate(reference, findings):
@@ -99,6 +115,15 @@ def locate(reference, findings):
                 item["clip_end"] = unit["end"]
         offset += len(piece)
     return findings
+
+
+def raw_transcript(raw):
+    """Preserve the exact ASR draft for both Qwen windows and timed segment adapters."""
+    if "windows" in raw:
+        return " ".join(w["result"]["text"] for w in raw["windows"])
+    if "".join(s["text"] for s in raw["segments"]) != raw["text"]:
+        raise ValueError("Timed segments do not reproduce raw transcript")
+    return raw["text"]
 
 
 def audit(folder, cases):
@@ -119,7 +144,7 @@ def audit(folder, cases):
         if sha256(manifest) != row["manifest_sha256"] or sha256(path) != row["output_sha256"]:
             raise ValueError("Run or output changed")
         raw = json.loads(path.read_text())
-        text = " ".join(w["result"]["text"] for w in raw["windows"])
+        text = raw_transcript(raw)
         if error_counts(ref["text"], text, True)["errors"] != row["character_errors"]:
             raise ValueError("Transcript score changed")
         for item in locate(ref, inspect_numbers(ref["text"], text)):

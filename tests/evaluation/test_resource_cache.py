@@ -3,6 +3,7 @@
 import hashlib
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,20 @@ class ResourceCacheTests(unittest.TestCase):
             for _ in range(2):
                 cache.resolve(self.model, self.store, self.stamps)
             download.assert_called_once_with("example/weights", "pinned", [self.name], force=False)
+
+    def test_model_preparation_locks_by_download_origin(self):
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "src"), *sys.path]):
+            import modelctl
+        sources = {"first": {"repo": "a"}, "second": {"repo": "b"},
+                   "archive": {"url": "https://example.com/model.tar"},
+                   "same": {"url": "https://example.com/model.tar"}}
+        with patch.object(modelctl, "MODELS", sources), patch.object(modelctl, "required", return_value=list(sources)), \
+                patch.object(modelctl, "locked") as lock, patch.object(modelctl, "resolve", return_value={}), \
+                patch.object(sys, "argv", ["modelctl", "ensure"]):
+            modelctl.main()
+        paths = [call.args[0] for call in lock.call_args_list]
+        self.assertEqual(len(set(paths[:3])), 3)
+        self.assertEqual(paths[2], paths[3])
 
     def test_required_profiles_and_dataset_metadata(self):
         self.assertEqual(set(required(PROFILES)) | {"x-asr"}, set(MODELS))

@@ -2,10 +2,10 @@
 
 This repository keeps developer-only public evaluations for local ASR and
 speaker diarization. Data, models, generated transcripts, and reports stay in
-the ignored `.cache/evaluation/` directory. The current acceptance thresholds
+the ignored `datasets/` directory. Earlier reports refer to the original `.cache/evaluation/` location. The current acceptance thresholds
 and test coverage are tracked in the
 [product goals](../01-requirements/02-product-goals.md),
-[Benchmark plan](../04-testing/04-benchmark.md) and [project status](../08-progress/history.md).
+[Benchmark plan](../04-testing/04-benchmark.md) and [project status](../08-progress/current.md).
 
 The October 2026 RC reports below document the prerelease candidate and its
 frozen inputs. The local meeting follow-up and its stage regression are in
@@ -39,3 +39,4 @@ frozen inputs. The local meeting follow-up and its stage regression are in
 - [第二路发言、整场归属和事实分歧](experiments/22-meetings.md)
 - [听写显示、去混响与模型精度](experiments/23-enhancement.md)
 - [静音、双路恢复、交付候选与金额核听](experiments/24-final.md)
+- [普通话数字写法、跨场景选型和断句消融](experiments/25-scenario-ablation.md)

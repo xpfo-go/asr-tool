@@ -15,6 +15,7 @@ and [Chinese to English](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) unde
 | whisper.cpp / ggml | v1.8.3 | MIT | https://github.com/ggml-org/whisper.cpp |
 | sherpa-onnx | v1.13.8 | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime | v1.28.2 | MIT | https://github.com/microsoft/onnxruntime |
+| Cohere Transcribe 2.0 (benchmark only) | [MLX 8-bit](https://huggingface.co/mlx-community/cohere-transcribe-2.0-8bit) | Apache-2.0 | https://huggingface.co/CohereLabs/cohere-transcribe-2.0 |
 | Whisper | large-v3-turbo | MIT | https://huggingface.co/openai/whisper-large-v3-turbo |
 | Silero VAD | v6.2.0 | MIT | https://github.com/snakers4/silero-vad |
 | Pyannote segmentation export | segmentation-3-0 | MIT (distributed export) | https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models |

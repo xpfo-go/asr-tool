@@ -1,4 +1,4 @@
-"""Sensitivity analysis for reviewed FLEURS Mandarin parenthetical readings only.
+"""Sensitivity analysis for reviewed FLEURS Mandarin readings and integer spellings.
 
 Never write modified references or use these decisions for decoding or acceptance.
 """
@@ -13,7 +13,7 @@ import unicodedata
 
 from lab.datasets.mandarin_cuts import parenthetical_names
 from lab.metrics.metrics import error_counts
-from lab.validation.number_audit import audit
+from lab.validation.number_audit import audit, integer_sensitivity, raw_transcript
 
 REVIEWED = "adbc96a85b082306b0264a94a419cd60460b7ce7e788c68508ea2b866c8d79b5"
 
@@ -44,18 +44,22 @@ def screen(folder, cases):
     rows = json.loads((folder/"report.json").read_text())
     decisions = {}
     totals = Counter()
+    variants = {name: Counter() for name in ("original", "integers", "reviewed_and_integers")}
     for row in rows:
         key = row["id"]
         ref = json.loads((cases/key/"reference.json").read_text())
         number = key.split("-")[2]
         text = " ".join(reviewed_text(number, u, decisions) for u in ref["words"])
         data = json.loads((folder/(key+".json")).read_text())
-        result = " ".join(w["result"]["text"] for w in data["windows"])
+        result = raw_transcript(data)
+        variants["original"].update(errors=row["character_errors"], length=row["reference_characters"])
+        variants["integers"].update(integer_sensitivity(ref["text"], result))
+        variants["reviewed_and_integers"].update(integer_sensitivity(text, result))
         counts = error_counts(text, result, True)
         totals.update({k: v for k,v in counts.items() if k != "error_rate"})
     if len(rows) != 18 or len(decisions) != 63 or not HEARD.issubset(decisions):
         raise ValueError("Expected reviewed development replays")
-    return dict(diagnostic_only=True, counts=totals, rate=totals["errors"]/totals["length"],
+    return dict(diagnostic_only=True, sensitivity=variants, counts=totals, rate=totals["errors"]/totals["length"],
                 readings=[dict(replay=n, start=start, term=name, heard=heard)
                           for (n, start, name), heard in decisions.items()])
 
