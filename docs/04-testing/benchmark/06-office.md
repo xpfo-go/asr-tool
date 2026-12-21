@@ -26,7 +26,7 @@ common=(--no-speakers --deny-network --cases 'earnings21-*-dev' --resume)
   --binary lab/experiments/recognition/mlx_qwen_candidate.py --model-dir "$d/qwen3-asr-mlx-17/q8" \
   --window-seconds 60 --label office-20261219-qwen > "$n/qwen.log" || exit 1
 "$py" lab/benchmarks/evaluate.py run "${common[@]}" --candidate whisper \
-  --binary "$d/native-candidate-build/asr-tool" --model-dir "$HOME/.cache/whisper" \
+  --binary "$d/native-candidate-build/asr-tool" --model-dir "$view/native" \
   --label office-20261219-native-whisper > "$n/whisper.log" || exit 1
 w="$d/office-20261219-native-whisper"
 q="$d/office-20261219-qwen"
@@ -118,7 +118,7 @@ qargs=(--candidate qwen3-mlx-1.7b-8bit --binary lab/experiments/recognition/mlx_
 "$py" lab/benchmarks/evaluate.py run "${common[@]}" "${qargs[@]}" --label speechio-20261219-fixed > "$j/fixed.log"
 "$py" lab/benchmarks/evaluate.py run "${common[@]}" "${qargs[@]}" --longest-pause --label speechio-20261219-longest > "$j/longest.log"
 "$py" lab/benchmarks/evaluate.py run "${common[@]}" --candidate whisper --binary "$d/native-candidate-build/asr-tool" \
-  --model-dir "$HOME/.cache/whisper" --label speechio-20261219-whisper > "$j/whisper.log"
+  --model-dir "$view/native" --label speechio-20261219-whisper > "$j/whisper.log"
 "$py" lab/experiments/dictation/replay_diagnostic.py "$d" "$j/review" "$j-fixed" "$j-longest" "$j-whisper"
 ```
 
@@ -127,7 +127,7 @@ qargs=(--candidate qwen3-mlx-1.7b-8bit --binary lab/experiments/recognition/mlx_
 另外在每条盲听片段上重新运行 Qwen 和 FireRedASR2，供复核时对照长窗中的文字。每段核对音频摘要和生成完整性。两模型相同的非空异文仍留待人工复核。
 
 ```bash
-offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
+offline=(sandbox-exec -p '(version 1)(allow default)(deny network*)')
 "${offline[@]}" "$d/mlx-audio-venv/bin/python" lab/validation/audit_decode.py large \
   "$d/qwen3-asr-mlx-17/q8" "$j/review/blind" 2>"$j/large.log"
 "${offline[@]}" "$d/starling-venv312/bin/python" lab/validation/audit_decode.py fr \

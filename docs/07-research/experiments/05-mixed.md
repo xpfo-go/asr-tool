@@ -29,7 +29,7 @@ None meets the initial <=5% clear-Mandarin target. The word-space-based
 benchmark; CER is the text selection metric here.
 
 A later clock audit found that full Whisper group 00 logged 259.46 seconds in
-`/usr/bin/time` but 134.07 seconds in the outer timer. The original report's
+`time` but 134.07 seconds in the outer timer. The original report's
 1168.21-second total is not reliable wall-clock performance evidence; system
 logs total 1292.76 seconds. Original artifacts are preserved. The accuracy
 result and rejection as a default are unchanged.
@@ -273,7 +273,7 @@ windows passed the generation guards, but this is not a clear-Mandarin win.
 No scoring normalization or reference text was changed.
 
 Group 00 has inconsistent timing: the outer timer recorded 97.48 seconds,
-`/usr/bin/time` recorded 1823.54, and native decode durations sum to 1819.53.
+`time` recorded 1823.54, and native decode durations sum to 1819.53.
 The precise cause is unverified; the run cannot establish processing speed
 or live latency. The original outer total is 1330.38 seconds, while system
 logs total 3055.75 seconds. Reports remain unmodified for traceability, and

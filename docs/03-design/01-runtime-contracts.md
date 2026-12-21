@@ -59,7 +59,7 @@ Apple Silicon 的 `--qwen` 须[单独配置](../05-usage/cli.md#可选的中英�
 
 采纳复核时，CLI 任务 JSON 的 `speaker_review` 为 `spectral_1500ms`，`speaker_turns` 存复核后的单路发言区间，`initial_speaker_turns` 存首轮可重叠区间。两轮编号分别生成，不能直接对号。Agent 引用请使用最终 `paragraphs` 的编号、文字、时间和 `overlap`，重叠证据沿用首轮。不要根据单路区间推断不存在重叠。未采纳时不增加这两个诊断字段。
 
-每个本机用户默认使用 `~/Library/Application Support/asr-tool` 下的私有任务库。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/apps/cli/file_task_command.cpp)
+安装版使用当前 macOS 用户的私有任务库。项目内的开发程序使用 `build/user-data/tasks/`。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/apps/cli/file_task_command.cpp)
 
 Qwen 文件任务预检 MP4 容器族的单条 AAC 或 ALAC 音轨。FFmpeg 以 `-xerror` 写出单声道 16 kHz PCM16，目标是创建后即解除目录关联的本机临时文件。固定窗识别、对齐与复核按采样位置重读。仅这一临时文件约需 110 MiB/小时，其他阶段另计。解码失败、样本不完整或与已声明音轨长度不符时返回 `incomplete_audio`，不发布稿件。AAC 允许一个 1024 采样尾帧，长度比较另留 1 毫秒舍入余量。保留原音指纹校验。
 
@@ -75,10 +75,10 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 
 ### MCP 读取稿件
 
-在支持 stdio 的 MCP 客户端中，将 `command` 设为 `uv` 的绝对路径。将 `args` 设为以下数组，并替换仓库和稿件路径。
+以下示例将 MCP 客户端的工作目录设为仓库根目录，`command` 设为 `uv`，`args` 使用下面的数组。若客户端无法指定工作目录，请将相对路径展开为当前仓库内的完整路径。
 
 ```json
-["run", "--script", "/path/asr-tool/src/agent.py", "/path/meeting.asr.json"]
+["run", "--script", "src/agent.py", "build/user-data/meeting.asr.json"]
 ```
 
 启动参数可传一个或多个授权稿件，支持含 `paragraphs` 的 CLI JSON 与桌面 `.asr.json`。服务在启动时载入这些稿件的只读快照，更新文件后重启服务。首次运行由 `uv` 准备 Python 3.11 或更高版本和 MCP SDK，依赖缓存后可在参数开头加入 `--offline`。
@@ -106,7 +106,7 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 ### 已保存稿件的只读回听
 
 ```json
-["run", "--offline", "--script", "/path/asr-tool/src/agent.py", "/path/review.json", "--audio", "/path/meeting.wav"]
+["run", "--offline", "--script", "src/agent.py", "build/user-data/review.json", "--audio", "datasets/meeting.wav"]
 ```
 
 只读模式无需 `--asr`。指定 `--audio` 后，通过 `list_recordings` 取 `recording_id`，通过 `list_transcripts` 和 `read_transcript` 取稿件与段落 ID。调用 `read_transcript_audio(document_id, recording_id, paragraph_id)` 听整段。可选 `fact_index` 从 0 起，只用于该段有 `clip` 的提示。或用 `include_context=true` 前后各扩至多 1.5 秒，两项不能合用。工具使用本次启动时的稿件快照，按明确授权的录音 ID 校验文件指纹，不根据稿件文件名推断访问权限。提取依赖本机 FFmpeg 和 FFprobe。只有稿件且未授权音频时，服务仍只提供两个读稿工具。
@@ -149,10 +149,10 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 
 已配置本地模型时，`submit_file_task` 可传 `{"recording_id":"1","qwen":true,"speakers":false,"language":"zh"}`。会议试用传 `{"recording_id":"1","qwen_meeting":true,"language":"zh"}`，使用默认 `speakers=true` 和 `qwen=false`。读取时检查 `speakers_available`、每段 `speaker` 和 `overlap`，编号不可跨文件当作身份。只接受已授权的录音 ID。模型目录由服务所在的 Mac 配置。后续查询、取消、重试、读取段落和原音沿用下述接口。
 
-需要在 macOS 准备好 `asr-tool` 和本地模型。MCP 客户端的 `command` 使用 `uv` 的绝对路径，`args` 可配置为：
+先按[构建步骤](../04-testing/development.md)生成 macOS 文件版并准备模型。沿用上面的工作目录和 `uv`，替换 `args`。
 
 ```json
-["run", "--script", "/path/asr-tool/src/agent.py", "--asr", "/path/bin/asr-tool", "--audio", "/path/meeting.wav"]
+["run", "--script", "src/agent.py", "--asr", "build/releases/v3.0.0/asr-file", "--audio", "datasets/meeting.wav"]
 ```
 
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。Qwen 任务省略 `language` 时默认 `zh`，英文为主或未知语言显式传 `"language":"auto"`，其他引擎省略语言时仍自动识别。无需说话人归属时可传 `"speakers":false`。
@@ -212,3 +212,32 @@ Qwen 文件任务读取 MP4 容器（含 M4A）的 AAC 时，先验证完整解�
 - 写入目标以当前焦点、PID、可写文本区及选区作为依据。修改范围仅限本次听写在原始选区内写入的文本。键入、鼠标改动、移动光标或切换应用使本次自动写入失效。等待选区更新时只接受请求前或请求后的选区。修订前文后，仅在光标仍位于本次替换片段的末尾时才主动将其移到听写末尾。若写入验证超时且正文已改变，按用户接管处理。输入成功时剪贴板保持原值，悬浮模式有非空结果时在完成后复制一次。 [输入写入](../../src/apps/macos/Sources/ASRDictation/Dictation/TextInsertion.swift) · [会话完成](../../src/apps/macos/Sources/ASRDictation/AppController.swift)
 - 网页输入将换行、制表符转为空格，按完整字符拆成短键盘事件。一次只投递一对按下和释放事件。仍有后续文字时，必须确认同一会话、同一输入框、插入后的完整正文和 UTF-16 光标位置才继续。切换焦点、移动光标或正文确认超时会中止余下的投递。系统已接收的单次键盘事件无法撤销。 [键盘事件](../../src/apps/macos/Sources/ASRDictation/Dictation/DictationKeyboard.swift) · [网页回归](../../tests/acceptance/macos_web_input.py)
 - 本地识别和远程校对分别完成。实时服务只接收当前段、受限上下文和术语，会议服务只接收段落 ID、文字和术语。时间、说话人与重叠标记留在本地。候选失效或服务失败时，应保留本地结果。数字与否定保护的当前差距见验收记录。 [纠错传输](../../src/apps/macos/Sources/CorrectionAdapters/CorrectionClient.swift) · [失败记录](../04-testing/03-acceptance-records.md)
+
+## 实时翻译事件
+
+[启动命令与翻译方向](../05-usage/cli.md#实验性实时翻译) · [翻译实现](../../src/live_translation.py)
+
+管道转发原文事件，并输出带 `utterance_id`、`source_revision` 和音频区间的
+`translation`。原文尚未定稿时译文的 `status` 为 `candidate`，对应最终原文的译文为
+`final`。原文版本更新时，消费方需要撤销旧版本的候选。`final` 表示该会话内译文版本
+已确定，翻译准确性仍需核对。同一句的重复或更旧版本及其 final 后的更新会被忽略。
+模型不可用、超时、
+输入过长、译文重复或队列满时输出 `translation_error`，包含受影响的原文版本和区间。翻译截止时间为管道收到原文后 2.5 秒，包含模型启动、排队及推理，超时保留原文并报告受影响区间。`latency_seconds` 是管道收到该原文版本后到输出结果的时间。
+当一方含有“二〇二五年”或“2025 年”这类明确的四位年份，另一方未找到相同四位数字时，译文事件附带 `year_review`，列出需要核对的年份。该提示不会替换文字。英文拼写的年份、日期和金额等还需人工核对。提示缺失不能证明译文准确。
+
+中译英遇到混说时，若原文连续两个或更多英文词在译文中都找不到，`translation` 事件可附带 `english_review`，例如 `["group meeting", "project port"]`。Agent 可以按同一条事件的发言编号、版本和起止秒数核对原文与原音。请随旧候选一起撤销过期提示。意译、词形变化和原文识别错误都可能触发提示，单个术语和中文漏译也可能漏报。请勿自动补写。[对照与局限](../07-research/experiments/01-delivery.md#mixed-speech-translation-coverage-2026-12-21)
+
+积压时优先翻译定稿。根据同方向上一次推理用时，先处理预计还能按时返回的最早一句。若都来不及，先尝试最新一句。跳过的句子仍在队列中等待，过期后明确报错。同一方向的译文也可能乱序返回，请按发言编号和版本匹配。单句过期后丢弃迟到译文，模型从派发起持续 2.5 秒无响应才触发推理超时重启。
+队列满且有候选译文等待时，新到的定稿任务可替换最早等待的候选。管道对该候选版本报告 `translation_queue_full`，保留原文，之后仍可处理这句的定稿版本。
+最终原文为空、复核文本非空且复核结果被拒绝时，管道输出 `translation_source_unavailable`，便于定位可能遗漏的语音区间。
+模型仅从本地加载。脚本位于仓库内，尚未包含在普通二进制安装中。译文质量及延迟尚未通过实时翻译验收。
+管道中的 `Ctrl-C` 由上游实时识别处理，翻译进程继续读取剩余原文和结束事件，完成收尾后退出。
+上游提前关闭时，管道先交付仍能完成的译文，再输出失败的 `run_end`，错误码为 `source_interrupted`。上游明确报告失败时，管道保留该结束事件。两种情况退出码均为 1。
+
+如果某句已有非空预览或修订，却一直没有收到对应的原文 `final`，管道会在 `run_end.unfinished_utterances` 列出发言编号 `utterance_id`、最后接收的有效版本 `source_revision` 和音频起止秒数 `start`、`end`。上游声称完成时，管道改报 `failed / source_incomplete` 并退出 1。上游已经失败时保留原错误码。请按这些区间核听，候选译文仍是临时结果。
+
+当前源码的 `asr-tool --live` 还会在 `run_end.utterance_count` 报告本轮发言总数，包含空定稿。管道按从 1 开始的编号核对原文定稿。缺失编号以闭区间列入 `missing_final_ranges`，例如 `[[2,3],[5,5]]` 表示第 2、3、5 段缺定稿。收到超出总数的编号时列出 `highest_observed_id`。两种异常都会阻止成功退出，并保留已交付的译文及上游错误。整段缺失时没有可用时间戳，请对照相邻发言核听。旧引擎缺少总数时无法发现整段传输丢失。引擎本身漏识别的语音仍需核听。[缺段对照](../04-testing/records/01-2026-12-21.md#2026-12-21-实时翻译原文缺段)
+
+**Agent 需要完整的双语稿时**，在翻译命令末尾加 `--require-final-translations`。任一应翻译的原文定稿缺少同版本最终译文时，管道在排空队列后报告 `failed / translation_incomplete` 并退出 1。已有上游错误或 `source_incomplete` 优先。默认保留原文管道的退出行为，`completed` 仍可能有缺译。
+
+两种模式均在有缺译时附带 `run_end.untranslated_finals`，按原文定稿顺序列出发言编号、版本、起止秒数、失败原因和已知方向。没有收到结果或错误的项标为 `translation_missing`。普通空白定稿不计入，只有被拒绝的复核文本时会列出。预览失败后定稿成功也不会计入。请传入原始 ASR 事件，带有 `translation`、`translation_error` 或上述管道生成的结束诊断字段的二次输入会报 `source_invalid_event`。检查只覆盖逐句交付，句内漏译、币种和译意仍需核听。[本机对照](../04-testing/records/01-2026-12-21.md#2026-12-21-实时翻译定稿完整性)

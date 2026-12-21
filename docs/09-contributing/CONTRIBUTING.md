@@ -1,0 +1,54 @@
+# 贡献指南
+
+[项目导览](../02-architecture/project.md) · [文档索引](../Index.md) · [构建与评测](../04-testing/development.md)
+
+欢迎提交可复现的问题、文档修正和代码改动。第一次参与，可以先找一个具体场景，比如「导出的字幕丢了一句」，用最短的公开或合成录音复现。
+
+## 准备环境
+
+在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git、Python 3、CMake、FFmpeg 和 uv。桌面版需要 macOS 15 或更新版本。进入仓库根目录，先检查环境，再运行测试。
+
+```bash
+tools/dev doctor
+tools/dev check
+```
+
+首次检查会用 uv 准备 Python 依赖。只改文档时，用下面的命令检查链接、章节和目录，无需模型或录音。
+
+```bash
+python3 -B tests/integration/check_layout.py
+```
+
+## 修改和验证
+
+从当前开发版本创建分支。先用测试或一组操作重现问题，再修改对应模块。一次 PR 解决一个用户能观察到的问题，方便评审者核对前后差异。
+
+| 改动 | 建议验证 |
+| --- | --- |
+| 文档 | 运行上面的链接检查，在 GitHub 预览表格，按示例走一遍 |
+| Python 计分或数据准备 | 在 [tests/evaluation](../../tests/evaluation) 补用例，运行 `tools/dev check` |
+| 原生引擎、CLI、Swift | 运行 `tools/dev test`，包含检查、编译、CTest 和 macOS Swift 测试 |
+| App 或打包脚本 | 运行 `tools/dev package --output build/releases/review`，用新目录里的两款 App 和命令行核验 |
+| 模型或分窗 | 用同一录音、同一参考稿比较原始识别结果，按 [Benchmark](../04-testing/results.md) 记录收益和退化 |
+
+只编译 CLI 可运行 `tools/dev build`，然后用 `"$(tools/dev path)/asr-tool" --version` 核对产物。需要录音时，先用 `tools/dev eval --dataset controls --prepare-only` 生成非语音样本。更多数据按[评测步骤](../04-testing/development.md#在新机器上复现公开评测)下载。
+
+## 文件放在哪里
+
+- [模块地图](../02-architecture/04-domain-map.md)按用户动作列出了实现和测试入口。产品代码放在 `src/`，实验和评测放在 `lab/`。
+- 说明文档放进 `docs/` 下对应模块，新页面从 [Index.md](../Index.md) 或所属模块的目录页链接。仓库内文件使用相对链接，外部论文、项目和数据来源使用公开 HTTPS 地址。
+- 录音和评测报告留在 `datasets/`，Python 环境留在 `.venv/`，构建和开发任务留在 `build/`。模型登记来源、修订号、许可与校验值，权重由运行程序按需下载。
+
+## 提交 Issue 或 Pull Request
+
+**报告问题**时写明系统、芯片、版本、操作步骤、期望结果和实际结果。涉及识别时，补充语言设置、音频格式和出错时间段。使用公开样本的来源与片段范围，或提供合成步骤。日志和截图先移除个人路径、会议正文、账号和凭据。
+
+**提交 PR** 时说明用户会看到什么变化、如何复现、跑过哪些测试。性能和准确率改动附前后数据及测试条件。界面改动可附使用示例数据的截图。
+
+```bash
+git status --short
+git diff --check
+git diff --cached --stat
+```
+
+提交前核对暂存文件，只保留与本次改动有关的源码、测试和文档。引入新依赖时同步更新[第三方组件清单](../06-licensing/components.md)。

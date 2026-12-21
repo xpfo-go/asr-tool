@@ -78,7 +78,7 @@ done > "$r/cut-audit.jsonl"
 set -e
 h=$(mktemp -d "$d/missing.XXXXXXXX")
 original_align="$pred"
-model="$HOME/.cache/whisper/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+model="$view/native/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 set_island_source() {
  src="$d/spatial-dev"
  grid="$src/energy"

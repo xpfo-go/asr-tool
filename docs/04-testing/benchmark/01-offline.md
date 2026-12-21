@@ -36,7 +36,7 @@ PATH="$d/mlx-audio-venv/bin:$PATH" "$d/eval-venv312/bin/python" lab/benchmarks/e
 
 评测默认 20 秒以兼容旧基线，独立转写入口默认 60 秒。4-bit 使用 `--candidate qwen3-mlx` 和对应目录。可加 `--pause-aware` 验证切窗前最多 4 秒内的连续低能量区间。每窗生成上限为每秒 32 token，最低 64，最高 8192。触达上限或返回多个内部片段时抛弃该候选，从同一采样点按一半长度重试。小于 4 秒仍失败时整条失败，禁止发布截断稿。`--resume` 核对运行清单、输入和已完成记录的分数、输出及日志哈希，按原顺序继续。更换构建或模型后必须换标签。资源紧张时串行执行。
 
-英文朗读复现使用 [固定 CoVoST 2 验证分片](../../07-research/experiments/08-stream.md#covost-2-english-to-chinese-development-screen-2026-12-17)，遵守 CC BY-NC 4.0。运行 `python lab/benchmarks/english_replay.py /path/to/en-zh-validation-00000.parquet`，再选择 `covost-english-qa-*-dev`。按 chronological WER 比较纯英文，混合组另报英文子序列 WER。
+英文朗读复现使用 [固定 CoVoST 2 验证分片](../../07-research/experiments/08-stream.md#covost-2-english-to-chinese-development-screen-2026-12-17)，遵守 CC BY-NC 4.0。运行 `python lab/benchmarks/english_replay.py datasets/sources/en-zh-validation-00000.parquet`，再选择 `covost-english-qa-*-dev`。按 chronological WER 比较纯英文，混合组另报英文子序列 WER。
 
 实时评测的 `onsets_with_change_within_1s_fraction` 以所有标注起点为分母，原速回放中未出字也计入。文本未变的端点事件不算新内容。该指标只测文本变化，正式验收仍需人工核实首段意思和真实开口时间。音频时钟空隙超过 1 毫秒时须有原始 PCM 证明为数字静音。
 
@@ -58,15 +58,17 @@ PATH="$d/mlx-audio-venv/bin:$PATH" "$d/eval-venv312/bin/python" lab/benchmarks/e
 
 准备本机模型和 FFmpeg，在含 `lab/requirements.txt` 依赖的 Python 环境中运行。选用一个可读取时长的单音轨输入。输出目录须为新目录。独立录音先按[来源检查](../04-benchmark.md#独立验证前检查来源)核对授权与隔离。下方省略来源参数的用法只供开发或单独计时，独立组须在启动任务前[登记原音和参考稿](#独立录音的文件交付)。
 
-测量本机文件版时使用交付目录的 `asr-file`，必须明确选择 `--qwen-language zh` 或 `--qwen-language auto`。普通话和中文为主的混说选 `zh`，英文为主或语言未知选 `auto`。先核对包，再计时。
+测量本机文件版时使用交付目录的 `asr-file`，必须明确选择 `--qwen-language zh` 或 `--qwen-language auto`。普通话和中文为主的混说选 `zh`，英文为主或语言未知选 `auto`。用自己的音频和参考文件替换示例中的 `datasets/meeting.wav` 和 `datasets/reference.json`。先核对包，再计时。
 
 ```bash
-trial="$PWD/dist/v3.0.0"
+trial="$PWD/build/releases/v3.0.0"
+mkdir -p datasets/reports
+"$trial/asr-file" models download transcription &&
 "$trial/asr-file" verify &&
 python lab/benchmarks/file_delivery.py \
   --binary "$trial/asr-file" --qwen-language zh \
-  --audio /path/to/meeting.wav \
-  --output .cache/evaluation/delivery-mtg01
+  --audio datasets/meeting.wav \
+  --output datasets/reports/delivery-mtg01
 ```
 
 省略 `--qwen-language` 沿用原生 Whisper 任务，整个提交命令置于禁网沙箱中。当前 Qwen 任务由本机控制器为识别进程启用禁网，不能在外层重复套用 macOS 沙箱。报告中 `network_denial_scope=asr_worker` 只描述这层限制。对整个交付流程的断网验收须另行确认设备断网。两条路径的探测与取稿命令均禁网。
@@ -81,25 +83,23 @@ Qwen 另查 1.7B 8-bit 权重标识、解码语言、固定 60 秒窗、温度�
 
 ```bash
 python lab/benchmarks/evaluate.py score-delivery \
-  /path/to/reference.json .cache/evaluation/delivery-mtg01 \
-  > .cache/evaluation/delivery-mtg01/scores.json
+  datasets/reference.json datasets/reports/delivery-mtg01 \
+  > datasets/reports/delivery-mtg01/scores.json
 ```
 
 命令核对稿件与交付报告的 SHA-256，以及人工参考、稿件原音和报告记录的音频指纹。结果包含正文和段落的独立指标及三个输入文件的指纹。Qwen 原稿按识别窗重建并与交付正文核对，段落按稿件中的原始内容另算。窗口不提供逐词时间。普通 Qwen 文件路径无说话人归属，不能据此报告 DER 或 cpCER。带片头的人工时间标注须与视频时间一致。
 
 ### 独立录音的文件交付
 
-在上面的文件命令中同时指定 `--stage`、`--reference`、`--prior-sources`。不必把原始媒体另存成 WAV。参考稿需要与实际提交文件一致的 `audio_sha256`，填写 `id`、`split`、`corpus`、`recording` 或原始来源列表、`turns`、`duration`、`text` 等评分字段。没有说话人标注时使用空的 `turns` 和 `speaker_scoring_applicable=false`。录音及说话人应使用跨会话稳定的匿名标识，带片头的时间按视频时钟标注。以下以首次独立验证为例，运行前指定已授权的 `audio`、`ref` 和全新的 `out` 路径。
+在上面的文件命令中同时指定 `--stage`、`--reference`、`--prior-sources`。不必把原始媒体另存成 WAV。参考稿需要与实际提交文件一致的 `audio_sha256`，填写 `id`、`split`、`corpus`、`recording` 或原始来源列表、`turns`、`duration`、`text` 等评分字段。没有说话人标注时使用空的 `turns` 和 `speaker_scoring_applicable=false`。录音及说话人应使用跨会话稳定的匿名标识，带片头的时间按视频时钟标注。以下以首次独立验证为例，先将 `prior` 换成已核验的累计来源台账，指定已授权的 `audio`、`ref` 和全新的 `out` 路径。
 
 ```bash
-d="$PWD/.cache/evaluation"
-py="$d/eval-venv312/bin/python"
-trial="$PWD/dist/v3.0.0"
-prior="$d/ramc-20261219/development.json"
+trial="$PWD/build/releases/v3.0.0"
+prior="datasets/reports/development.json"
 "$trial/asr-file" verify &&
-"$py" lab/benchmarks/file_delivery.py --binary "$trial/asr-file" --qwen-language zh \
+python lab/benchmarks/file_delivery.py --binary "$trial/asr-file" --qwen-language zh \
   --stage validation --prior-sources "$prior" --reference "$ref" --audio "$audio" --output "$out" &&
-"$py" lab/benchmarks/evaluate.py score-delivery "$ref" "$out" > "$out/scores.json"
+python lab/benchmarks/evaluate.py score-delivery "$ref" "$out" > "$out/scores.json"
 ```
 
 1. 先核对既往台账，再读取参考和原音。禁网 FFmpeg 以 16 kHz 单声道 float32 小端流计算整条 PCM 指纹。预检不计入交付耗时。参考文字不传给识别器。
@@ -115,9 +115,9 @@ prior="$d/ramc-20261219/development.json"
 ```bash
 python lab/benchmarks/file_delivery.py \
   --binary "$trial/asr-file" --qwen-language zh --qwen-meeting \
-  --audio /path/to/meeting.wav --output .cache/evaluation/delivery-speakers &&
+  --audio datasets/meeting.wav --output datasets/reports/delivery-speakers &&
 python lab/benchmarks/evaluate.py score-delivery \
-  /path/to/reference.json .cache/evaluation/delivery-speakers
+  datasets/reference.json datasets/reports/delivery-speakers
 ```
 
 - 报告记录请求的会议模式、实际 `speakers_available`、`speaker_model` 和警告。可选分析失败仍保留原稿。有标注时全未归属按漏判计入。省略会议开关的普通 Qwen 原稿不作归属评测。
@@ -134,7 +134,7 @@ d="$PWD/.cache/evaluation"
 out="$d/prefix-replay-new"
 mkdir "$out" || exit 1
 for k in ascend-spk12-ses1-mixed-dev ascend-spk7-ses2-mixed-dev ascend-spk7-ses3-mixed-dev; do
-  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
     "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py \
     "$d/cases/$k/audio.wav" --model-dir "$d/qwen3-asr-mlx-quant-20261218/q8" \
     > "$out/$k.jsonl" || exit 1
@@ -173,7 +173,7 @@ python lab/experiments/dictation/live_display.py --policy bounded "$out"/*.jsonl
 ```bash
 d="$PWD/.cache/evaluation"
 logs="$d/quality-live-prefix"
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
   "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/endpoint_probe.py \
   "$logs" "$d/cases" "$d/qwen3-asr-mlx-17/q8" --language Chinese > "$d/endpoints-new.jsonl"
 "$d/eval-venv312/bin/python" lab/metrics/score_endpoints.py "$logs" "$d/endpoints-new.jsonl"
@@ -195,7 +195,7 @@ logs="$d/natural-new-logs"
 "$py" lab/benchmarks/continuous_replay.py "$clips" || exit 1
 mkdir "$logs" || exit 1
 for wav in "$clips"/*.wav; do
-  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
     "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
     --model-dir "$d/qwen3-asr-mlx-17/q8" --first-frames 6 --second-frames 4 \
     --final-language Chinese --max-preview-lag-ms 160 \
@@ -214,7 +214,7 @@ done
 只解码定稿段可快速筛选参数。下列命令沿用上文的变量。第二轮在 `--screen` 后增加 `--soft-limit`，另存日志。此策略在段长达到 2 秒后接受连续 160 毫秒低音量，距硬上限不足一秒时接受 80 毫秒。原速复测使用相同参数。
 
 ```bash
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
   "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/endpoint_probe.py --screen \
   "$clips" "$d/qwen3-asr-mlx-17/q8" > "$logs/screen.jsonl" || exit 1
 "$py" lab/benchmarks/continuous_replay.py "$clips" --screen "$logs/screen.jsonl"

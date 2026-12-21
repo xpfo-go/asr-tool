@@ -259,7 +259,7 @@ not the sum of concurrent speaker durations. Example:
 cmake --build build-meeting --target vad_candidate -j 6
 .cache/evaluation/venv/bin/python tests/evaluation/vad.py \
   --binary build-meeting/vad_candidate \
-  --model /absolute/path/to/ggml-silero-v6.2.0.bin --backend whisper \
+  --model "$view/native/ggml-silero-v6.2.0.bin" --backend whisper \
   --threshold 0.3 --cases 'ali-*-full-dev' \
   --label vad-coverage-dev --deny-network
 ```

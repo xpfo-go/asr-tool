@@ -1,153 +1,44 @@
-# asr-tool
+# asr-tool for macOS
 
-[简体中文](../../README.md) | English
+Transcribe audio and video, dictate into the active text field, and replay the audio behind a transcript. An MCP client can search transcripts and work with recordings you authorize.
 
-Local release [v3.0.0](../releases/v3.0.0.md) includes two macOS apps. See the [domain map](../02-architecture/04-domain-map.md).
+[中文](../../README.md) · [Documentation](../Index.md) · [Contributing](../09-contributing/CONTRIBUTING.md)
 
-See the [project documentation index](../Index.md) for development status, architecture, and acceptance tests.
+## Build and run
 
-Local speech-to-text for meetings recorded on one device, with mixed-language transcription, speaker labels, and conservative correction. The CLI keeps audio, transcripts, and voice embeddings on your machine.
+Version 3.0.0 targets Apple Silicon Macs running macOS 15 or later. Install the Xcode command line tools, Git and Python 3, then run these commands from the repository root.
 
-Build the native macOS app from source. Hold Right Option to dictate into a focused input field and release to finish. The floating panel copies its result when dictation ends. File transcription saves beside the recording and picks an unused name. Text correction is off by default. Settings can enable local Ollama or a Codex provider. [Desktop setup and usage](macOS.md)
+```bash
+brew install cmake ffmpeg uv
+tools/dev doctor
+tools/dev package
+open "build/releases/v3.0.0/ASR 文件转写.app"
+```
 
-File transcription automatically levels audio to help recognize quiet speech. Speaker analysis keeps the original audio. No additional settings are needed.
+Choose Chinese for Mandarin with occasional English, or automatic language detection for English recordings. Select a timestamp to replay the original audio. Save the JSON transcript and keep the original recording for later review. For dictation, launch `ASR Dictation.app` and hold right Option while speaking.
 
-Built on whisper.cpp, Silero VAD, and sherpa-onnx. The default ASR model is `ggml-large-v3-turbo-q8_0.bin`. macOS defaults to Metal. Linux and Windows use CUDA with CPU fallback. Diarization runs on CPU.
+Apps and CLI builds share a model cache. First use downloads missing files. Recognition runs locally. Optional online text correction sends text to the configured provider. Builds run inside the project use separate development settings and tasks.
 
----
+### Published CLI and Skill
 
-## Dependencies
-
-- Install FFmpeg, Python 3 and uv.
-- Model preparation requires `curl` and `tar`. Preparing the encoder for an experimental Core ML build also requires `unzip`.
-- Install `ffmpeg`: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, Windows `choco install ffmpeg`
-
-The optional MCP adapter lets agents read authorized transcripts and cite source intervals. On macOS, agents can also submit authorized recordings and use the same task ID from MCP and the CLI. The adapter requires `uv`. [Read transcripts](../03-design/01-runtime-contracts.md#mcp-读取稿件) · [File tasks](../03-design/01-runtime-contracts.md#mcp-文件任务)
-
----
-
-## Public installer
-
-The following command installs the public GitHub release. Local version 3.0.0 is distributed separately.
+The installer fetches the latest public GitHub release. For the 3.0.0 desktop apps, use the source build above.
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-The installer automatically:
+## Benchmark
 
-- Detects `~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`, `~/.gemini/skills`, `~/.openclaw/skills`, and `~/.hermes/skills`
-- Shows an interactive multi-select list and defaults to installing into every detected Skill root
-- The selector supports `Up/Down` to move, `Space` to toggle, `a` to toggle all, and `Enter` to confirm
-- Installs or updates each selected Skill directory to the GitHub `latest release`
-- Installs one shared binary at `~/.local/bin/asr-tool`
-- Uses shared Hugging Face and asr-tool caches
-- Downloads missing models on first use. Prepared models work offline.
-- Tries to install `ffmpeg` automatically and falls back to manual instructions only if no package manager is available
-- Adds `~/.local/bin` to PATH automatically when needed
+On an M2 Pro with 16 GB of memory, the RC3.3 file pipeline used Qwen3-ASR 1.7B 8-bit with independent 60-second windows. Text correction and speaker attribution were off.
 
-Notes:
+| Development replays | Files | Error rate |
+| --- | ---: | ---: |
+| SpeechIO Mandarin presentations | 6 | 2.29% CER |
+| ASCEND Mandarin and English | 11 | 10.82% CER |
+| CoVoST English reading | 6 | 4.50% WER |
 
-- macOS / Linux: run the command above in your terminal
-- Windows: run it in Git Bash; after installation, `asr-tool` is available from Git Bash, PowerShell, and `cmd`
-- If an existing Skill directory has local modifications, the installer exits with an error instead of overwriting your changes
+These recordings were used for development. See [benchmark details and model comparisons](../04-testing/results.md) and [3.0.0 verification](../04-testing/v3.0.0.md) for the separate release checks.
 
----
+## License and credits
 
-## Model
-
-Keep `asr-resources` beside the CLI. The two Mac apps carry their own scripts and share verified weights with the CLI. The Hub cache defaults to `~/.cache/huggingface/hub`. Other sources use `~/.cache/asr-tool/models`. Install uv for Hub downloads and the MLX runtime. Set `ASR_OFFLINE=1` after preparing the required profiles.
-
-```bash
-asr-tool models path
-asr-tool models status
-asr-tool models download native-meeting
-asr-tool models verify native-meeting
-```
-
-## Usage
-
-### 1) In Claude Code / Codex
-
-You can use a direct prompt, for example:
-
-```text
-Please transcribe /path/video_path.mp4 to text.
-```
-
-### 2) asr-tool Binary
-
-```bash
-asr-tool recording.mp3
-```
-
-```bash
-asr-tool meeting.m4a -o transcript.txt
-```
-
-```bash
-asr-tool audio.mp3 -l zh -p "drug names, test items"
-```
-
-```bash
-asr-tool audio.mp3 -m /data/models/whisper
-```
-
-```bash
-asr-tool video.mov -f srt -o subtitles.srt
-```
-
-For local live transcription from the default macOS microphone:
-
-```bash
-asr-tool --live -p "project names, model names, domain terms" -o meeting-live.jsonl
-```
-
-The default live command emits JSONL provisional, revision, and final events. It uses a
-local streaming recognizer for early text and locally re-decodes completed
-utterances with the Turbo model. Both models are prepared by the explicit
-`asr-tool --prepare-models` command; inference never calls a cloud service.
-
-For mixed Mandarin and English on macOS, the source build also supports
-`asr-tool --live --x-asr -o mixed-live.jsonl`. Reuse the desktop X-ASR weights
-or run `bash tools/setup/setup-x-asr.sh` once from the repository root. This option
-delivers punctuated streaming text directly, with no Whisper review. It can
-take longer to show the first words. Omit `-p`, `-m` and explicit language
-selection. Concatenate adjacent nonempty final segments without a separator
-when the second carries `join_previous: true`.
-
-Default `.txt` output is saved beside the input, with numeric suffixes for
-occupied names. The program automatically
-selects the transcript and groups consecutive speech into paragraphs with time
-positions and anonymous speaker labels. Internal review markers stay in JSON;
-there is no manual correction step. Use `-o meeting.json`,
-`-o meeting.srt`, or `-o meeting.vtt` to select the format; explicit `-f` takes
-precedence. An occupied path supplied with `-o` returns an error and preserves the existing file.
-
-## Meetings
-
-```bash
-asr-tool meeting.mp4 -p "MAP, rolling hours, cycle, graph" -f json -o meeting.json
-```
-
-Speaker labels are assigned across the entire recording in first-occurrence order (`speaker_1`, `speaker_2`, ...). They are anonymous and apply to this file only. Use the existing `-p` prompt for industry terminology; keep it short and relevant. The final 160 tokens are retained.
-
-VAD skips silence and prefers pauses as window boundaries. Windows do not overlap; a small amount of accepted text carries context forward. Automatic language selection uses continuity only when current audio weakly favors a switch and still supports the previous language. Clear switches retain the original language. Low-confidence or repetitive windows are decoded again locally. Candidates that change numbers or negations, substantially rewrite the text, or increase repetition are rejected. JSON includes `corrections` with the original and accepted replacement text; `confidence` is a token score, not an accuracy estimate.
-
-Local ERes2Net is the default speaker model. Existing WeSpeaker installations continue to work offline; `asr-tool --prepare-models` updates the cache. No speaker count, threshold, or configuration file is required. Acoustic alignment places text on the speaker timeline. When alignment fails, the complete utterance is kept together and receives a speaker only if the evidence is consistent throughout; otherwise its speaker is unknown. `--no-speakers` skips diarization and the additional alignment. JSON adds `speaker_model`, the independent `speaker_turns` timeline, and per-segment `review_reasons`. Public meeting evaluation and limitations are documented in [EVALUATION.md](../07-research/experiments.md).
-
-Overlapping speech has `overlap: true`; uncertain text has `needs_review: true`. Uncertain speakers are `null`. Brief interjections, distant microphones, and simultaneous speech can still cause errors; the tool does not separate voices. Use `--no-speakers` to skip diarization. Missing speaker models produce a warning and text-only output; missing ASR/VAD models produce an error.
-
-File transcription retains original and normalized PCM, requiring about 440MiB per hour, plus about 220MiB per hour for the temporary WAV and additional model and inference memory. At least 8GB RAM is recommended for long meetings.
-
-## Build and Test
-
-```bash
-tools/dev build
-tools/dev test
-"$(tools/dev path)/asr-tool" models status
-
-
-```
-
-Build dependencies are pinned. Models are excluded from Git. See [third-party licenses](../06-licensing/components.md) and [local meeting validation and limitations](../04-testing/meeting-validation.md).
+[MIT](../../LICENSE) · [Third-party components](../06-licensing/components.md) · [Acknowledgements](../../README.md#acknowledgements)

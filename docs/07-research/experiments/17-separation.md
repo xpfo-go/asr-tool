@@ -46,8 +46,7 @@ Local outputs in the ignored directory
 `.cache/evaluation/adaptive-20261219` include `detection.jsonl`,
 `single-check.json`, `adaptive.json`, `recheck/candidate.json`,
 `recheck/verified.txt`, `recheck/peers`, and `recheck/relisten`.
-The previous reviewed arm is `../order-20261219/order.json` relative
-to the experiment directory. The local probe inputs were frozen before
+The previous reviewed arm is `.cache/evaluation/order-20261219/order.json`. The local probe inputs were frozen before
 adding peer annotations. Only the additional peer field differs.
 
 ## Close interruption onsets (2026-12-19)

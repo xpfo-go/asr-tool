@@ -13,7 +13,7 @@ it explicitly; it is excluded from normal builds and installation:
 cmake --build build-meeting --target qwen_candidate -j 6
 .cache/evaluation/venv/bin/python tests/evaluation/evaluate.py run \
   --binary build-meeting/qwen_candidate --candidate qwen --no-speakers \
-  --model-dir /absolute/path/to/local/qwen-model-directory \
+  --model-dir "$QWEN_MODEL" \
   --label qwen-public-dev --cases 'ali-*-full-dev' --deny-network
 ```
 
@@ -56,7 +56,7 @@ It accepts the existing optional `-p` as hotwords; no new product option is adde
 cmake --build build-meeting --target funasr_nano_candidate -j 6
 .cache/evaluation/venv/bin/python tests/evaluation/evaluate.py run \
   --binary build-meeting/funasr_nano_candidate --candidate funasr-nano --no-speakers \
-  --model-dir /absolute/path/to/local/nano-model-directory \
+  --model-dir "$NANO_MODEL" \
   --label nano-public-dev --cases 'fleurs-*-replay-dev' --deny-network
 ```
 

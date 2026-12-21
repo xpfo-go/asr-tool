@@ -2,7 +2,7 @@
 
 > 历史资料。文中的路径和支持范围以当时为准，当前版本见 [3.0.0](../../releases/v3.0.0.md)。
 
-Approved design: `../specs/2026-10-15-local-accuracy-design.md`.
+See the [approved design](2026-10-15-local-accuracy-design.md).
 
 ## 1. Public Evaluation
 

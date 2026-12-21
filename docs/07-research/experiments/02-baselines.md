@@ -375,7 +375,7 @@ caused pressure. These developer guards add no product CLI option.
   kernel peak process RSS. These do not include all driver/ANE allocations or
   prove acceptable system pressure. Concurrent downloads/other workloads are
   not an isolated latency benchmark.
-  New runs retain both the outer monotonic duration and `/usr/bin/time` real
+  New runs retain both the outer monotonic duration and `time` real
   duration, using the latter for elapsed time when available. A discrepancy
   exceeding the greater of one second or 1% marks timing inconsistent; missing
   independent timing is unchecked. Domain summaries list both kinds of cases.

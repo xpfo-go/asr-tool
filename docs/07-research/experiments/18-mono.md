@@ -498,7 +498,7 @@ Rebuilt the local CLI and desktop test bundle. Used
 it to the task JSON and reopen the 347-paragraph file. Verified missing
 configuration and invalid model weights fail with `qwen_unavailable`.
 Ran `uv run --offline --with 'mcp==1.26.0' python tests/qwen_file_task.py
-/path/to/asr-tool /path/to/recording.m4a` for MCP submission, CLI
+"$(tools/dev path)/asr-tool" datasets/recording.m4a` for MCP submission, CLI
 cancellation without publication, MCP retry, identical first page,
 subtitles and verified paragraph audio. 18 CTest, 60 Swift and 331
 Python tests passed. Keep this path optional. Speaker association,

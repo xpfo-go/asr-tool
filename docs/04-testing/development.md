@@ -12,9 +12,9 @@ tools/dev test
 tools/dev package
 ```
 
-- `doctor` 报告工具、剩余空间和外部目录。构建后还会显示模型缓存。用 `tools/dev path` 取得当前构建路径。
+- `doctor` 报告工具、剩余空间和各工作目录。构建后还会显示模型缓存。用 `tools/dev path` 取得当前构建路径。
 - `check` 检查文档、版本控制中的资源、安装脚本和评测单测。无需下载识别模型。`test` 另做原生构建、CTest 和 macOS Swift 测试。
-- `package` 在 macOS 上运行原生和 Swift 测试，签名并交付两套 App 和命令行入口。默认输出 `~/Developer/asr-tool-releases/v3.0.0`，已有目录会拒绝覆盖。可传 `--output "/absolute/new/path"`。构建不读取开发录音或复制模型。
+- `package` 在 macOS 上运行原生和 Swift 测试，签名并交付两套 App 和命令行入口。默认输出 `build/releases/v3.0.0`，已有目录会拒绝覆盖。可传 `--output build/releases/review`。构建不读取开发录音或复制模型。
 - 首次构建联网获取第三方源码和库。已有本机依赖时按[离线构建说明](../05-usage/macOS.md#构建)设置来源。SwiftPM 需另有 TOMLDecoder 缓存。Linux 和 Windows 仍可使用[原生构建脚本](../../tools/build)，Windows 下以 `python tools/dev` 调用。
 
 ## 在新机器上复现公开评测
@@ -32,16 +32,25 @@ tools/dev eval --dataset ascend --offline
 
 ## 数据位置和清理
 
-| 内容 | 默认位置及规则 |
-| --- | --- |
-| 产品源码与运行脚本 | `src/`。仓库保留模型登记表和数据来源指纹 |
-| 构建、SwiftPM | Mac 上的 `~/Library/Caches/asr-tool/builds/`，按源码绝对路径、系统和架构区分。编译器可复用 ccache |
-| 评测依赖 | `~/Library/Caches/asr-tool/envs/`，按依赖清单摘要隔离。可用 `ASR_LAB_PYTHON` 指定现有解释器 |
-| 评测数据和运行报告 | `~/.cache/asr-tool/datasets/`，支持 `ASR_LAB_HOME`。公开源存于 `sources/`，样本存于 `cases/`。报告可能含文字和本机路径 |
-| 模型 | [共享缓存与离线说明](../05-usage/cli.md#模型)。安装和构建不清理用户权重 |
-| 文件任务与稿件 | Mac 默认任务库在 `~/Library/Application Support/asr-tool/`，桌面稿件默认在原音旁。两者都属于用户数据 |
+以下相对路径从项目根目录算起。`build/`、`datasets/`、`.venv/` 由 Git 忽略。新机器按需下载依赖和语料。运行 `tools/dev doctor` 查看当前路径。
 
-`tools/dev clean --build --dry-run` 显示拟清理的构建目录。去掉 `--dry-run` 只删除当前构建目录。历史开发数据与旧版本交付保留原位。复查历史实验时可用 `ASR_LAB_HOME="$PWD/.cache/evaluation"` 指向旧数据。旧记录中的本机路径不要求在新机器重建。
+| 内容 | 默认位置及规则 |
+|---|---|
+| 验证集和评测报告 | `datasets/` 中的 `sources/` 存公开源，`cases/` 存样本，`reports/<批次>/` 存文件、实时及 VAD 评测输出。可显式设置 `ASR_LAB_HOME`。报告可能包含文字和本机路径 |
+| Python | `.venv/` 下分开放置评测、MLX 和文件版 MCP 环境。可用 `ASR_LAB_PYTHON` 指定已有评测解释器 |
+| 编译缓存 | `build/cache/<平台>-<架构>/release/` 存 CMake 和 SwiftPM 产物。`build/cache/deps/` 存本机预备的固定版本依赖，`build/cache/ccache/` 存编译器缓存，`build/cache/views/` 存指向共享模型的链接和运行脚本 |
+| 发布包 | `build/releases/v3.0.0/`。可以设置 `ASR_RELEASE_HOME` 或传入 `--output`。只分发交付子目录 |
+| 开发数据 | `build/user-data/tasks/` 存 SQLite 任务和工作锁。自动保存的开发稿件放在 `build/user-data/transcripts/`，设置存入 `build/user-data/settings/` |
+| 正式安装 | 复制到项目外的程序使用 macOS 应用支持目录 和 macOS 偏好设置。不会复制开发任务或设置 |
+| 共享模型 | 两种环境都按[模型缓存规则](../05-usage/cli.md#模型)查找和校验权重。安装和构建不清理权重 |
+
+程序从自身实际位置向上查找项目的 `build/`，通过相邻的 `tools/dev` 确认项目根目录。工作目录不参与选择。在 `build/releases/` 原地试跑发布包仍使用开发数据。正式使用时请复制到项目外，CLI、App、MCP 使用同一侧的程序。显式设置 `ASR_TASK_DIRECTORY` 会覆盖默认任务库。手动另存仍使用用户指定的目录。重开开发稿件后，若回听提示缺少原音，请重新选择原音核对指纹。
+
+先用 `tools/dev clean --build --dry-run` 核对路径。去掉 `--dry-run` 只删除当前平台的构建目录，保留交付、任务、共享权重、Python 环境和数据集。不要整目录删除 `build/`。
+
+## 历史批次
+
+旧实验中的 `.cache/evaluation/` 和 `dist/` 是当时的工作目录。新评测使用 `datasets/reports/`，应用交付到 `build/releases/`。历史日志和录音没有随源码分发。复测时按[评测方案](04-benchmark.md)准备数据和模型，使用新的输出目录，保留原始评分。
 
 ## 额外验收
 

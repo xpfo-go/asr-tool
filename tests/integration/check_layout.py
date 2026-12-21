@@ -10,6 +10,16 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
+LOCAL_PATH = re.compile(
+    r"file://|(?<![\w./:])(?:~[/\\]|\$(?:HOME\b|\{HOME\})|[a-z]:[/\\]|"
+    r"/(?:Users|Volumes|Library|Applications|private|tmp|var|home|opt|usr|path|absolute)(?:/|\b))",
+    re.I,
+)
+LINK = re.compile(
+    r"""\]\(\s*<?([^<>\s()]+)>?(?:\s+["'][^"']*["'])?\s*\)"""
+    r"""|^\s{0,3}\[[^]]+\]:\s*<?([^\s>]+)|(?:src|href)=["']([^"']+)["']""",
+    re.I,
+)
 
 
 def slug(heading):
@@ -29,10 +39,27 @@ def body(path):
             yield number, line
 
 
+def documents():
+    if (ROOT / ".git").exists():
+        paths = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"], cwd=ROOT
+        ).decode().split("\0")
+        return [ROOT / name for name in paths if name and (ROOT / name).is_file()]
+    # Source archives omit .git. Avoid walking local builds, datasets and environments.
+    return [*ROOT.glob("*.md"), *(p for folder in (".github", "docs", "src", "lab", "tools", "tests")
+                                 for p in (ROOT / folder).rglob("*.md"))]
+
+
 def references():
-    files = [ROOT / "README.md", *DOCS.rglob("*.md"), *(ROOT / "src/apps").glob("*/README.md")]
     anchors = {}
-    for file in files:
+    for file in documents():
+        if not file.resolve().is_relative_to(ROOT):
+            yield f"Document outside repository: {file.relative_to(ROOT)}"
+            continue
+        # Check examples inside code fences as well as rendered prose.
+        for number, line in enumerate(file.read_text().splitlines(), 1):
+            if LOCAL_PATH.search(re.sub(r"https?://[^\s<>]+", "", line)):
+                yield f"{file.relative_to(ROOT)}:{number} -> machine-local path"
         ids = set()
         for _, line in body(file):
             if match := re.match(r"^#{1,6}\s+(.+)", line):
@@ -44,16 +71,21 @@ def references():
                 ids.add(anchor)
             ids.update(re.findall(r'<a id="([^"]+)"', line))
         anchors[file] = ids
-    for file in files:
+    for file in anchors:
         for number, line in body(file):
-            for link in re.findall(r"\]\(([^()\s]+)\)", line):
+            for match in LINK.finditer(line):
+                link = next(value for value in match.groups() if value)
                 url = urlsplit(link)
-                if url.scheme or url.netloc:
+                if url.scheme in ("http", "https", "mailto"):
                     continue
-                target = (file.parent / unquote(url.path)).resolve() if url.path else file
+                path = unquote(url.path)
+                if url.scheme or url.netloc or path.startswith(("/", "~")) or "\\" in path:
+                    yield f"{file.relative_to(ROOT)}:{number} -> {link}"
+                    continue
+                target = (file.parent / path).resolve() if path else file
                 fragment = unquote(url.fragment)
-                generated = any(parent in target.parents for parent in (ROOT / ".cache", ROOT / "dist"))
-                if (generated or not target.exists() or not target.is_relative_to(ROOT)
+                generated = any(parent in target.parents for parent in (ROOT / d for d in (".cache", "dist", "build", ".venv", "datasets")))
+                if (generated or not target.is_relative_to(ROOT) or not target.exists()
                         or (fragment and target in anchors and fragment not in anchors[target])):
                     yield f"{file.relative_to(ROOT)}:{number} -> {link}"
 

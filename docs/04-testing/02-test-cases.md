@@ -61,8 +61,8 @@
 | CLI-02 | 用同一段短音频分别生成 txt、JSON、SRT、VTT，再用不匹配的扩展名和显式 `-f` | 四类产物可读取，文字与时间语义一致。显式 `-f` 优先。缺省路径在原文件旁 |
 | CLI-03 | 将原文件及其链接设为输出目标。分别输入无效路径、损坏文件、缺 FFmpeg、缺模型和不可写输出路径 | 失败有正确退出码与提示。原音频哈希和已写的结果不受失败破坏。显式离线时未发起下载 |
 | CLI-04 | 转写 S4 并检查 JSON、正文及 `--no-speakers` | 文本、切分范围和会议字段可复核，未知和重叠保留，标签没有真实姓名，近似时间不凭空分配说话人。停用归属时仍输出正文 |
-| CLI-05 | macOS 上用已准备模型的候选运行 `python3 tests/integration/cli_cancel.py /path/asr-tool /path/speech.wav`，输入短语音样本。另在实际长音频的解码进度出现后按 `Ctrl-C` | 退出 130，FFmpeg 子进程已回收，无新成稿，无中间文件遗留。原音及已有稿件保持一致，同一原音可以重试 |
-| CLI-06 | macOS 上用已准备模型的候选运行 `python3 tests/integration/file_task_cli.py /path/asr-tool /path/jfk.wav` | 独立进程可查运行状态并取消，忙碌时拒绝第二个执行，取消后回收 FFmpeg。重试产生新 ID，稿件原音指纹一致，素材改动后拒绝重试 |
+| CLI-05 | macOS 上用已准备模型的候选运行 `python3 tests/integration/cli_cancel.py "$(tools/dev path)/asr-tool" datasets/speech.wav`，输入短语音样本。另在实际长音频的解码进度出现后按 `Ctrl-C` | 退出 130，FFmpeg 子进程已回收，无新成稿，无中间文件遗留。原音及已有稿件保持一致，同一原音可以重试 |
+| CLI-06 | macOS 上用已准备模型的候选运行 `python3 tests/integration/file_task_cli.py "$(tools/dev path)/asr-tool" datasets/jfk.wav` | 独立进程可查运行状态并取消，忙碌时拒绝第二个执行，取消后回收 FFmpeg。重试产生新 ID，稿件原音指纹一致，素材改动后拒绝重试 |
 | LIVE-01 | 实机运行 `asr-tool --live -o <临时JSONL>`，用麦克风朗读 S2，再按 `Ctrl-C` | 采集结束，复核队列排空，事件 ID 和 revision 合规，每句 final 一次。分别记录采集受阻和单句复核失败的结果 |
 
 ### MCP 稿件回归
@@ -75,7 +75,7 @@
 
 给同一任务分别调用 `read_file_task` 和 `correct_file_task`。核对原稿读取无需模型调用，校对稿的段落 ID、说话人和引用一致，故障批次保留原文及回退标记。整理效果按本地表达整理基准另行计分。
 
-macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/acceptance/mcp_file_tasks.py /path/asr-tool /path/jfk.wav`，核对 MCP 提交、术语提示和说话人选项在重试后保留、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
+macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tests/acceptance/mcp_file_tasks.py "$(tools/dev path)/asr-tool" datasets/jfk.wav`，核对 MCP 提交、术语提示和说话人选项在重试后保留、CLI 取消、MCP 重试、CLI 成稿及 MCP 段落一致。另验证不同会话的授权范围，以及转码时断开 stdio 后的任务状态和 FFmpeg 回收。
 
 ### 桌面任务反馈
 
@@ -86,7 +86,7 @@ macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tes
 用候选 `.app` 中的 `asr-engine` 回放 S1，传 `--replay <S1路径> --replay-realtime`。保持同一 helper 进程，等 `ready` 后发送 `START`，一次播完，另一次在约 2.5 秒发送 `STOP`。再等下一次 `ready`，发送 `QUIT`。完整一轮核对关键句及 `run_start → capture_stopped → run_end`，中途停止一轮核对音频未处理到文件末尾，后续会话可开始，进程正常退出。stdout 每一行应通过 JSON 解析，诊断写 stderr。记录等待 `ready` 和结束的耗时。测试用等待上限单独记录，避免把测试预算写成产品延迟指标。此用例覆盖 pipe、回放和本地推理，可搭配桌面 README 的 `--replay` 操作进一步验证 App 消费同一批事件。 [桌面诊断入口](../05-usage/macOS.md#验证)
 
 ```bash
-python3 tests/acceptance/macos_replay.py "/path/ASR Dictation.app/Contents/MacOS/asr-engine" /path/jfk.wav
+python3 tests/acceptance/macos_replay.py "build/releases/v3.0.0/ASR Dictation.app/Contents/MacOS/asr-engine" datasets/jfk.wav
 ```
 
 ## 真实 macOS 操作

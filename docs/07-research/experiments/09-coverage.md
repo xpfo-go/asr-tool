@@ -266,7 +266,7 @@ Brown corpus, with a minimum count of two. It considered ASCII letter runs of
 at least eight characters, protected complete words present in the frequency
 lexicon, and otherwise inserted spaces only when the entire run could be
 segmented into known words. It preserved every non-whitespace character. A
-second run additionally protected words in the local macOS `/usr/share/dict/words`.
+second run additionally protected words in the standard macOS word list.
 The dictionary guard was added after inspecting the first run. Both runs use
 the same development recordings.
 

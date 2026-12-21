@@ -162,7 +162,7 @@ English. None is adopted. The diagnostic reports and probe source are retained
 under `.cache/evaluation/nemotron3-profiles-dev`; they do not alter references.
 
 To build the excluded candidate, prepare the pinned SDK separately, configure
-with `-DASR_EVALUATION_NEMO_SDK=/absolute/path/to/nemo-sdk`, and build target
+with `-DASR_EVALUATION_NEMO_SDK=$PWD/build/cache/deps/nemo-sdk`, and build target
 `nemotron_candidate`. Place the verified GGUF at `MODEL_DIR/model.gguf` and
 link `MODEL_DIR/runtime` to the SDK's `lib` directory for complete fingerprints.
 Run the existing evaluator with `--candidate diarization`, that binary/model

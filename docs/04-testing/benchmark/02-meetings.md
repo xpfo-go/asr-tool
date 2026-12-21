@@ -13,7 +13,7 @@ py="$d/eval-venv312/bin/python"
 s="$d/spatial-new"
 "$py" lab/experiments/microphone_array/spatial_meeting.py "$d" "$s"
 spatial_decode() {
-  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
     "$d/mlx-audio-venv/bin/python" lab/experiments/microphone_array/spatial_decode.py \
     "$1" "$d/qwen3-asr-mlx-17/q8" > "$1/decode.jsonl"
 }
@@ -108,7 +108,7 @@ spatial_decode "$folder"
 ```bash
 mono="$d/mono-new"
 "$py" lab/experiments/meetings/mono_separation.py prepare "$d" "$mono"
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
   "$d/mossformer2-venv/bin/python" lab/experiments/meetings/mono_separation.py separate "$d" "$mono"
 spatial_decode "$mono"
 "$py" lab/experiments/meetings/mono_separation.py score "$d" "$mono" > "$mono/report.json"
@@ -130,10 +130,10 @@ spatial_decode "$mono"
 沿用前面的评测环境、MLX 环境和已验证的本地模型。输入为 16 kHz、八路同步麦克风、位置稳定的多人录音。至少需要 8.192 秒，并且有足够的有效声音。短录音容易多估声源，有可靠信息时可加 `--directions 2` 至 `--directions 6`。输出为新建文件。组内 `regions` 是原音中的活动区间，方向编号只在本录音内有效。所有组都需要复核。计分只取各组的文字，排除展示用方向前缀。
 
 ```bash
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  "$py" lab/experiments/microphone_array/array_draft.py /path/to/array.wav \
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  "$py" lab/experiments/microphone_array/array_draft.py datasets/array.wav \
   --python "$d/mlx-audio-venv/bin/python" --model "$d/qwen3-asr-mlx-17/q8" \
-  -o /path/to/new-draft.json
+  -o build/user-data/new-draft.json
 ```
 
 ## 单声道整场基线与插话切分复现
@@ -150,7 +150,7 @@ spatial_decode "$ctl"
 src="$s/groups-8010"
 out="$s/pauses-8010"
 "$py" lab/experiments/microphone_array/beam_pauses.py "$src" "$out"
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
   "$d/mlx-audio-venv/bin/python" lab/experiments/microphone_array/spatial_decode.py \
   "$out" "$d/qwen3-asr-mlx-17/q8" --reuse "$out/reuse.jsonl" > "$out/decode.jsonl"
 "$py" lab/experiments/microphone_array/beam_transcript.py "$out" --score "$d" "$key" > "$out/report.json"
@@ -180,7 +180,7 @@ out="$s/pauses-8010"
 
 ```bash
 local_probe() {
-  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
     "$d/mlx-audio-venv/bin/python" "lab/experiments/dictation/$1.py" "$clips" "$d/qwen3-asr-mlx-17/q8" "${@:2}"
 }
 local_probe endpoint_context > "$d/endpoint-context.jsonl"
@@ -203,17 +203,17 @@ done
 
 ```bash
 build="$d/native-candidate-build"
-m="$HOME/.cache/whisper"
+m="$view/native"
 logs="$d/live-natural-native"
 mkdir "$logs" || exit 1
 cmake --build "$build" --target live_replay_candidate -j 4 || exit 1
 for wav in "$clips"/*.wav; do
-  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
     "$build/live_replay_candidate" "$wav" -m "$m" \
     --stream-model-dir "$m/streaming-zipformer-bilingual-zh-en-2023-02-20" \
     -o "$logs/$(basename "$wav" .wav).jsonl" || exit 1
 done
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
   "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/native_endpoint_control.py \
   "$clips" "$logs" "$d/qwen3-asr-mlx-17/q8" > "$logs/control.jsonl" || exit 1
 "$py" lab/metrics/native_meeting_score.py "$clips" "$logs" --control "$logs/control.jsonl"
@@ -240,7 +240,7 @@ for group in natural other; do
     logs="$d/live-$group-$mode"
     mkdir "$logs" || exit 1
     for wav in "$clips"/*.wav; do
-      /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+      sandbox-exec -p '(version 1)(allow default)(deny network*)' \
         "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
         --model-dir "$d/qwen3-asr-mlx-17/q8" --first-frames 5 --second-frames 4 \
         --language Chinese --final-language Chinese --max-preview-lag-ms 160 \

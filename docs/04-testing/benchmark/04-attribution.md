@@ -18,13 +18,13 @@ tokenizer_config.json
 vocab.json
 ```
 
-在[八通道独立试稿](02-meetings.md#八通道独立试稿)的命令后加 `--align-model /path/to/forced-aligner-8bit` 即可输出可选的 `playback.segments`。序号 `segment` 从 0 开始，与原稿 `segments` 一一对应。时间单位为相对整个原文件的秒。若整次对齐失败，原稿仍可用，`playback.status` 为 `unavailable`。单组结果无效时对应组为 `window_only`。时间仅用于提示回听位置。该试稿入口使用原有的自适应活动检测，下面的研究则复用按房间训练的发言组。
+在[八通道独立试稿](02-meetings.md#八通道独立试稿)的命令后加 `--align-model "$view/qwen/aligner"` 即可输出可选的 `playback.segments`。序号 `segment` 从 0 开始，与原稿 `segments` 一一对应。时间单位为相对整个原文件的秒。若整次对齐失败，原稿仍可用，`playback.status` 为 `unavailable`。单组结果无效时对应组为 `window_only`。时间仅用于提示回听位置。该试稿入口使用原有的自适应活动检测，下面的研究则复用按房间训练的发言组。
 
 下例沿用上文整场输入。已生成的 4 场直接使用原有的 `groups.json`、WAV、`decode.jsonl`、`report.json` 及 `seek.json`。另两场 M8018、M8011 也用相同步骤生成整会文件，以下循环对已有目录只检查文件。全程不重写原稿。
 
 ```bash
 set -e
-align=/path/to/forced-aligner-8bit
+align="$view/qwen/aligner"
 work=$(mktemp -d "$d/forced.XXXXXXXX")
 keys=(R8009_M8019_MS810 R8007_M8010_MS803 R8001_M8004_MS801 R8009_M8020_MS810 R8009_M8018_MS809 R8007_M8011_MS806)
 dirs=()
@@ -182,9 +182,9 @@ done
 [八通道试稿](02-meetings.md#八通道独立试稿)可以显式开启阅读视图。适用范围为四个固定声源，16 kHz 同步八通道。保留主稿、分段和回听索引，增加 `reading.text` 和 `reading.pieces`。下例已知方向数为四。未知时可省略 `--directions` 让程序估计，估计结果不等于四或对齐不可用时仍保存主稿，`reading.status` 为 `unavailable`。
 
 ```bash
-"${offline[@]}" "$py" lab/experiments/microphone_array/array_draft.py /path/to/array.wav \
+"${offline[@]}" "$py" lab/experiments/microphone_array/array_draft.py datasets/array.wav \
   --python "$mlx" --model "$large" --align-model "$align" --directions 4 \
-  --reading-view -o /path/to/new-reading.json
+  --reading-view -o build/user-data/new-reading.json
 ```
 
 各片段的 `segment` 是原始 `segments` 从零开始的索引。`begin` 到 `stop` 是原组文本中的 Python 字符下标，左闭右开，包含原标点。`start` 是全文件秒数，只作回听提示。对齐失败时沿用原组起点。遇到中文句号、感叹号、问号、逗号或分号，若前词结束与后词开始相隔至少 960 毫秒且两侧各至少两个归一化字符，则允许切开。按首字时间稳定排序，若中间没有其他组插话就恢复完整组。不得改写同方向任何原字。

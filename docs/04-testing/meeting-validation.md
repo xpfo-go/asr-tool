@@ -30,9 +30,9 @@
 
 ```bash
 sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-  /path/to/asr-tool /path/to/meeting.mp4 \
+  "$(tools/dev path)/asr-tool" datasets/meeting.mp4 \
   -p "TKPH、MAP、rolling hours、cycle、graph、空车、载重" \
-  -f json -o /path/to/meeting.json
+  -f json -o build/user-data/meeting.json
 ```
 
 禁网环境下还验证了空文件、静音、缺失/损坏 ASR 或 VAD 模型、缺失说话人模型、

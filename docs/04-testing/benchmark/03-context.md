@@ -42,7 +42,7 @@ for mode in auto10 hist128 adaptive10 guard128 guard64 guard2s deadline4 deadlin
   logs="$d/timed-$mode"
   mkdir "$logs"
   for wav in "$folder"/*.wav; do
-    /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+    sandbox-exec -p '(version 1)(allow default)(deny network*)' \
       "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
       --model-dir "$d/qwen3-asr-mlx-17/q8" --final-language "$final_language" --max-preview-lag-ms 160 \
       "${opts[@]}" > "$logs/$(basename "$wav" .wav).jsonl"
@@ -63,7 +63,7 @@ folder="$d/continuous-deadline18-audio"
 logs="$d/continuous-nopreview2-logs"
 mkdir -p "$logs"
 for wav in "$folder"/*.wav; do
-  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
     "$d/mlx-audio-venv/bin/python" lab/experiments/dictation/mlx_live_probe.py "$wav" \
     --model-dir "$d/qwen3-asr-mlx-17/q8" --language Chinese --final-language Chinese \
     --max-preview-lag-ms 160 --first-frames 4 --second-frames 3 --adaptive --quiet-frames 4 \
@@ -108,7 +108,7 @@ sandbox-exec -p '(version 1)(allow default)(deny network*)' \
 
 此探针选择 11 组最长混说实时重建中的 47 个 mixed 标签始发言，对每段分别用 auto 和 Chinese 提示解码。它没有连续上下文，不能替代实时重建评分。
 
-可选的切点初筛使用 [Silero v6.2 官方模型](https://github.com/snakers4/silero-vad/blob/v6.2/src/silero_vad/data/silero_vad.onnx)和 ONNX Runtime 1.28.0 CPU。评测环境可另装该依赖，使用 `"$py" lab/experiments/recognition/pause_screen.py /path/to/silero_vad.onnx`。模型摘要在脚本中固定。每 512 个采样点判定一次，连续保留内部状态，遇到停顿按实际观察时间闭段。最长时间向下取整到整帧。未运行解码，统计所有片段最后相交的切点与标注结束的差值，不代表实际定稿延迟。
+可选的切点初筛使用 [Silero v6.2 官方模型](https://github.com/snakers4/silero-vad/blob/v6.2/src/silero_vad/data/silero_vad.onnx)和 ONNX Runtime 1.28.0 CPU。评测环境可另装该依赖，使用 `"$py" lab/experiments/recognition/pause_screen.py "$SILERO_ONNX"`。模型摘要在脚本中固定。每 512 个采样点判定一次，连续保留内部状态，遇到停顿按实际观察时间闭段。最长时间向下取整到整帧。未运行解码，统计所有片段最后相交的切点与标注结束的差值，不代表实际定稿延迟。
 
 ## 同音频分窗与跨窗复核
 
@@ -125,7 +125,7 @@ drafts="$run/drafts"
 full="$d/quality-far-large-640"
 large="$d/qwen3-asr-mlx-17/q8"
 small="$d/qwen3-asr-mlx-quant-20261218/q8"
-offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
+offline=(sandbox-exec -p '(version 1)(allow default)(deny network*)')
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 "$py" -c 'import sys; from pathlib import Path; from lab.benchmarks.continuous_replay import prepare,KEYS,OTHER_KEYS; prepare(Path(sys.argv[1]), KEYS+OTHER_KEYS)' "$audio"
 common=("$audio" "$drafts" --split ali-R8007_M8010_MS803-full-dev 5)
@@ -229,7 +229,7 @@ mlx="$d/mlx-audio-venv/bin/python"
 audio="$d/cap-pair-16v18-20261219/audio"
 logs="$d/qwen06-preview-pair-20261219/off"
 out=$(mktemp -d "$d/beam-check.XXXXXXXX")
-offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
+offline=(sandbox-exec -p '(version 1)(allow default)(deny network*)')
 small="$d/qwen3-asr-mlx-quant-20261218/q8"
 large="$d/qwen3-asr-mlx-17/q8"
 probe="$out/probe"

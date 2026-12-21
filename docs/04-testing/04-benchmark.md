@@ -1,8 +1,14 @@
 # Benchmark 方案
 
-新机器先按[开发与验证](development.md)准备指定数据集。以下原始实验命令中的 `.cache/evaluation` 指旧工作区，复现历史批次请显式设置 `ASR_LAB_HOME` 与样本根目录一致。
+[实测结果与模型对比](results.md) · [验收记录](03-acceptance-records.md)
 
-从仓库根目录运行。评测与研究使用 Python 包导入，在运行各节命令前执行 `export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"`。下列模型、录音与产物目录为本机示例。
+新机器先按[开发与验证](development.md)准备指定数据集。以下原始实验命令中的 `.cache/evaluation` 指旧工作区，复现时先参考[历史批次](development.md#历史批次)。新评测结果按批次放在 `datasets/reports/`。
+
+从仓库根目录运行。评测与研究使用 Python 包导入，在运行各节命令前执行 `export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"`。历史示例中引用的录音文件名需替换成已准备的样本。使用当前共享模型时，先按[模型说明](../05-usage/cli.md#模型)准备对应功能，再设置以下变量。`view` 指向本次构建的模型链接目录。
+
+```bash
+view=$("$(tools/dev path)/asr-tool" models path | python3 -c 'import json,sys; print(json.load(sys.stdin)["view"])')
+```
 
 本阶段按[普通录音研究计划](05-mono-research.md)执行三组来源隔离、随机与错误分层复核、cpCER、事实和语义诊断。旧实验各保留原始口径。
 
@@ -27,7 +33,7 @@ d="$PWD/.cache/evaluation"
 m=$(mktemp -d "$d/mono.XXXXXXXX")
 py="$d/eval-venv312/bin/python"
 mlx="$d/mlx-audio-venv/bin/python"
-offline=(/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)')
+offline=(sandbox-exec -p '(version 1)(allow default)(deny network*)')
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 "$py" lab/validation/split_guard.py "$d"/cases/{ali-*-full-dev,ascend-*-mixed-dev,fleurs-*-replay-dev,covost-*-dev} > "$m/development.json" || exit 1
 for name in large-zh large-mandarin-v2 large-english far-large-pair; do

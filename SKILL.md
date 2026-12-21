@@ -81,7 +81,7 @@ asr-tool video.mov -f srt -o subtitles.srt
 
 ## 故障处理
 
-- `asr-tool` 不存在：检查 `~/.local/bin` 是否在 `PATH`；若当前 Skill 目录有 `install.sh`，可运行安装脚本。
+- `asr-tool` 不存在：检查可执行文件所在目录是否已加入 `PATH`。若当前 Skill 目录有 `install.sh`，可运行安装脚本。
 - `FFmpeg 未安装`：提示用户安装 `ffmpeg`。
 - 模型缺失：运行 `asr-tool --prepare-models`（需联网），或复制已准备好的模型目录并传入 `-m`。不要在离线转写中自动运行下载命令。
 - 缺少说话人模型时仍可转写，但需向用户说明结果没有说话人标签。
