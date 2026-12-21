@@ -42,8 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let clock = ContinuousClock()
     private var correctionBudget = DictationCorrectionBudget()
     private var correctionExpiry: Task<Void, Never>?
-    private var stopRequestedAt: ContinuousClock.Instant?
-    private var captureStoppedAt: ContinuousClock.Instant?
+    private var timing = DictationTiming()
     private var lastResult = ""
     private var reviewWindow: DictationReviewWindow?
     private let reviewLast = NSMenuItem(title: "核对最近听写…", action: #selector(showReview), keyEquivalent: "")
@@ -394,8 +393,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         requests.removeAll(); generations.removeAll()
         localFinished = false; engineStarted = false; networkFailed = false
         correctionBudget = DictationCorrectionBudget()
-        stopRequestedAt = nil
-        captureStoppedAt = nil
+        timing = DictationTiming()
         configuration = try? CorrectionMode.selected().resolve()
         replayStats = ["qwen_review": qwenReview ? 1 : 0, "boost_quiet": boostQuiet ? 1 : 0,
                        "continuous_speech": continuousSpeech || reviewMode == .xAsr ? 1 : 0,
@@ -449,7 +447,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             return
         }
         state = .finishing
-        stopRequestedAt = clock.now
+        timing.stopRequestedAt = clock.now
         beginCorrectionBudget()
         guard engine.stop() else {
             suspendAfterInterruption(reason: "control_failed")
@@ -517,10 +515,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         if event.type == "run_start" {
+            timing.startedAt = clock.now
             if state == .starting { state = .listening }
             else if !engine.stop() { suspendAfterInterruption(reason: "control_failed") }
         } else if event.type == "capture_stopped" {
-            captureStoppedAt = clock.now
+            timing.captureStoppedAt = clock.now
             state = .finishing
             if event.reason == "capture_failed" {
                 suspendAfterInterruption(reason: "capture_failed")
@@ -550,7 +549,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func beginCorrectionBudget() {
         guard configuration?.isLocal == true,
-              let deadline = correctionBudget.begin(at: stopRequestedAt ?? captureStoppedAt ?? clock.now) else { return }
+              let deadline = correctionBudget.begin(at: timing.stopOrigin ?? clock.now) else { return }
         let token = sessionID
         let clock = clock
         correctionExpiry = Task { [weak self] in
@@ -633,6 +632,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .finishing: title = requests.isEmpty ? "正在完成转写" : "正在整理文字"
         }
         let text = transcript.text
+        if timing.firstRenderAt == nil, !text.isEmpty { timing.firstRenderAt = clock.now }
         insertion.update(text)
         if insertion.detached, ["user_input", "caret_changed", "document_changed", "focus_changed"].contains(insertion.detachReason) {
             interruptInput(reason: insertion.detachReason)
@@ -700,10 +700,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         diagnostics["shortcut_starts"] = shortcutStarts
         diagnostics["shortcut_stops"] = shortcutStops
         diagnostics["process_id"] = getpid()
-        if let stopped = stopRequestedAt ?? captureStoppedAt {
-            let elapsed = stopped.duration(to: clock.now).components
-            diagnostics["stop_to_stable_ms"] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
-        }
+        diagnostics["audio_source"] = replay == nil ? "microphone" : "replay"
+        for (name, value) in timing.milliseconds(at: clock.now) { diagnostics[name] = value }
         AppStorage.preferences.set(diagnostics, forKey: "lastInteractionDiagnostics")
         if let replayOutput {
             try? lastResult.write(toFile: replayOutput, atomically: true, encoding: .utf8)

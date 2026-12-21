@@ -60,12 +60,11 @@ def paired_deadlines(left, right):
     return groups
 
 
-def measure(folder, manifest, cases):
+def verified_replays(folder, manifest, cases):
     rows = json.loads((folder / "report.json").read_text())
     if [r["id"] for r in rows] != sorted(manifest["references"]):
         raise ValueError("Missing or duplicated recording")
     digest = sha256(folder / "manifest.json")
-    totals, lengths, texts, deadlines = Counter(), [], {}, []
     for row in rows:
         key = row["id"]
         if Path(key).name != key or key in ("", ".", ".."):
@@ -86,6 +85,13 @@ def measure(folder, manifest, cases):
         report = score_live(ref, records, pcm=pcm)
         if any(row[k] != value for k, value in report.items()):
             raise ValueError("Rescoring changed a saved result")
+        yield row, ref, records
+
+
+def measure(folder, manifest, cases):
+    totals, lengths, texts, deadlines = Counter(), [], {}, []
+    for row, ref, records in verified_replays(folder, manifest, cases):
+        key = row["id"]
         units = ref["words"] if ref.get("text_timing") == "utterance" else []
         flags = list(deadline_flags(units, records))
         if len(flags) != row["reference_units"] or sum(ok for _, ok in flags) != row["cuts_within_2s"]:

@@ -331,7 +331,18 @@ ctest --test-dir "$(tools/dev path)" --output-on-failure
 
 自动回放可附加 `--replay-realtime` 按原速输入，附加 `--boost-quiet` 试用低音量增强，附加 `--qwen-review` 试用上述本地复核。两个开关可单用或合用。加 `-correctionMode off` 关闭本次文字纠错。诊断文件记录试用开关、引擎各类终稿数量和停录到稳定的时长。实际交付文字以输出文件为准。
 
-附加 `--replay-shortcut` 后不自动开始，而是等待真实全局右 Option；音频按实际时长回放，松开即可中断，始终不打开麦克风。可关闭设置窗口并实际点击目标输入框，再验证后台按住、连续更新和松开结束。与 `--replay-output` 合用时，完成后输出诊断并退出；省略输出参数可在同一进程连续验证多次听写。诊断包含实际写入次数、快捷键开始／结束次数、进程 ID，以及手动编辑时的 `input_interrupted=1`。正常听写也会将不含文本的最近一次诊断保存在应用偏好的 `lastInteractionDiagnostics` 中。
+附加 `--replay-shortcut` 后，按住右 Option 才开始原速回放，松开即可中断，全程不打开麦克风。关闭设置窗口并点击目标输入框，可以验证后台按住、连续更新和松开结束。与 `--replay-output` 合用时，完成后输出诊断并退出。省略输出参数可在同一进程连续验证多次听写。
+
+应用偏好的 `lastInteractionDiagnostics` 保存最近一次结束的听写诊断，包含音频来源 `audio_source`（`microphone` 或 `replay`）、写入次数、快捷键开始和结束次数、进程 ID 及手动接管标记 `input_interrupted`，不含听写正文。下列时间由应用记录，缺少相应事件时省略。
+
+| 字段 | 测量区间 |
+| --- | --- |
+| `run_start_to_first_render_ms` | 收到采集启动通知到首次请求显示非空文字。包含开口前的等待，实际出字还取决于编辑器 |
+| `stop_to_capture_ack_ms` | 应用请求停止到收到停采确认，自动播完时无此项 |
+| `capture_ack_to_stable_ms` | 收到停采确认到应用结束本轮处理 |
+| `stop_to_stable_ms` | 请求停止到本轮处理结束，自动播完从停采确认起算 |
+
+真人验收还要核对开口、松键、实际可见文字和内容是否正确。每轮都应单独登记，失败或中断时偏好里可能仍是上一轮的结果。
 
 `src/apps/macos/Tests/Fixtures/GroupedInputFixture.swift` 复现焦点停留在输入框外层容器的应用。用 `swiftc` 编译后，传入状态 JSON 的保存路径启动；该 JSON 提供进程 PID 和合成文本状态。以此 PID 回放公开音频，应保留原有前后缀，`input_attached`、`input_updated`、`microphone_indicator_shown` 为 1，`panel_shown`、`panel_visible`、`microphone_indicator_visible` 为 0。
 
