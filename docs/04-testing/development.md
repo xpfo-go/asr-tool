@@ -61,3 +61,14 @@ uv run --with mcp==1.26.0 python -B tests/integration/mcp_stdio_test.py
 ```
 
 [文件版回放](../05-usage/macOS.md#构建本机文件版)使用公开录音和独立任务目录。[GitHub 构建](../../.github/workflows/ci-build-all.yml)分别准备三平台 CLI 压缩包和 macOS 桌面压缩包。对应版本的 main 构建通过后，[发布流程](../../.github/workflows/release-from-artifacts.yml)只准备草稿和校验清单。公开发布前核对平台实测、签名、公证、许可证及随包说明。
+
+## 验证 Agent 入口
+
+在 macOS 上完成 `tools/dev build` 后，可用 MCP SDK 验证实际构建的命令行程序。测试只在本机临时端口监听，自动关闭服务。默认使用生成的 JSON，覆盖只读 stdio、HTTP MCP、JSON API、令牌校验和收件目录刷新。
+
+```bash
+"$(tools/dev path)/asr-tool" mcp --help
+uv run --with mcp==1.26.0 python -B tests/integration/agent_transports.py "$(tools/dev path)/asr-tool"
+```
+
+已准备 `transcription` 模型后，在第二条命令末尾追加 `--audio datasets/meeting.wav`，换成一段简短、有人声的开发录音。测试会分别通过 REST 和 HTTP MCP 提交转写，关闭 MCP 客户端后继续查询，再读取两份稿件。使用临时任务库和离线模式。

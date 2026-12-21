@@ -74,6 +74,22 @@ def evaluate(args):
     print(LAB / "reports" / label)
 
 
+def install_project_skills(clients):
+    roots = {"codex": ".agents", "claude": ".claude"}
+    for client in clients:
+        folder = ROOT / roots[client] / "skills" / "asr-tool"
+        target = folder / "SKILL.md"
+        if not folder.resolve().is_relative_to(ROOT):
+            raise SystemExit(f"Refusing to install outside the checkout: {folder}")
+        if target.is_symlink() and target.resolve() == ROOT / "SKILL.md":
+            continue
+        if target.exists() or target.is_symlink():
+            raise SystemExit(f"Existing Skill left untouched: {target}")
+        folder.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(os.path.relpath(ROOT / "SKILL.md", folder))
+        print("Installed", target.relative_to(ROOT))
+
+
 def main():
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     os.environ.setdefault("CCACHE_DIR", str(WORK / "ccache"))
@@ -82,6 +98,8 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("path", "build", "doctor", "test", "check"):
         commands.add_parser(name)
+    skill = commands.add_parser("skill", help="Link the project Skill for Codex or Claude Code")
+    skill.add_argument("clients", nargs="+", choices=["codex", "claude"])
     package = commands.add_parser("package")
     package.add_argument("--output", type=Path, default=RELEASE / "v3.0.0")
     cache = commands.add_parser("cache")
@@ -96,6 +114,8 @@ def main():
     args = parser.parse_args()
     if args.action == "path":
         print(BUILD)
+    elif args.action == "skill":
+        install_project_skills(args.clients)
     elif args.action == "build":
         build()
     elif args.action in ("doctor", "cache"):

@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from hashlib import sha256
 from pathlib import Path
 import re
 from typing import Literal
@@ -10,6 +11,8 @@ from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field, ValidationError
 
 
+MEDIA = {".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".caf",
+         ".aiff", ".aif", ".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 TASK_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
@@ -36,11 +39,42 @@ class TaskStatus(BaseModel):
 
 
 class FileTasks:
-    def __init__(self, binary: Path, recordings: list[Path], task_ids: list[str]):
+    def __init__(self, binary: Path, recordings: list[Path], task_ids: list[str], inbox: Path | None = None):
         self.binary = binary
-        self.recordings = {str(index): path for index, path in enumerate(recordings, start=1)}
+        self.inbox = inbox
+        self.files = {str(index): path for index, path in enumerate(recordings, start=1)}
         self.task_ids = set(task_ids)
         self.workers: dict[asyncio.subprocess.Process, asyncio.Task] = {}
+
+    @property
+    def accepts_recordings(self):
+        return bool(self.files) or self.inbox is not None
+
+    @property
+    def recordings(self) -> dict[str, Path]:
+        # Refresh on demand. Adding or removing a file must never renumber another recording.
+        if self.inbox is None:
+            return self.files
+        result = self.files.copy()
+        try:
+            if self.inbox.resolve() != self.inbox:
+                return result
+            entries = sorted(self.inbox.iterdir())
+        except (OSError, RuntimeError):
+            return result
+        for path in entries:
+            if path.name.startswith(".") or path.suffix.lower() not in MEDIA:
+                continue
+            try:
+                if path.is_symlink() or not path.is_file() or path in self.files.values():
+                    continue
+                info = path.stat()
+            except OSError:
+                continue
+            identity = (path.name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+            key = sha256(repr(identity).encode()).hexdigest()[:24]
+            result["inbox-" + key] = path
+        return result
 
     def authorized(self, task_id: str):
         if task_id not in self.task_ids:

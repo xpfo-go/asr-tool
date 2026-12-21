@@ -752,17 +752,36 @@ ensure_path_configuration() {
   log "Ensured PATH contains ~/.local/bin via $rc_file"
 }
 
+selected_skill_targets() {
+  case "$1" in
+    --codex) printf 'Codex|%s/skills\n' "${CODEX_HOME:-$HOME/.codex}" ;;
+    --claude) printf 'Claude|%s/skills\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ;;
+    --both) selected_skill_targets --codex; selected_skill_targets --claude ;;
+    --cli-only) return 0 ;;
+    "") prompt_for_targets ;;
+    *) die "Unknown option. Use --codex, --claude, --both or --cli-only." ;;
+  esac
+}
+
 main() {
   local latest_tag prompt_output target_entry label root_dir
+  if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+    echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only]'
+    echo 'Install the published CLI plus selected Skills. No options opens the interactive selector.'
+    return 0
+  fi
+  [[ $# -le 1 ]] || die "Use --both for Codex and Claude Code."
   local -a targets=()
 
-  command_exists git || die 'git is required to install or update Skill directories'
+  if [[ "${1:-}" != --cli-only ]]; then
+    command_exists git || die 'git is required to install or update Skill directories'
+  fi
   command_exists curl || die 'curl is required to download release assets'
 
   latest_tag="$(resolve_latest_release_tag)"
   log "Latest release: $latest_tag"
 
-  prompt_output="$(prompt_for_targets)"
+  prompt_output="$(selected_skill_targets "${1:-}")"
   while IFS= read -r target_entry; do
     [[ -n "$target_entry" ]] || continue
     targets+=("$target_entry")
@@ -776,7 +795,7 @@ main() {
   ensure_path_configuration
   ensure_ffmpeg
 
-  for target_entry in "${targets[@]}"; do
+  for target_entry in ${targets[@]+"${targets[@]}"}; do
     label="${target_entry%%|*}"
     root_dir="${target_entry#*|}"
     install_or_update_skill "$label" "$root_dir" "$latest_tag"

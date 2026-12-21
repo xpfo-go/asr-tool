@@ -299,13 +299,13 @@ def transcript_page(document_id: str, transcript: IndexedTranscript, start: int,
 def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations,
                    correction_helper: Path | None, playback: ParagraphPlayback):
     write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
-    if tasks.recordings:
+    if tasks.accepts_recordings:
         @server.tool(annotations=write_local)
         async def submit_file_task(
-            recording_id: str, speakers: bool = True, prompt: str = "", language: str | None = None,
+            recording_id: str, speakers: bool | None = None, prompt: str = "", language: str | None = None,
             qwen: bool = False, qwen_meeting: bool = False, check_facts: bool = False
         ) -> TaskStatus:
-            """Use qwen with speakers=false for a raw draft, or qwen_meeting with speakers=true
+            """Use qwen=true for a raw draft (speakers defaults to false), or qwen_meeting=true
             for experimental anonymous attribution. Both require an empty prompt and support auto/zh/en.
             If a Qwen task omits language, it defaults to zh for Mandarin-led office recordings.
             Pass language=auto explicitly for English-led or unknown speech. Auto can translate Mandarin
@@ -316,6 +316,8 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
             Check speakers_available and verify uncertain claims against paragraph audio.
             """
             path = tasks.recording(recording_id)
+            if speakers is None:
+                speakers = not qwen
             language_given = language is not None
             selected_language = language if language_given else ("zh" if qwen or qwen_meeting else "auto")
             options = ["-p", prompt] if prompt else []
@@ -438,28 +440,53 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Share authorized ASR transcripts and file tasks over MCP stdio.")
+    entry = os.environ.pop("ASR_AGENT_ENTRY", "")
+    command = f"asr-tool {entry}" if entry in ("mcp", "serve") else None
+    parser = argparse.ArgumentParser(
+        prog=command,
+        description="Share selected recordings and transcripts over MCP stdio or local HTTP.",
+        epilog=(f"Example: {command} --audio meeting.m4a" if command else None),
+    )
     parser.add_argument("transcript", type=Path, nargs="*", help="CLI JSON or desktop .asr.json")
-    parser.add_argument("--asr", type=Path, help="path to the macOS asr-tool executable for tasks")
+    parser.add_argument("--http", action="store_true",
+                        help=argparse.SUPPRESS if command else "serve MCP at /mcp and JSON at /v1 on loopback")
+    parser.add_argument("--port", type=int, help=argparse.SUPPRESS if entry == "mcp" else "HTTP port (default 8765). Set ASR_HTTP_TOKEN first")
+    parser.add_argument("--read-only", action="store_true", help="only read saved transcripts and matching audio")
+    parser.add_argument("--asr", type=Path, help=argparse.SUPPRESS if command else "path to the macOS asr-tool executable for tasks")
     parser.add_argument("--audio", type=Path, action="append", default=[],
-                        help="authorize a recording for playback and, with --asr, task submission")
+                        help="authorize a recording for playback and optional task submission")
+    parser.add_argument("--inbox", type=Path, help="authorize current and future media files directly in this folder")
     parser.add_argument("--task", action="append", default=[], help="authorize an existing task and its retries")
     parser.add_argument("--correction-helper", type=Path, help="path to the macOS ASRDictation executable for local correction")
     args = parser.parse_args()
-    if not (args.transcript or args.audio or args.task):
-        parser.error("Supply a transcript, authorized recording, or task ID.")
+    token = os.environ.pop("ASR_HTTP_TOKEN", "")
+    if args.http:
+        if not (token.isascii() and token.isprintable() and " " not in token and len(token) >= 32):
+            parser.error("Set ASR_HTTP_TOKEN to a random token of at least 32 ASCII characters without spaces.")
+        if args.port is not None and not 1 <= args.port <= 65535:
+            parser.error("Choose a port in 1..65535.")
+    elif args.port is not None:
+        parser.error("--port requires HTTP mode.")
+    if args.read_only:
+        if not args.transcript or args.task or args.correction_helper:
+            parser.error("--read-only requires a transcript without task or correction options.")
+        args.asr = None
+    if args.inbox and (not args.asr or not args.inbox.is_dir() or args.inbox.is_symlink()):
+        parser.error("--inbox requires a local directory and enabled file tasks.")
+    if not (args.transcript or args.audio or args.task or args.inbox):
+        parser.error("Supply a transcript, --audio FILE, --inbox DIR or --task ID.")
     tasks = None
     if not all(path.is_file() for path in args.audio):
         parser.error("--audio requires a regular local file.")
     paths = list(dict.fromkeys(path.resolve() for path in args.audio))
     if paths and not args.transcript and not args.asr:
         parser.error("Supply a transcript or --asr to use authorized recordings.")
-    if args.task or (paths and args.asr):
+    if args.task or args.inbox or (paths and args.asr):
         if not args.asr or not args.asr.is_file() or not os.access(args.asr, os.X_OK):
             parser.error("Task tools require --asr with a macOS asr-tool executable.")
         if not all(TASK_ID.fullmatch(task_id) for task_id in args.task):
             parser.error("--task requires a native file task ID.")
-        tasks = FileTasks(args.asr.resolve(), paths, args.task)
+        tasks = FileTasks(args.asr.resolve(), paths, args.task, args.inbox.resolve() if args.inbox else None)
     correction_helper = args.correction_helper
     if correction_helper is not None:
         if tasks is None or not correction_helper.is_file() or not os.access(correction_helper, os.X_OK):
@@ -495,7 +522,8 @@ def main():
                             paragraph_count=len(transcript.paragraphs)), transcript,
         ))
 
-    server = FastMCP("asr-tool", lifespan=tasks.lifespan if tasks else None)
+    server = FastMCP("asr-tool", lifespan=tasks.lifespan if tasks and not args.http else None,
+                     stateless_http=args.http, json_response=args.http, host="127.0.0.1")
     playback = ParagraphPlayback()
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
@@ -523,8 +551,9 @@ def main():
         _, transcript = documents[document_id]
         return transcript_page(document_id, transcript, start, query)
 
-    if paths:
-        recordings = tasks.recordings if tasks else {str(i): path for i, path in enumerate(paths, 1)}
+    if paths or args.inbox:
+        def available():
+            return tasks.recordings if tasks else {str(i): path for i, path in enumerate(paths, 1)}
 
         @server.tool(annotations=read_only)
         async def list_recordings(include_sha256: bool = False) -> RecordingListing:
@@ -533,6 +562,7 @@ def main():
             Skip fingerprint_unavailable entries. Playback always verifies the file again.
             """
             entries = []
+            recordings = available()
             for key, path in recordings.items():
                 entry = RecordingEntry(recording_id=key, name=path.name)
                 if include_sha256:
@@ -544,7 +574,7 @@ def main():
                 entries.append(entry)
             return RecordingListing(recordings=entries)
 
-    if paths and documents:
+    if (paths or args.inbox) and documents:
         @server.tool(annotations=read_only, structured_output=False)
         async def read_transcript_audio(document_id: str, recording_id: str, paragraph_id: int,
                                         include_context: bool = False, fact_index: int | None = None) -> list[AudioContent]:
@@ -554,14 +584,20 @@ def main():
             """
             if document_id not in documents:
                 raise ToolError("Unknown transcript. Use list_transcripts for authorized document IDs.")
-            recording = authorized_recording(recordings, recording_id)
+            recording = authorized_recording(available(), recording_id)
             _, snapshot = documents[document_id]
             return [await playback.read(snapshot.model_dump_json().encode(), recording,
                                         paragraph_id, include_context, fact_index)]
 
     if tasks:
         add_task_tools(server, tasks, read_only, correction_helper, playback)
-    server.run(transport="stdio")
+    if args.http:
+        import uvicorn
+        from .http_api import create_app
+        uvicorn.run(create_app(server, tasks, token, bool(paths or args.inbox)), host="127.0.0.1", port=args.port or 8765,
+                    proxy_headers=False, access_log=False, ws="none")
+    else:
+        server.run(transport="stdio")
 
 
 if __name__ == "__main__":

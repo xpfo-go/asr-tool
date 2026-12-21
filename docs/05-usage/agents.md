@@ -1,0 +1,113 @@
+# Codex 和 Claude Code 接入指南
+
+[快速开始](../../README.md#快速开始) · [HTTP 服务](http.md) · [CLI](cli.md) · [MCP 数据格式](../03-design/01-runtime-contracts.md#mcp-读取稿件)
+
+## 选择 Skill 还是 MCP
+
+**Skill** 让 Agent 知道该用哪条命令。适合临时转写用户指定的音视频，权限取决于 Agent 的终端和工作区设置。
+
+**MCP** 提供可枚举的工具。适合限定可用录音、按任务查进度、查找原话和回听。客户端只需登记一次。若 Agent 同时有终端权限，MCP 的文件授权只约束 MCP 工具。
+
+## 安装和更新 Skill
+
+在仓库根目录先运行 `tools/dev build`。项目级安装只在当前仓库为选定客户端链接 [SKILL.md](../../SKILL.md)，源码更新后重开会话即可。
+
+| 使用范围 | 命令 |
+| --- | --- |
+| 当前项目的 Codex | `tools/dev skill codex` |
+| 当前项目的 Claude Code | `tools/dev skill claude` |
+| 当前项目的两个客户端 | `tools/dev skill codex claude` |
+
+如果要在多个项目使用，可以用当前源码里的 [安装脚本](../../install.sh) 安装 **GitHub 已发布版本**。脚本按发布标签获取 CLI 和 Skill，会检查 FFmpeg 和命令搜索路径。它不发布当前工作副本。下列命令任选一条。
+
+```bash
+bash install.sh --codex
+bash install.sh --claude
+bash install.sh --both
+bash install.sh --cli-only
+```
+
+执行 `asr-tool --version` 确认当前终端使用的版本。若需要本分支的 MCP 或 HTTP 功能，先执行 `export PATH="$(tools/dev path):$PATH"`，再用 `asr-tool mcp --help` 检查环境。
+
+## 注册本机 MCP
+
+以下命令适用于本分支 macOS CLI。先准备 uv 和 FFmpeg。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
+
+**先确定允许读取的内容**。下面以一份录音为例，录音和文件夹需要已存在。执行前换成实际文件名。注册命令使用绝对路径，切换工作目录后仍可使用。
+
+```bash
+asr="$(tools/dev path)/asr-tool"
+"$asr" mcp --help
+audio="$PWD/datasets/会议.m4a"
+```
+
+**Codex** 的注册会写入当前用户配置，其他项目也可能使用此服务。只想在特定项目使用时，注意控制授权范围。
+
+```bash
+codex mcp add asr -- "$asr" mcp --audio "$audio"
+codex mcp get asr
+```
+
+**Claude Code** 的 `local` 配置只对当前用户和项目生效。
+
+```bash
+claude mcp add --scope local --transport stdio asr -- "$asr" mcp --audio "$audio"
+claude mcp get asr
+```
+
+重开会话，请 Agent「调用 list_recordings，告诉我能看到哪些录音，先不转写」。能列出文件说明服务可用。模型会在第一次转写时自动准备。长录音可先用 `"$asr" models download transcription` 下载 Qwen 和对齐模型。
+
+## 只读查稿和多文件授权
+
+替换注册命令中 `mcp` 后面的参数即可。更改配置前先移除同名服务。
+
+| 想开放的内容 | 参数 |
+| --- | --- |
+| 已保存的 JSON，只查文字 | `--read-only "$PWD/datasets/meeting.json"` |
+| 已保存的 JSON 和对应原音，只查稿和回听 | `--read-only "$PWD/datasets/meeting.json" --audio "$audio"` |
+| 两份可提交的录音 | `--audio "$audio" --audio "$PWD/datasets/second.wav"` |
+| 专用录音目录 | `--inbox "$PWD/datasets/inbox"` |
+| 已有任务及其重试 | `--task TASK_ID` |
+
+`--inbox` 每次列举时刷新。目录顶层现有和以后加入的常见音视频都可提交。隐藏文件、子目录、符号链接不参与。将完整录音移入目录后再让 Agent 列举，按返回的 ID 调用。移出原音后，已生成的任务和稿件仍可在获授权的会话中查询。
+
+`--read-only` 需要 JSON，禁止提交和重试。普通 `--audio` 允许新建转写任务。只授权稿件时，Agent 仍能读到文字。远程 Agent 有可能将工具返回的内容发给它使用的模型服务。
+
+## Agent 如何取稿
+
+1. 已有 JSON 时用 `list_transcripts` 取 `document_id`，再调用 `read_transcript`。查指定内容可传 `query`。
+2. 新录音先调 `list_recordings`。选择对应的 `recording_id`，调用一次 `submit_file_task`。下面是中文原稿的参数，实际 ID 以列表为准。
+
+```json
+{"recording_id":"1","qwen":true}
+```
+
+3. 保存返回的 `id`，用 `file_task_status` 间隔查询。状态为 `succeeded` 后调用 `read_file_task`。一页最多 20 段，下一页把 `next_paragraph` 作为 `start`。字幕用 `read_file_task_subtitles`。
+4. 需要引用时附上时间和 `document_id#段落编号`。已授权原音时，可用 `read_file_task_audio` 或 `read_transcript_audio` 核对。取消用 `cancel_file_task`，重试用 `retry_file_task` 并保存新 ID。
+
+**会话结束**时，stdio 服务会停止其仍在执行的任务。已保存任务由同一任务库保留。重新连接后用 `--task` 明确授权已有任务。长时间运行或多个客户端共用时可选 [HTTP 服务](http.md)。
+
+## 取消授权
+
+从对应客户端移除配置后，关闭已连接的会话。已保存的转写结果会保留。
+
+```bash
+codex mcp remove asr
+claude mcp remove --scope local asr
+```
+
+## 模型什么时候占用内存
+
+下载把权重存入共享缓存。加载指推理进程把模型放进内存。多个入口可以复用磁盘上的权重，各推理进程分别占用内存。
+
+| 入口 | 空闲时 | 什么时候释放识别模型 |
+| --- | --- | --- |
+| Skill、单次 CLI、CLI 文件任务 | 无常驻 ASR 服务 | 文件处理完成或取消，推理进程退出 |
+| stdio MCP | 连接期间有 Python 服务 | 每个文件任务结束后。查稿、查询状态、按段取音无需加载 ASR |
+| HTTP 与 HTTP MCP | 服务进程持续监听，可缓存已读稿件和一小段回听音频 | 文件任务结束后。客户端断开后任务可继续运行 |
+| 实时 CLI `--live` | 只在命令运行期间保留流式模型和所选复核模型 | Ctrl-C 结束进程后 |
+| 文件转写 App | 打开窗口、阅读和回听无需常驻 ASR | 文件处理结束后 |
+| 听写 App | 引擎加载所选模型，等待下一次按键。关闭设置窗口仍在后台运行 | 退出应用或切换引擎时。松开右 Option 仅结束本次采音 |
+| 实时翻译管道 | 所选方向的翻译进程随管道运行 | 上游结束并处理完剩余译文后 |
+
+以上描述项目自身的进程。另行启动的 Ollama 等服务由各自的运行配置决定。

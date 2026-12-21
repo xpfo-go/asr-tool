@@ -69,14 +69,16 @@ ASR_OFFLINE=1 asr-tool models ensure transcription --offline
 
 ## Agent 访问
 
+[Codex 和 Claude Code 注册步骤](agents.md) · [HTTP API](http.md) · [内存与后台进程](agents.md#模型什么时候占用内存)
+
 把下面命令配置成 MCP 客户端的 stdio 服务。第一种只读已保存的稿件和原音。第二种还允许提交所列录音的转写任务。
 
 ```bash
-uv run --script src/agent.py build/user-data/meeting.asr.json --audio datasets/meeting.m4a
+asr-tool mcp --read-only build/user-data/meeting.asr.json --audio datasets/meeting.m4a
 ```
 
 ```bash
-build/releases/v3.0.0/asr-file mcp --audio datasets/meeting.m4a
+asr-tool mcp --audio datasets/meeting.m4a
 ```
 
 可以让 Agent「查找提到项目预算的段落，列出时间、发言人和原话」。`read_transcript` 和 `read_file_task` 接受 `query`。在桌面打开同一份 JSON，按 ⇧⌘G 粘贴定位码即可回听。参见[授权和原音匹配](macOS.md#共用本机文件版)及 [MCP 参数](../03-design/01-runtime-contracts.md#mcp-读取稿件)。

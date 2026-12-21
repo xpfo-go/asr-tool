@@ -2,37 +2,112 @@
 
 在 Mac 上把录音、视频和口述内容转成文字。打开会议稿，点时间戳就能听到原话。也可以让 Agent 搜索已授权的稿件，找出相关段落和对应的音频。
 
-[快速开始](#快速开始) · [工作原理](#工作原理) · [Benchmark](#benchmark) · [模型对比](#模型对比) · [项目对比](#项目对比) · [文档与贡献](#文档与贡献) · [参考项目与论文](#参考项目与论文) · [Acknowledgements](#acknowledgements) · [English](docs/05-usage/README_en.md)
-
-| 场景 | 入口 | 用法 |
-| --- | --- | --- |
-| 录音和视频 | ASR 文件转写 | 打开单声道或立体声文件，保存文字、JSON 稿件或 SRT、WebVTT 字幕 |
-| 多人会议 | 中文会议模式 | 按发言人查看段落，回听插话，核对数字和否定词 |
-| 实时听写 | ASR Dictation | 按住右 Option 说话，松开后将文字写入当前输入框 |
-| 自动化 | CLI 和 MCP | 提交任务、查询进度、检索稿件、按段落截取原音 |
+[Skill 安装](#1-安装-skill) · [MCP 接入](#2-让-agent-通过-mcp-调用) · [命令行](#3-本机-cli) · [HTTP](#4-http-服务) · [macOS App](#5-macos-app) · [Benchmark](#benchmark) · [模型对比](#模型对比) · [项目对比](#项目对比) · [文档与贡献](#文档与贡献) · [参考项目与论文](#参考项目与论文) · [Acknowledgements](#acknowledgements) · [English](docs/05-usage/README_en.md)
 
 ## 快速开始
 
-[3.0.0](docs/releases/v3.0.0.md) 从源码构建。桌面版需要 Apple Silicon、macOS 15 或更新版本、Xcode 命令行工具、Git 和 Python 3。下面用 Homebrew 安装其余工具。在仓库根目录运行。
+| 我想做什么 | 选择 | 模型什么时候加载 |
+| --- | --- | --- |
+| 给 Codex 或 Claude Code 一段录音，让它转成文字 | Skill | Agent 调用 CLI 时 |
+| 让 Agent 查稿、回听、提交任务 | 本机 MCP | 提交转写时，查稿无需加载 |
+| 在终端生成文字、JSON 或字幕 | CLI | 每次转写时 |
+| 让脚本或另一台电脑调用 Mac 上的识别能力 | HTTP 服务 | 服务保持运行，转写按需加载 |
+| 手动核对会议稿或随时口述 | macOS App | 文件版按需加载，听写版后台待命 |
 
-```bash
-brew install cmake ffmpeg uv
-tools/dev doctor
-tools/dev package
-open "build/releases/v3.0.0/ASR 文件转写.app"
-```
+### 1. 安装 Skill
 
-选择一段录音。普通话和中文夹英文选「中文与混说」，英文为主选「英文为主」。转写完成后，点击段落时间戳回听。保留 JSON 和原音，下次可以从「打开会议稿」继续核对。
-
-首次使用会下载缺少的模型，之后各版本共用缓存。识别在本机完成。听写的联网纠错默认关闭，开启后会将待纠错文字发送给所选服务。离线使用前请先[准备模型和依赖](docs/05-usage/cli.md#模型)。
-
-### 安装公开版 CLI 和 Skill
-
-如果只需要 GitHub 上已发布的命令行工具和 Agent Skill，可以使用安装脚本。它获取最新公开版本。当前 3.0.0 桌面版请按上方步骤从源码构建。
+**使用 GitHub 公开版**，在终端运行安装脚本，选择 Codex 或 Claude Code。脚本同时安装共享 CLI。安装后重开终端和 Agent 会话。
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
+
+**使用本分支的 3.0.0**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下面的 MCP 和 HTTP 示例使用本分支新入口，尚未随公开版发布。
+
+```bash
+brew install cmake ffmpeg uv
+tools/dev build
+export PATH="$(tools/dev path):$PATH"
+tools/dev skill codex claude
+```
+
+只装一个就用 `tools/dev skill codex` 或 `tools/dev skill claude`。项目级 Skill 在本仓库内生效。只用 MCP、CLI 或 HTTP 可以跳过最后一行。新终端需重新执行上面的 `export PATH`。
+
+把录音放到 `datasets/会议.m4a`，在本仓库打开新会话试试。
+
+- Codex　`$asr-tool 请把 datasets/会议.m4a 转成中文稿，保留英文术语。`
+- Claude Code　`/asr-tool 把 datasets/会议.m4a 转成 SRT 字幕。`
+
+### 2. 让 Agent 通过 MCP 调用
+
+不用安装 Skill。先创建一个专门放授权录音的目录，再按客户端选一条注册命令。客户端会自动启动和停止 stdio 服务。首次运行 `mcp --help` 会用 uv 准备依赖。
+
+```bash
+mkdir -p datasets/inbox
+asr-tool mcp --help
+```
+
+**Codex**
+
+```bash
+codex mcp add asr -- "$(command -v asr-tool)" mcp --inbox "$PWD/datasets/inbox"
+```
+
+**Claude Code**
+
+```bash
+claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" mcp --inbox "$PWD/datasets/inbox"
+```
+
+把录音放进 `datasets/inbox/` 后，告诉 Agent「列出可用录音，转写今天的中文会议，找出涉及预算的原话并附上时间」。以后放入的新录音也会开放给该客户端。只授权一份时，把 `--inbox` 和目录换成 `--audio "$PWD/datasets/会议.m4a"`。[只读查稿、取消授权和工具参数](docs/05-usage/agents.md)
+
+### 3. 本机 CLI
+
+```bash
+asr-tool "datasets/会议.m4a" --no-speakers
+asr-tool "datasets/会议.m4a" -o "datasets/会议.srt"
+```
+
+第一条用 Whisper 在录音旁生成 TXT，第二条独立转写并生成字幕。要使用下方 Benchmark 中的 Qwen 文件流程，运行以下命令。将 `TASK_ID` 换成返回的任务编号。
+
+```bash
+asr-tool task run "datasets/会议.m4a" --qwen -l zh --progress
+asr-tool task result TASK_ID > datasets/meeting.json
+```
+
+中文夹英文用 `zh`，英文为主用 `auto`。实时麦克风转写用 `asr-tool --live`，按 Ctrl-C 停止。[CLI 参数和模型准备](docs/05-usage/cli.md)
+
+### 4. HTTP 服务
+
+在同一个终端生成临时令牌并启动服务，等看到启动完成提示后再查询。服务仅监听本机，`/v1` 提供 JSON API，`/mcp` 提供 Streamable HTTP。
+
+```bash
+export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
+asr-tool serve --audio "$PWD/datasets/会议.m4a" &
+asr_pid=$!
+```
+
+```bash
+base=http://127.0.0.1:8765
+curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" "$base/v1/recordings"
+curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"recording_id":"1","mode":"qwen"}' "$base/v1/tasks"
+```
+
+第二条请求会提交一份转写任务，返回任务编号。完成后执行 `kill "$asr_pid"` 停止服务。完整的[提交、查进度、取稿和远程连接示例](docs/05-usage/http.md)也适用于长期运行的 Mac。
+
+### 5. macOS App
+
+桌面版需要 macOS 15 或更新版本。在仓库根目录打包，已有交付目录时直接打开应用。
+
+```bash
+tools/dev package
+open "build/releases/v3.0.0/ASR 文件转写.app"
+```
+
+选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，按住右 Option 说话，松开定稿。[macOS 操作指南](docs/05-usage/macOS.md)
+
+识别在运行程序的机器上完成，各入口共用模型缓存。首次使用会下载缺少的权重。Agent 客户端会收到你请求的文字或音频。听写的联网纠错默认关闭。[各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
 
 ## 工作原理
 
@@ -74,7 +149,7 @@ Qwen 在这四份录音上分别少错 5、10、41、4 个字符，因此保留�
 
 ## 文档与贡献
 
-[macOS 操作](docs/05-usage/macOS.md) · [命令行与 Agent](docs/05-usage/cli.md) · [项目导览](docs/02-architecture/project.md) · [贡献指南](docs/09-contributing/CONTRIBUTING.md) · [全部文档](docs/Index.md)
+[Skill 与 MCP](docs/05-usage/agents.md) · [命令行](docs/05-usage/cli.md) · [HTTP API](docs/05-usage/http.md) · [macOS 操作](docs/05-usage/macOS.md) · [项目导览](docs/02-architecture/project.md) · [贡献指南](docs/09-contributing/CONTRIBUTING.md) · [全部文档](docs/Index.md)
 
 ## 参考项目与论文
 

@@ -12,6 +12,7 @@
 #include <whisper.h>
 #ifdef __APPLE__
 #include "src/apps/cli/file_task_command.hpp"
+#include "src/adapters/platform/runtime_paths.hpp"
 #include "src/contracts/native/source_sha256.hpp"
 #include "src/domains/models/x_asr_model.hpp"
 #include <fcntl.h>
@@ -47,6 +48,24 @@ namespace {
 static_assert(std::atomic<bool>::is_always_lock_free, "Signal cancellation requires a lock-free flag");
 std::atomic<bool> file_cancel_requested{false};
 
+int launch_agent(int argc, char* argv[]) {
+    const auto script = asr::runtime::model_resources() / "apps/mcp/launch.sh";
+    const auto binary = asr::runtime::executable_directory() / "asr-tool";
+    if (!std::filesystem::is_regular_file(script)) {
+        std::fprintf(stderr, "Missing MCP resources. Reinstall the complete CLI package.\n");
+        return 1;
+    }
+    std::vector<std::string> args{"bash", script.string(), "--asr", binary.string()};
+    if (std::string_view(argv[1]) == "serve") args.emplace_back("--http");
+    args.insert(args.end(), argv + 2, argv + argc);
+    std::vector<char*> command;
+    for (auto& argument : args) command.push_back(argument.data());
+    command.push_back(nullptr);
+    execv("/bin/bash", command.data());
+    std::perror("Launching MCP");
+    return 1;
+}
+
 void request_file_cancel(int) {
     file_cancel_requested.store(true, std::memory_order_relaxed);
 }
@@ -78,6 +97,11 @@ void print_help(const char* prog) {
                   "  --x-asr                  配合 --live 使用中英混说原稿模式，不加载 Whisper\n"
                   "  -v, --verbose             显示详细日志\n"
                   "  --no-speakers             仅转写，跳过说话人分析\n"
+#ifdef __APPLE__
+                  "  task run FILE --qwen       提交文件任务，另见 task --help\n"
+                  "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
+                  "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
+#endif
                   "  models list|status|download|verify|path|clean --dry-run\n"
                   "  --prepare-models          准备基础模型，缺失时自动下载\n"
                   "  -h, --help                显示帮助\n"
@@ -295,6 +319,8 @@ int run_live(const std::string& output_path, const std::string& language,
 int main(int argc, char* argv[]) try {
     if (argc >= 2 && std::string_view(argv[1]) == "models") return run_model_command(argc, argv);
 #ifdef __APPLE__
+    if (argc >= 2 && (std::string_view(argv[1]) == "mcp" || std::string_view(argv[1]) == "serve"))
+        return launch_agent(argc, argv);
     const std::string_view subcommand = argc >= 3 ? argv[2] : "";
     const bool pcm_child = subcommand == "_speaker-turns" || subcommand == "_bilingual-preview";
     if (argc >= 2 && std::string_view(argv[1]) == "task" &&

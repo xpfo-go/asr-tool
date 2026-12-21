@@ -9,6 +9,12 @@ metadata:
 
 用本地 `asr-tool` 转写，不上传录音。默认输出文本；会议需要检查说话人、时间戳或纠错记录时用 `json`，字幕用 `srt`/`vtt`。
 
+## 选择入口
+
+- 有已接入的 asr-tool MCP 时，先用 `list_transcripts` 或 `list_recordings` 查授权内容。用户只要查稿就直接检索，避免重复转写。找不到目标时说明需要授权哪个文件。
+- 直接调用 CLI 时，在本项目根目录优先用 `"$(tools/dev path)/asr-tool"` 运行已构建的版本。其他工作区用 PATH 中的 `asr-tool`。录音和输出路径用引号包住。
+- 使用 CLI 或 stdio MCP 无需另起 HTTP 服务。已有的 HTTP MCP 和 stdio 使用同一组工具。不要在聊天中索取服务令牌。
+
 ## 使用流程
 
 1. 文件转写使用用户提供的本地音频/视频路径；用户明确要求麦克风实时听写时使用 `--live`。
@@ -33,7 +39,7 @@ metadata:
 
 - CLI 保留任务 ID，确认 `task status ID` 为 `succeeded` 后用 `task result ID` 取 JSON，或加 `-f srt`、`-f vtt`。导出失败时不要交付残稿，恢复空间后用原 ID 再取。若任务状态是 `failed` 且错误码为 `result_storage_failed`，稿件未保存，恢复空间后用 `task retry ID` 从头重试并返回新 ID。`task cancel ID` 可取消。
 - 若返回 `incomplete_audio`，先确认录音已完整导出、传输完毕且磁盘空间充足。不要把残缺文件转码后当成完整录音。重新取得完整原音后，若文件内容已变，提交新任务。
-- MCP 用 `list_recordings` 查授权 ID，提交后用 `file_task_status` 和 `read_file_task` 取稿。已有稿用 `read_transcript`。按 `next_paragraph` 翻页。引用附上时间与 `document_id#段落编号`，关键事实按权限调用 `read_file_task_audio` 或 `read_transcript_audio` 核听。`speaker_hint` 仅供回听，不据此认定发言人。
+- MCP 用 `list_recordings` 查授权 ID，调用 `submit_file_task` 一次，保存返回的 `id`。用 `file_task_status` 查询，状态为 `succeeded` 时用 `read_file_task` 取稿，失败或取消时告知原因。已有稿用 `read_transcript`。按 `next_paragraph` 翻页。引用附上时间与 `document_id#段落编号`，关键事实按权限调用 `read_file_task_audio` 或 `read_transcript_audio` 核听。`speaker_hint` 仅供回听，不据此认定发言人。
 - 核对句首的否定、金额或人名时，若听不清开头，在段落取音请求中加 `include_context: true`，前后各多听最多 1.5 秒。不要与 `fact_index` 同传。相邻发言可能来自其他人，引用仍用原段落的时间和编号。
 
 ## 命令

@@ -22,6 +22,20 @@ assert_eq() {
 ASR_TOOL_INSTALL_SOURCE_ONLY=1 source "$script_path"
 ASR_TOOL_INSTALL_SOURCE_ONLY=1 bash < "$script_path" >/dev/null
 
+assert_eq "" "$(selected_skill_targets --cli-only)"
+assert_eq "Codex|root one/skills" "$(CODEX_HOME='root one' selected_skill_targets --codex)"
+assert_eq "Claude|root two/skills" "$(CLAUDE_CONFIG_DIR='root two' selected_skill_targets --claude)"
+assert_eq "2" "$(selected_skill_targets --both | grep -c '|')"
+if (selected_skill_targets --unknown) 2>/dev/null; then exit 1; fi
+(
+  resolve_latest_release_tag() { echo vtest; }
+  ensure_path_configuration() { :; }
+  ensure_ffmpeg() { :; }
+  install_or_update_binary() { echo 'CLI installed'; }
+  install_or_update_skill() { echo 'Unexpected skill'; exit 1; }
+  main --cli-only
+) | grep 'CLI installed' >/dev/null
+
 stdin_home="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-stdin-home.XXXXXX")"
 stdin_status=0
 stdin_output="$(HOME="$stdin_home" ASR_TOOL_RELEASE_TAG=vtest bash < "$script_path" 2>&1)" || stdin_status=$?

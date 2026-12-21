@@ -13,6 +13,12 @@ asr-tool 有两个常见工作流程。已有录音要能保存、检索和回�
 
 **举例**　Agent 搜到一句「预算没有调整」。要检查检索为何漏掉相邻段落，先看[查询规则](../../src/domains/transcripts/search.py)。若文字正确但听到别处的声音，再看[段落取音](../../src/domains/transcripts/paragraph_audio.py)和[桌面原音定位](../../src/apps/macos/Sources/DictationCore/Meetings/RecordingLocations.swift)。
 
+## 从 Agent 或 HTTP 提交任务
+
+[CLI](../../src/apps/cli/main.cpp) 通过[启动脚本](../../src/apps/mcp/launch.sh)进入同一套 [MCP 工具](../../src/apps/mcp/server.py)。stdio 由客户端启动，服务进程退出时停止其工作进程。HTTP 由用户启动，[JSON API](../../src/apps/mcp/http_api.py) 和 Streamable HTTP 共用一组授权。单个 HTTP 请求结束后，任务仍归服务进程管理。
+
+[录音与任务授权](../../src/apps/mcp/file_tasks.py)负责将 ID 映射到本机资源。服务不提前加载识别模型。转写时启动原生任务，取稿时读取已有结果。详见[生命周期表](../05-usage/agents.md#模型什么时候占用内存)。
+
 ## 从按键到文字
 
 [桌面应用](../../src/apps/macos/Sources/ASRDictation)处理快捷键和输入焦点。[桌面服务](../../src/apps/engine/desktop_service.cpp)连接采音与识别器，[听写规则](../../src/apps/macos/Sources/DictationCore/Dictation)决定何时定稿、写入哪个范围。复核时先确认用户仍在原输入框。排查延迟时，分别记录首次出现文字和松键后文字稳定的时间。

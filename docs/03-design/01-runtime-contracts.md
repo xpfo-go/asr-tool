@@ -75,6 +75,8 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 
 ### MCP 读取稿件
 
+macOS CLI 用 `asr-tool mcp` 启动 stdio，用 `asr-tool serve` 启动 [HTTP 和 MCP](../05-usage/http.md)。[授权参数](../05-usage/agents.md#只读查稿和多文件授权)决定可见的录音、稿件和任务。下文展示直接运行 Python 入口时的配置。
+
 以下示例将 MCP 客户端的工作目录设为仓库根目录，`command` 设为 `uv`，`args` 使用下面的数组。若客户端无法指定工作目录，请将相对路径展开为当前仓库内的完整路径。
 
 ```json

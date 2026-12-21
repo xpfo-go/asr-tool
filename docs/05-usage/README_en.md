@@ -4,28 +4,76 @@ Transcribe audio and video, dictate into the active text field, and replay the a
 
 [中文](../../README.md) · [Documentation](../Index.md) · [Contributing](../09-contributing/CONTRIBUTING.md)
 
-## Build and run
+## Quick start
 
-Version 3.0.0 targets Apple Silicon Macs running macOS 15 or later. Install the Xcode command line tools, Git and Python 3, then run these commands from the repository root.
+### 1. Codex and Claude Code Skills
 
-```bash
-brew install cmake ffmpeg uv
-tools/dev doctor
-tools/dev package
-open "build/releases/v3.0.0/ASR 文件转写.app"
-```
-
-Choose Chinese for Mandarin with occasional English, or automatic language detection for English recordings. Select a timestamp to replay the original audio. Save the JSON transcript and keep the original recording for later review. For dictation, launch `ASR Dictation.app` and hold right Option while speaking.
-
-Apps and CLI builds share a model cache. First use downloads missing files. Recognition runs locally. Optional online text correction sends text to the configured provider. Builds run inside the project use separate development settings and tasks.
-
-### Published CLI and Skill
-
-The installer fetches the latest public GitHub release. For the 3.0.0 desktop apps, use the source build above.
+For the latest public CLI and Skill, run the installer, select your client and start a new session.
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
+
+For this branch's new macOS MCP and HTTP commands, build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
+
+```bash
+brew install cmake ffmpeg uv
+tools/dev build
+export PATH="$(tools/dev path):$PATH"
+tools/dev skill codex claude
+```
+
+In a new session, try `$asr-tool Transcribe datasets/meeting.m4a` in Codex or `/asr-tool Transcribe datasets/meeting.m4a` in Claude Code.
+
+### 2. Local MCP
+
+Create a dedicated inbox and choose the registration command for your client. Media files added to this directory will also be available to the client. Replace `--inbox` and its directory with `--audio "$PWD/datasets/meeting.m4a"` to authorize one file.
+
+```bash
+mkdir -p datasets/inbox
+asr-tool mcp --help
+codex mcp add asr -- "$(command -v asr-tool)" mcp --inbox "$PWD/datasets/inbox"
+claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" mcp --inbox "$PWD/datasets/inbox"
+```
+
+The client manages the stdio process. Ask it to list recordings and transcribe one. See [permissions and tools](agents.md).
+
+### 3. CLI
+
+```bash
+asr-tool datasets/meeting.m4a --no-speakers
+asr-tool task run datasets/meeting.m4a --qwen -l auto --progress
+asr-tool task result TASK_ID > datasets/meeting.json
+```
+
+The first command writes a text file with Whisper. The second runs a separate Qwen task. Use its ID in the last command. Choose `zh` for Mandarin with occasional English and `auto` for English.
+
+### 4. HTTP
+
+```bash
+export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
+asr-tool serve --audio "$PWD/datasets/meeting.m4a" &
+asr_pid=$!
+```
+
+Once startup finishes, run this request in the same shell. Stop the service with `kill "$asr_pid"`.
+
+```bash
+curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" http://127.0.0.1:8765/v1/recordings
+```
+
+See [JSON API and Streamable HTTP MCP](http.md). Both services load speech models on demand and release them when the file task exits.
+
+### 5. macOS apps
+
+Desktop apps require macOS 15 or later.
+
+```bash
+tools/dev package
+open "build/releases/v3.0.0/ASR 文件转写.app"
+```
+
+Select a timestamp to replay the original audio. For dictation, launch `ASR Dictation.app` and hold right Option while speaking. The dictation engine stays ready in the background until you quit the app.
 
 ## Benchmark
 
