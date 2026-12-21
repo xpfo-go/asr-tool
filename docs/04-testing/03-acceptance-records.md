@@ -6,7 +6,7 @@
 
 在 M2 Pro、16 GB 上验证 `a8e7528` 的产品实现。按[入口测试](development.md#验证-agent-入口)追加 `--audio` 和 `--check-facts`，分别用 ASCEND spk12 ses4 混说和 AliMeeting M8004 单路开发录音。每份由 REST 与 HTTP MCP 各提交一次。四次任务均成功，CLI 原文与两种接口逐页一致，混说 34 段、会议 13 段，各有一段提示。另用只读稿验证 stdio、HTTP MCP 和 REST 均把候选说话人与原标签分开返回。详见[会议回听抽查及对照](../07-research/experiments/27-trusted.md)。
 
-**来源检查。** 历史研究归档中 RAMC 阶段的 53 条开发台账通过了 `split_guard.py --stage validation --prior` 的前置检查。该台账没有验证记录，不能启动最终验收。当前 `datasets/cases` 有 29 份开发、4 份控制和 7 份历史保留样本，后者均来自[已曝光](../../lab/validation/exposed_sources.json)的 ASCEND spk3、spk17，独立验证样本为零。本轮未用旧保留组跑盲测，也未更改参考稿。
+**来源检查。** 历史研究归档中 RAMC 阶段的 53 条开发台账曾通过 `split_guard.py` 的验证前置检查。该台账没有验证记录，不能启动最终验收。台账文件目前不在工作区，无法按文档中的历史命令重跑这项来源检查。当前 `datasets/cases` 有 29 份开发、4 份控制和 7 份历史保留样本，后者均来自[已曝光](../../lab/validation/exposed_sources.json)的 ASCEND spk3、spk17，独立验证样本为零。本轮未用旧保留组跑盲测，也未更改参考稿。
 
 以下按原记录顺序归档。历史命令、版本及结论均以当时为准。
 
