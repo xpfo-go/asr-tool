@@ -239,6 +239,7 @@ class ReplayTests(unittest.TestCase):
                         onsets_without_output=1, ends_without_text=0, resources=dict(peak_sampled_tree_rss_bytes=3))
         result = summary([sample(10, 1), sample(90, 3)])
         self.assertEqual(result["first_cer"], .04)
+        self.assertEqual((result["final_errors"], result["reference_characters"]), (4, 100))
         self.assertEqual(result["missed_onsets"], 2)
         self.assertIsNone(result["worst_final_p95"])
 
@@ -256,6 +257,8 @@ class ReplayTests(unittest.TestCase):
             rows = [dict(id="a", reference_sha256="same")]
             with (patch.object(streaming.sys, "platform", "darwin"),
                   patch.object(streaming.subprocess, "check_output", return_value=temp),
+                  patch.object(streaming, "hardware", side_effect=[{"memory_pressure": "normal"},
+                                                                {"memory_pressure": "warning"}, {}]),
                   patch.object(streaming.subprocess, "run"),
                   patch.object(streaming, "prepare_models", return_value=root) as prepare,
                   patch.object(evaluate, "checked_cases", return_value=([], {}, {"a": "same"})),
@@ -272,6 +275,11 @@ class ReplayTests(unittest.TestCase):
                 self.assertEqual(request.endpoint_ms, 800)
                 prepare.assert_called_once_with(root / "asr-tool", "x-asr")
                 self.assertTrue((root / "comparison.md").exists())
+                report = json.loads((root / "comparison.json").read_text())
+                self.assertEqual(report["references"], {"a": "same"})
+                model = report["models"]["x-asr"]
+                self.assertEqual(model["hardware_before"]["memory_pressure"], "normal")
+                self.assertEqual(model["hardware_after"]["memory_pressure"], "warning")
                 rows[0]["reference_sha256"] = "changed"
                 with self.assertRaisesRegex(ValueError, "selection changed"):
                     streaming.run(args, root)

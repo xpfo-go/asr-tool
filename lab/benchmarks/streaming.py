@@ -28,6 +28,8 @@ def summary(rows):
 
     changes = {r["id"]: r["final_cer"]["errors"] - r["provisional_cer"]["errors"] for r in rows}
     return dict(cases=len(rows), first_cer=rate("provisional_cer"), final_cer=rate("final_cer"),
+                final_errors=sum(r["final_cer"]["errors"] for r in rows),
+                reference_characters=sum(r["final_cer"]["length"] for r in rows),
                 first_wer=rate("provisional_wer"), final_wer=rate("final_wer"),
                 first_english_wer=rate("provisional_english"), final_english_wer=rate("final_english"),
                 review_error_delta=changes, improved=sum(d < 0 for d in changes.values()),
@@ -70,7 +72,21 @@ def markdown(result):
         for name, m in result["models"].items():
             lines.append("|" + "|".join([name, number(m["worst_endpoint_wait_p95"]), number(m["worst_post_cut_wait_p95"]),
                                          str(m["late_at_cut"]), str(m["late_after_cut"])]) + "|")
+    lines.extend(["", "以下设备为回放前的硬件快照。流式模型用 CPU，设备列表仅表示 Whisper 可用的后端。", "",
+                  "|首轮模型|定稿错误 / 参考字符|进程树峰值 MiB|逻辑 CPU|内存 GiB|回放前后内存压力|可用设备|",
+                  "|---|---:|---:|---:|---:|---|---|"])
+    for name, m in result["models"].items():
+        hw = m["hardware_before"]
+        memory = number(hw["memory_bytes"], 1 / 2**30)
+        devices = ", ".join(f"{d['backend']} ({d['name']})" for d in hw["devices"] if d["ready"])
+        pressure = f"{hw['memory_pressure']} → {m['hardware_after']['memory_pressure']}"
+        lines.append(f"|{name}|{m['final_errors']} / {m['reference_characters']}|{m['peak_rss_bytes']/2**20:.1f}"
+                     f"|{hw['logical_cpus']}|{memory}|{pressure}|{devices}|")
     return "\n".join(lines) + "\n"
+
+
+def hardware(binary):
+    return json.loads(subprocess.check_output([binary, "hardware"], text=True))
 
 
 def run(args, output):
@@ -103,15 +119,16 @@ def run(args, output):
         view = prepare_models(binary, "stream" if name == "zipformer" else "x-asr")
     folders = {"zipformer": view / "native" / MODELS["stream"]["folder"], "x-asr": view / "x-asr"}
     result = dict(paced=not args.unpaced, continuous=not args.restart, review=args.review, endpoint_ms=args.endpoint_ms,
-                  sentence_endpoints=sentences, models={})
+                  sentence_endpoints=sentences, references=identities, models={})
     for name in names:
         print(name, flush=True)
+        before = hardware(binary)
         rows = live_evaluate.run(Namespace(label=name, report_root=output, cases=pattern, stream=name,
             binary=build / "live_replay_candidate", model_dir=view / "native", stream_model_dir=folders[name],
             sentence_endpoints=sentences, review=args.review, endpoint_ms=args.endpoint_ms, unpaced=args.unpaced, continuous=not args.restart, prompt="", quiet=True))
         if {r["id"]: r["reference_sha256"] for r in rows} != identities:
             raise ValueError("Streaming case selection changed")
-        result["models"][name] = summary(rows)
+        result["models"][name] = dict(summary(rows), hardware_before=before, hardware_after=hardware(binary))
     report = json.dumps(result, indent=2, allow_nan=False)
     (output / "comparison.json").write_text(report + "\n")
     (output / "comparison.md").write_text(("附加句末断句已开启。\n\n" if sentences else "") + markdown(result))
