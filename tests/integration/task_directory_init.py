@@ -20,7 +20,7 @@ def run_unknown_task(binary, environment, task_directory):
     if process.returncode != 4 or "Unknown task ID" not in process.stderr:
         raise AssertionError((process.returncode, process.stdout, process.stderr))
     mode = stat.S_IMODE(task_directory.stat().st_mode)
-    if mode != 0o700 or task_directory.stat().st_uid != os.getuid():
+    if os.name != "nt" and (mode != 0o700 or task_directory.stat().st_uid != os.getuid()):
         raise AssertionError((oct(mode), task_directory.stat().st_uid, os.getuid()))
     if not task_directory.is_dir():
         raise AssertionError("Task directory was not created")
@@ -86,6 +86,9 @@ def verify(binary):
         environment = dict(os.environ, ASR_TASK_DIRECTORY=str(task_directory))
         run_unknown_task(binary, environment, task_directory)
 
+        if os.name == "nt":
+            assert (task_directory / "tasks.sqlite3").is_file()
+            return
         _check_default_directories(binary, directory)
 
         permissive_directory = Path(directory) / "shared task directory"

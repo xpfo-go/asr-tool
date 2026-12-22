@@ -4,8 +4,10 @@
 #include <future>
 #include <iostream>
 #include <stdexcept>
+#ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace {
 using namespace asr::tasks;
@@ -28,6 +30,9 @@ void recover_after_worker_exit(const std::filesystem::path& db) {
         check(submitter.queued() == std::vector<std::string>{running, queued[0], queued[1]},
               "queue order must match submission order");
     }
+#ifdef _WIN32
+    check(FileTaskStore(db).start(running, settings), "start worker fixture");
+#else
     const pid_t pid = fork();
     check(pid >= 0, "could not start worker fixture");
     if (pid == 0) {
@@ -38,6 +43,7 @@ void recover_after_worker_exit(const std::filesystem::path& db) {
     check(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
           "worker must exit without unwinding an active attempt");
 
+#endif
     FileTaskStore restarted(db);
     const auto recovered = restarted.find(running);
     check(recovered && recovered->state == FileTaskState::Running, "an unclean exit must leave the attempt recorded");
@@ -145,6 +151,12 @@ void exercise(const std::filesystem::path& db) {
 int main() try {
     const TemporaryDirectory work(std::filesystem::temp_directory_path());
     recover_after_worker_exit(work.path() / "recovery.sqlite3");
+    FileTaskStore store(":memory:");
+    const auto id = store.submit({"sample.wav", request.source_sha256,
+                                  R"({"qwen":true,"transformers":true,"speakers":false})"});
+    check(store.cancel(id), "cancel portable worker");
+    const auto retry = store.retry(id, request.source_sha256);
+    check(retry && store.find(*retry)->transformers, "retry must preserve the selected runtime");
     exercise(work.path() / "tasks.sqlite3");
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

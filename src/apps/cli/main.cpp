@@ -19,8 +19,12 @@
 #ifdef __APPLE__
 #include "src/domains/models/x_asr_model.hpp"
 #endif
+#ifdef _WIN32
+#include "src/adapters/platform/windows_process.hpp"
+#else
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 #endif
 
 #include <cstdio>
@@ -53,6 +57,21 @@ static_assert(std::atomic<bool>::is_always_lock_free, "Signal cancellation requi
 std::atomic<bool> file_cancel_requested{false};
 
 int launch_agent(int argc, char* argv[]) {
+#ifdef _WIN32
+    const bool http = std::string_view(argv[1]) == "serve";
+    _putenv_s("ASR_AGENT_ENTRY", http ? "serve" : "mcp");
+    _putenv_s("PYTHONUTF8", "1");
+    _putenv_s("PYTHONDONTWRITEBYTECODE", "1");
+    for (const char* name : {"ASR_OFFLINE", "HF_HUB_OFFLINE"}) {
+        if (const auto* value = std::getenv(name); value && std::string_view(value) == "1")
+            _putenv_s("UV_OFFLINE", "1");
+    }
+    std::vector<std::filesystem::path> args{"uv", "run", "--script",
+        asr::runtime::model_resources() / "agent.py", "--asr", asr::runtime::executable_path()};
+    if (http) args.emplace_back("--http");
+    for (int i = 2; i < argc; ++i) args.push_back(std::filesystem::u8path(argv[i]));
+    return asr::windows::Process(args).wait().value();
+#else
     const auto script = asr::runtime::model_resources() / "apps/mcp/launch.sh";
     const auto binary = asr::runtime::executable_path();
     if (!std::filesystem::is_regular_file(script)) {
@@ -68,6 +87,7 @@ int launch_agent(int argc, char* argv[]) {
     execv("/bin/bash", command.data());
     std::perror("Launching MCP");
     return 1;
+#endif
 }
 
 void request_file_cancel(int) {
@@ -76,17 +96,23 @@ void request_file_cancel(int) {
 
 #endif
 
+#ifdef __APPLE__
 volatile std::sig_atomic_t live_stop_requested = 0;
 
 void request_live_stop(int) {
     live_stop_requested = 1;
 }
+#endif
 
 void print_help(const char* prog) {
     (void)fprintf(stderr,
                   "用法: %s [选项] <输入文件>\n"
+#ifdef __APPLE__
                   "       %s --live [选项]\n\n"
-                  "将音频/视频文件转写为文字，或从本机麦克风实时转写\n\n"
+#else
+                  "       %s task run FILE [选项]\n\n"
+#endif
+                  "将音频或视频文件转写为文字和字幕\n\n"
                   "常用: asr-tool meeting.mp4 -p \"项目名、术语\"\n"
                   "      asr-tool meeting.mp4 -o meeting.json\n\n"
                   "参数:\n"
@@ -109,13 +135,14 @@ void print_help(const char* prog) {
                   "  --whisper                显式使用 Whisper，术语、其他语言或 -m 自动选用\n"
                   "  --meeting --review  中文会议，核对事实和说话人，输出 JSON\n"
 #elif defined(ASR_FILE_TASKS)
-                  "  --whisper                Linux 默认使用 Whisper\n"
+                  "  --qwen | --whisper       Qwen3-ASR (Transformers) 或 Whisper\n"
 #endif
 #ifdef ASR_FILE_TASKS
                   "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
                   "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
+                  "  models plan portable     查看 Transformers 将使用的模型和设备\n"
                   "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
                   "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"
                   "  doctor [功能]             检查本机模型与运行环境，输出 JSON\n"
@@ -396,9 +423,11 @@ int main(int argc, char* argv[]) try {
         }
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
         } else if (arg == "--qwen") {
             options.qwen = true;
+#endif
+#ifdef __APPLE__
         } else if (arg == "--qwen-meeting" || arg == "--meeting") {
             options.meeting = true;
         } else if (arg == "--review") {
@@ -463,7 +492,7 @@ int main(int argc, char* argv[]) try {
         options.no_speakers = !speakers;
         options.whisper = options.whisper || !model_dir.empty();
         options.prompt = prompt;
-        options.select_default();
+        asr::tasks::select_file_engine(options);
         if (const auto error = options.error([](const char* code) { return whisper_lang_id(code) >= 0; })) {
             std::fprintf(stderr, "[ERROR] %s\n", error->c_str());
             return 1;
@@ -653,6 +682,9 @@ int main(int argc, char* argv[]) try {
 #ifdef ASR_FILE_TASKS
     std::signal(SIGINT, request_file_cancel);
     std::signal(SIGTERM, request_file_cancel);
+#ifdef _WIN32
+    cancelled = [] { return file_cancel_requested.load(std::memory_order_relaxed); };
+#else
     // A task worker retains the lease after its controller dies until cancellation completes.
     pid_t task_parent = 0;
     if (const char* value = std::getenv("ASR_INTERNAL_TASK_PARENT_PID")) {
@@ -668,8 +700,9 @@ int main(int argc, char* argv[]) try {
         return file_cancel_requested.load(std::memory_order_relaxed) ||
                (task_parent != 0 && getppid() != task_parent);
     };
+#endif
     if (options.qwen || options.meeting) {
-        std::printf("[INFO] Qwen3-ASR 1.7B 8-bit (%s)\n", options.effective_language().c_str());
+        std::printf("[INFO] Qwen3-ASR (%s)\n", options.effective_language().c_str());
         return asr::tasks::transcribe_to_file(input_path, options, format, output_path,
             automatic_output ? OutputDestination::NextAvailable : OutputDestination::Exact,
             source_sha256, cancelled);
@@ -737,7 +770,11 @@ int main(int argc, char* argv[]) try {
     TranscriptionProgressSink progress;
     std::filesystem::path scratch_directory;
 #ifdef ASR_FILE_TASKS
+#ifdef _WIN32
+    if (std::filesystem::u8path(output_path).filename() == "transcript.json") {
+#else
     if (task_parent != 0 && task_parent == getppid()) {
+#endif
         progress = asr::tasks::task_progress_sink(output_path);
         // Keep worker PCM under the controller's staging directory so a
         // forced cancellation can remove it even if the worker cannot unwind.

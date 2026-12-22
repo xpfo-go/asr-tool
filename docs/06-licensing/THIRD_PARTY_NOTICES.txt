@@ -1,7 +1,9 @@
 asr-tool third-party licenses and notices
 
 Native dependencies and separately downloaded meeting models are listed below.
-Source URLs and model preparation details: docs/THIRD_PARTY.md in the repository.
+Source URLs and model preparation details: docs/06-licensing/components.md in the repository.
+Windows includes SQLite 3.50.4 (public domain, https://sqlite.org/copyright.html).
+The Qwen3-ASR Transformers checkpoints are downloaded separately under Apache-2.0.
 
 The bundled English streaming vocabulary is derived from the Apache-2.0
 Zengwei/icefall-asr-librispeech-streaming-zipformer-2023-05-17 model,

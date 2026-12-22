@@ -1,6 +1,8 @@
 find_package(Threads REQUIRED)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME portable_qwen COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/portable_qwen_test.py")
     add_test(NAME cli_model_output COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/cli_model_output.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
     set_tests_properties(cli_model_output PROPERTIES TIMEOUT 30)
@@ -13,7 +15,7 @@ endif()
 if(TARGET asr_file_tasks)
     add_executable(file_task_store_test src/domains/jobs/tests/file_task_store_test.cpp)
     target_link_libraries(file_task_store_test PRIVATE asr_file_tasks Threads::Threads)
-    target_compile_options(file_task_store_test PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(file_task_store_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -Wpedantic>)
     add_test(NAME file_task_store COMMAND file_task_store_test)
     set_tests_properties(file_task_store PROPERTIES TIMEOUT 20)
     if(APPLE AND Python3_Interpreter_FOUND)
@@ -37,6 +39,9 @@ if(TARGET asr_file_tasks)
         add_test(NAME task_directory_init COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/task_directory_init.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
         set_tests_properties(task_directory_init PROPERTIES TIMEOUT 10)
+        add_test(NAME portable_task_retry COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/portable_task_retry.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
+        set_tests_properties(portable_task_retry PROPERTIES TIMEOUT 60)
     endif()
 endif()
 foreach(tool IN ITEMS curl unzip)

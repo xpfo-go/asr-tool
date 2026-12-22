@@ -160,8 +160,9 @@ class Transcript(BaseModel):
 
     def qwen_language_mode(self) -> QwenLanguageMode | None:
         settings = self.decoding_settings
-        if not (isinstance(self.model, str) and self.model.startswith("mlx-community/Qwen3-ASR-")
-                and isinstance(settings, dict) and settings.get("backend") == "mlx"):
+        if not (isinstance(self.model, str) and isinstance(settings, dict) and (
+                (self.model.startswith("mlx-community/Qwen3-ASR-") and settings.get("backend") == "mlx") or
+                (self.model.startswith("Qwen/Qwen3-ASR-") and settings.get("backend") == "transformers"))):
             return None
         language = settings.get("language")
         if isinstance(language, str):
@@ -324,17 +325,17 @@ def _add_submission_tool(server, tasks, write_local):
         qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False,
         check_speakers: bool = False, request_id: str | None = None
     ) -> TaskStatus:
-        """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
+        """Pass recording_id to use the host default. Qwen drafts omit speaker labels.
         Reuse request_id for the same submission after a lost response in this session.
-        Apple Silicon defaults to Qwen. Linux supports native Whisper only.
-        Use qwen_meeting=true for Qwen speaker labels.
+        Use qwen=true for Qwen on macOS, Windows or Linux.
+        Use qwen_meeting=true for Qwen speaker labels on Apple Silicon.
         A prompt, speakers=true alone or qwen=false selects Whisper (speakers on by default).
         Explicit Qwen modes require an empty prompt and support auto/zh/en.
         If a Qwen task omits language, it defaults to zh for Mandarin-led office recordings.
         Pass language=auto explicitly for English-led or unknown speech. Auto can translate Mandarin
         in mixed audio. Avoid zh for long English turns.
         With qwen only, zh-en checks English windows for lost Mandarin (slower, experimental).
-        Optional check_facts adds a second local ASR for number, unit, limit, negation and
+        On Apple Silicon, optional check_facts adds a second local ASR for number, unit, limit, negation and
         Chinese/English phrase disagreements.
         Optional check_speakers adds a full MOSS review for Chinese Qwen meetings only.
         Treat speaker_checks as unverified listening cues. Check warnings for skipped stages.
@@ -668,7 +669,8 @@ def main():
         import uvicorn
         from .http_api import create_app
         app = create_app(server, tasks, token, bool(paths or args.inbox), bool(documents))
-        uvicorn.run(app, host="127.0.0.1", port=args.port or 8765,
+        host = "0.0.0.0" if os.environ.get("ASR_CONTAINER_BIND") == "1" else "127.0.0.1"
+        uvicorn.run(app, host=host, port=args.port or 8765,
                     proxy_headers=False, access_log=False, ws="none")
     else:
         server.run(transport="stdio")

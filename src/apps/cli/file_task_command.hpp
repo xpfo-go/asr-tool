@@ -8,6 +8,8 @@
 
 namespace asr::tasks {
 
+void select_file_engine(FileOptions& options);
+
 int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                           const CancellationCheck& cancelled);
 

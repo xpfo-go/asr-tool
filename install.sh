@@ -558,7 +558,7 @@ remove_old_binary_payload() {
   mkdir -p "$install_dir"
 
   find "$install_dir" -maxdepth 1 -type f \
-    \( -name 'asr-tool' -o -name 'asr-tool.exe' -o \
+    \( -name 'asr-tool' -o -name 'asr-tool.exe' -o -name 'asr_windows_dictation.exe' -o \
        -name 'libwhisper*.so*' -o -name 'libggml*.so*' -o \
        -name 'libsherpa-onnx*.so*' -o -name 'libonnxruntime*.so*' -o \
        -name 'sherpa-onnx*.dll' -o -name 'onnxruntime*.dll' -o \

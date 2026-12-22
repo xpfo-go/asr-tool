@@ -105,7 +105,7 @@ struct FileTaskStore::Impl {
 
     explicit Impl(const std::filesystem::path& path) {
         sqlite3* db = nullptr;
-        const int status = sqlite3_open_v2(path.c_str(), &db,
+        const int status = sqlite3_open_v2(path.u8string().c_str(), &db,
                                            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
         connection.reset(db);
         require_ok(db, status);
@@ -157,14 +157,15 @@ std::optional<FileTask> FileTaskStore::find(const std::string& id) {
                coalesce(json_extract(options_json, '$.language'), 'auto'),
                coalesce(json_extract(options_json, '$.qwen'), 0),
                coalesce(json_extract(options_json, '$.check_facts'), 0),
-               coalesce(json_extract(options_json, '$.check_speakers'), 0)
+               coalesce(json_extract(options_json, '$.check_speakers'), 0),
+               coalesce(json_extract(options_json, '$.transformers'), 0)
         FROM file_tasks WHERE id = ?1
     )sql", {&id});
     if (!query.row()) return std::nullopt;
     return FileTask{query.text(0), query.optional_text(1), query.integer(2), parse_state(query.text(3)),
                     {query.text(4), query.text(5), query.text(6), query.text(9), query.text(11)},
                     query.optional_text(7), query.optional_text(8), query.integer(10) != 0, query.integer(12) != 0,
-                    query.integer(13) != 0, query.integer(14) != 0};
+                    query.integer(13) != 0, query.integer(14) != 0, query.integer(15) != 0};
 }
 
 std::vector<std::string> FileTaskStore::queued() {

@@ -2,6 +2,11 @@
 
 Models are downloaded separately on first use or during explicit preparation.
 The repository and application archives contain scripts and a [pinned registry](../../src/domains/models/registry/models.json).
+The official [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf) and
+[1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf) checkpoints use Apache-2.0.
+The portable worker installs [Transformers](https://github.com/huggingface/transformers)
+(Apache-2.0) and [PyTorch](https://github.com/pytorch/pytorch) (BSD-style license) separately.
+
 The model cards for the MLX Community [1.7B](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit),
 [0.6B](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit) and
 [forced aligner](https://huggingface.co/mlx-community/Qwen3-ForcedAligner-0.6B-8bit)
@@ -40,7 +45,7 @@ to the executable. All CLI archives include it. Both Mac apps carry a copy in Re
 ## Saved file tasks
 
 The macOS and Linux builds link the system [SQLite](https://sqlite.org/copyright.html)
-library (3.38 or later, public domain). Linux also uses the system libcrypto
+library (3.38 or later, public domain). Windows links SQLite 3.50.4 statically. Linux also uses the system libcrypto
 from [OpenSSL](https://openssl-library.org/source/license/) for recording
 fingerprints. Ubuntu 24.04 supplies OpenSSL 3 under Apache-2.0. These system
 libraries are not included in the CLI archives.

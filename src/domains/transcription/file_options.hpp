@@ -12,16 +12,20 @@ struct FileOptions {
     bool check_facts = false;
     bool check_speakers = false;
     bool whisper = false;
+    bool transformers = false;
     std::string prompt;
     std::optional<std::string> language;
 
     // Resolve only new submissions. A retry always uses the stored engine.
-    void select_default() {
+    void select_default(bool portable_available = false) {
 #if defined(__APPLE__) && defined(__aarch64__)
+        (void)portable_available;
+#else
+        if (!portable_available && language != "zh-en") return;
+#endif
         if (whisper || qwen || meeting || !prompt.empty()) return;
         if (!language || *language == "auto" || *language == "zh" ||
             *language == "en" || *language == "zh-en") qwen = true;
-#endif
     }
 
     std::string effective_language() const {
@@ -50,6 +54,7 @@ struct FileOptions {
         std::string value = meeting || (!qwen && !no_speakers)
             ? R"({"speakers":true)" : R"({"speakers":false)";
         if (meeting || qwen) value += R"(,"qwen":true)";
+        if (qwen && transformers) value += R"(,"transformers":true)";
         if (check_facts) value += R"(,"check_facts":true)";
         if (check_speakers) value += R"(,"check_speakers":true)";
         return value + "}";

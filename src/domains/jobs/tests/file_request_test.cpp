@@ -24,19 +24,28 @@ int main() {
 #else
     require(!draft.qwen);
 #endif
+    FileOptions portable;
+    portable.select_default(true);
+    require(portable.qwen && portable.effective_language() == "zh");
+    portable.transformers = true;
+    require(portable.settings_json() == R"({"speakers":false,"qwen":true,"transformers":true})");
+    FileOptions mixed;
+    mixed.language = "zh-en";
+    mixed.select_default(false);
+    require(mixed.qwen);
     FileOptions terms;
     terms.prompt = "SAP";
-    terms.select_default();
+    terms.select_default(true);
     require(!terms.qwen && terms.effective_language() == "auto");
     FileOptions native;
     native.whisper = true;
-    native.select_default();
+    native.select_default(true);
     require(!native.qwen && !native.error(supported));
     native.qwen = true;
     require(native.error(supported).has_value());
     FileOptions other;
     other.language = "ja";
-    other.select_default();
+    other.select_default(true);
     require(!other.qwen);
     FileOptions options;
     require(options.effective_language() == "auto");

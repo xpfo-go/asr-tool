@@ -1,4 +1,4 @@
-"""Exercise the built Mac CLI with the MCP SDK and an isolated task store."""
+"""Exercise the built CLI with the MCP SDK and an isolated task store."""
 
 import argparse
 import asyncio
@@ -152,7 +152,12 @@ async def _check_inbox(binary, env, folder, transcript):
             return {item["name"]: item["recording_id"] for item in response.json()["recordings"]}
 
         assert not await listing_ids()
-        (inbox / "hidden.wav").symlink_to(transcript)
+        try:
+            (inbox / "hidden.wav").symlink_to(transcript)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            print("Symlink fixture requires Windows Developer Mode or symlink privilege.")
         (inbox / "sub").mkdir()
         (inbox / "sub/nested.wav").touch()
         (inbox / "notes.md").touch()

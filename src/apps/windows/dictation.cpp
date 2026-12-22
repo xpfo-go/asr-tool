@@ -3,6 +3,7 @@
 #include <shellapi.h>
 
 #include "src/adapters/platform/windows_microphone.hpp"
+#include "src/adapters/platform/windows_focus.hpp"
 #include "src/adapters/recognition/zipformer/streaming.hpp"
 #include "src/domains/models/model_manager.hpp"
 
@@ -14,7 +15,9 @@
 
 namespace {
 constexpr UINT tray = WM_APP + 1, changed = WM_APP + 2, finished = WM_APP + 3;
-constexpr int toggle = 1, exit_app = 2;
+constexpr int toggle = 1, exit_app = 2, focus_input = 3;
+asr::windows::FocusTarget target;
+bool insert_enabled = true, failed = false;
 NOTIFYICONDATAW icon{};
 HWND output, button;
 std::unique_ptr<StreamingModel> model;
@@ -59,6 +62,7 @@ void listen(HWND window) {
         queue.finish();
     } catch (...) {
         std::lock_guard<std::mutex> guard(lock);
+        failed = true;
         preview = L"听写中断，请检查麦克风权限、设备和系统负载。";
     }
     PostMessageW(window, finished, 0, 0);
@@ -71,13 +75,17 @@ void show_preview() {
     SendMessageW(output, EM_SCROLLCARET, 0, 0);
 }
 
-void set_recording(HWND window) {
+void set_recording(HWND window, bool hotkey = false) {
     if (!model || quitting) return;
     if (recording) {
+        if (!hotkey) target = {};
         stopping = true;
         EnableWindow(button, FALSE);
         return;
     }
+    failed = false;
+    target = hotkey && insert_enabled ? asr::windows::FocusTarget::capture() : asr::windows::FocusTarget{};
+    if (target.valid() && !SetTimer(window, 2, 100, nullptr)) target = {};
     ShowWindow(window, SW_SHOWNOACTIVATE);
     SetWindowTextW(output, L"正在听…");
     SetWindowTextW(button, L"停止听写");
@@ -87,6 +95,7 @@ void set_recording(HWND window) {
     try { worker = std::thread(listen, window); }
     catch (...) {
         recording = false;
+        KillTimer(window, 2);
         SetWindowTextW(button, L"开始听写");
         SetWindowTextW(output, L"无法启动听写线程。");
     }
@@ -95,6 +104,13 @@ void set_recording(HWND window) {
 LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case WM_TIMER: {
+        if (w == 2) {
+            if (!target.unchanged()) {
+                target = {};
+                KillTimer(window, 2);
+            }
+            return 0;
+        }
         if (w != 1 || !loading.valid() ||
             loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
         KillTimer(window, 1);
@@ -106,13 +122,17 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
             return 0;
         }
         const bool registered = RegisterHotKey(window, toggle, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE);
-        SetWindowTextW(output, registered ? L"按 Ctrl + Alt + 空格开始或停止。可选中文字复制。" :
+        SetWindowTextW(output, registered ? L"按 Ctrl + Alt + 空格听写。标准输入框可直接写入，其他应用请从这里复制。" :
                                          L"快捷键被占用，请用下方按钮。");
         EnableWindow(button, TRUE);
         return 0;
     }
     case WM_COMMAND:
         if (LOWORD(w) == toggle) set_recording(window);
+        else if (LOWORD(w) == focus_input) {
+            insert_enabled = !insert_enabled;
+            target = {};
+        }
         else if (LOWORD(w) == exit_app) {
             quitting = true;
             if (recording) stopping = true;
@@ -120,7 +140,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_HOTKEY:
-        if (w == toggle) set_recording(window);
+        if (w == toggle) set_recording(window, true);
         return 0;
     case tray:
         if (l == WM_LBUTTONUP) { ShowWindow(window, SW_SHOW); SetForegroundWindow(window); }
@@ -129,6 +149,8 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
             GetCursorPos(&point);
             const auto menu = CreatePopupMenu();
             AppendMenuW(menu, model ? MF_STRING : MF_GRAYED, toggle, recording ? L"停止听写" : L"开始听写");
+            AppendMenuW(menu, MF_STRING | (insert_enabled ? MF_CHECKED : MF_UNCHECKED),
+                        focus_input, L"快捷键听写后写入标准输入框");
             AppendMenuW(menu, MF_STRING, exit_app, L"退出并卸载模型");
             SetForegroundWindow(window);
             TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, window, nullptr);
@@ -138,13 +160,17 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
     case changed: show_preview(); return 0;
     case finished:
         worker.join();
+        KillTimer(window, 2);
         recording = false;
+        if (!quitting && !failed) target.insert(preview);
+        target = {};
         if (quitting) { DestroyWindow(window); return 0; }
         show_preview();
         SetWindowTextW(button, L"开始听写");
         EnableWindow(button, TRUE);
         return 0;
     case WM_CLOSE:
+        target = {};
         if (recording) stopping = true;
         ShowWindow(window, SW_HIDE);
         return 0;

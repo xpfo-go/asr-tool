@@ -1,11 +1,11 @@
-"""Opt-in end-to-end check with a prepared native model and a speech recording."""
+"""Opt-in end-to-end check with a prepared native or Qwen model and a speech recording."""
 
 import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
-import select
+import concurrent.futures
 import socket
 import subprocess
 import sys
@@ -30,9 +30,13 @@ def _check_stdio_draft(binary, env, retry, page):
                 mcp.stdin.write((json.dumps(dict(jsonrpc="2.0", **msg)) + "\n").encode())
                 if "id" not in msg:
                     continue
-                if not select.select([mcp.stdout], [], [], 30)[0]:
-                    raise TimeoutError("No response from MCP")
-                reply = json.loads(mcp.stdout.readline())
+                with concurrent.futures.ThreadPoolExecutor(1) as reader:
+                    line = reader.submit(mcp.stdout.readline)
+                    try:
+                        reply = json.loads(line.result(timeout=30))
+                    except concurrent.futures.TimeoutError:
+                        mcp.kill()
+                        raise
                 if reply.get("id") != msg["id"] or "result" not in reply:
                     raise AssertionError("Unexpected MCP response")
             if reply["result"]["structuredContent"]["document_id"] != page["document_id"]:
@@ -67,7 +71,7 @@ def _http_client(port, token):
     return call
 
 
-def verify(binary, audio, directory):
+def verify(binary, audio, directory, mode="native"):
     token = secrets.token_hex(32)
     env = dict(os.environ, ASR_TASK_DIRECTORY=str(directory / "tasks"),
                ASR_OFFLINE="1", ASR_HTTP_TOKEN=token)
@@ -99,7 +103,7 @@ def verify(binary, audio, directory):
             raise TimeoutError("Server startup")
         recording, = call("recordings")["recordings"]
         call("tasks", {"recording_id": "unknown"}, expected=404)
-        payload = {"recording_id": recording["recording_id"], "mode": "native"}
+        payload = {"recording_id": recording["recording_id"], "mode": mode}
         first = call("tasks", payload, expected=202)["id"]
         call(f"tasks/{first}/cancel", {})
         if wait_for_task(first)["state"] != "cancelled":
@@ -109,6 +113,8 @@ def verify(binary, audio, directory):
         if completed["state"] != "succeeded" or completed["previous_id"] != first:
             raise AssertionError(completed)
         page = call(f"tasks/{retry}/result")
+        if mode == "qwen" and page["qwen_language_mode"] != "zh":
+            raise AssertionError("Missing Mandarin Qwen metadata")
         with audio.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if page["source"]["sha256"] != digest or not page["paragraphs"]:
@@ -130,4 +136,5 @@ def verify(binary, audio, directory):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        verify(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve(strict=True), Path(tmp))
+        verify(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve(strict=True), Path(tmp),
+               sys.argv[3] if len(sys.argv) > 3 else "native")

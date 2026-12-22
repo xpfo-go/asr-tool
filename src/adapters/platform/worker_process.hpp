@@ -5,6 +5,25 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#ifdef _WIN32
+#include "src/adapters/platform/windows_process.hpp"
+
+namespace asr::tasks {
+
+class WorkerLease {
+    windows::Handle file;
+public:
+    explicit WorkerLease(const std::filesystem::path& path)
+        : file(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                           FILE_FLAG_OPEN_REPARSE_POINT, nullptr)) {
+        if (file.get() == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_SHARING_VIOLATION) throw std::runtime_error("A file task is already executing");
+            windows::fail("Open task worker lease");
+        }
+    }
+};
+using Worker = windows::Process;
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -32,7 +51,10 @@ private:
     int fd_;
 };
 
+using Worker = pid_t;
+#endif
+
 bool worker_is_active(const std::filesystem::path& path);
-pid_t start_transcriber(std::vector<std::string> args, const WorkerLease& lease);
+Worker start_transcriber(std::vector<std::string> args, const WorkerLease& lease);
 
 }  // namespace asr::tasks

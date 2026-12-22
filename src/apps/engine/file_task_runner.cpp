@@ -18,11 +18,15 @@
 #include <system_error>
 #include <thread>
 #include <chrono>
+#ifdef _WIN32
+#include "src/adapters/platform/windows_task_directory.hpp"
+#else
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace asr::tasks {
 namespace {
@@ -38,6 +42,7 @@ std::filesystem::path require_safe_task_parent(const std::filesystem::path& pare
     const auto canonical = std::filesystem::canonical(parent, error);
     if (error) throw std::system_error(error, "Resolve task directory parent");
 
+#ifndef _WIN32
     auto check_directory = [](const std::filesystem::path& path) {
         struct stat info{};
         if (lstat(path.c_str(), &info) != 0 || !S_ISDIR(info.st_mode))
@@ -57,6 +62,7 @@ std::filesystem::path require_safe_task_parent(const std::filesystem::path& pare
         current /= component;
         check_directory(current);
     }
+#endif
     return canonical;
 }
 
@@ -89,11 +95,20 @@ void clean_staging(FileTaskStore& store, const std::filesystem::path& directory)
 
 std::filesystem::path task_directory() {
     std::filesystem::path directory;
+#ifdef _WIN32
+    if (const auto* configured = _wgetenv(L"ASR_TASK_DIRECTORY"); configured && *configured) {
+#else
     if (const auto* configured = std::getenv("ASR_TASK_DIRECTORY"); configured && *configured) {
+#endif
         directory = configured;
     } else if (const auto project = asr::runtime::development_root(); !project.empty()) {
         directory = project / "build/user-data/tasks";
     } else {
+#ifdef _WIN32
+        const auto* home = _wgetenv(L"LOCALAPPDATA");
+        if (!home || !*home) throw std::runtime_error("LOCALAPPDATA is unavailable");
+        directory = std::filesystem::path(home) / "asr-tool/tasks";
+#else
         const auto* home = std::getenv("HOME");
         if (!home || !*home) throw std::runtime_error("HOME is unavailable");
 #ifdef __APPLE__
@@ -102,6 +117,7 @@ std::filesystem::path task_directory() {
         const auto* data = std::getenv("XDG_DATA_HOME");
         directory = (data && *data && std::filesystem::path(data).is_absolute()
                     ? std::filesystem::path(data) : std::filesystem::path(home) / ".local/share") / "asr-tool";
+#endif
 #endif
     }
     if (!directory.is_absolute()) throw std::runtime_error("The task directory must be absolute");
@@ -119,12 +135,16 @@ std::filesystem::path task_directory() {
         if (error) throw std::system_error(error, "Inspect task directory parent");
         directory = require_safe_task_parent(parent) / name;
     }
+#ifdef _WIN32
+    windows::private_directory(directory);
+#else
     if (mkdir(directory.c_str(), 0700) != 0 && errno != EEXIST)
         throw std::system_error(errno, std::generic_category(), "Create private task directory");
     struct stat info{};
     if (lstat(directory.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
         info.st_uid != getuid() || (info.st_mode & 0077) != 0)
         throw std::runtime_error("The task directory must be private and owned by the current user");
+#endif
     return directory;
 }
 
@@ -209,8 +229,23 @@ std::filesystem::path resume_path(FileTaskStore& store, const std::filesystem::p
 
 std::vector<std::string> worker_arguments(const FileTask& task, const std::filesystem::path& target,
                                           const std::filesystem::path& checkpoint) {
-    const auto executable = asr::runtime::executable_path().string();
+    const auto executable = asr::runtime::executable_path().u8string();
     if (executable.empty()) throw std::runtime_error("Cannot locate the transcription executable");
+    if (task.qwen && task.transformers) {
+        const auto script = asr::runtime::model_resources() / "portable_qwen.py";
+#ifdef _WIN32
+        const auto python = "python";
+#else
+        const auto python = "python3";
+#endif
+        std::vector<std::string> args{python, "-X", "utf8", "-E", "-s", "-B", script.u8string(), executable,
+            task.request.source_path, "-o", target.u8string(), "--language", task.request.language};
+        if (!checkpoint.empty()) {
+            args.emplace_back("--checkpoint");
+            args.push_back(checkpoint.u8string());
+        }
+        return args;
+    }
     if (task.qwen) {
 #ifdef __APPLE__
         bool speakers = task.speakers;
@@ -245,7 +280,7 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
         }
         std::vector<std::string> args{"/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
                 python.string(), "-E", "-s", "-B", worker.string(), task.request.source_path,
-                "-m", (root / "model").string(), "-o", target.string(), "--language",
+                "-m", (root / "model").string(), "-o", target.u8string(), "--language",
                 task.request.language == "zh" ? "Chinese" : task.request.language == "en" ? "English" : "auto"};
         if (!checkpoint.empty() && std::filesystem::is_regular_file(root / "asr/window_resume.py")) {
             args.emplace_back("--checkpoint");
@@ -270,11 +305,10 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
         }
         return args;
 #else
-        (void)checkpoint;
-        return {};
+        throw std::logic_error("MLX requires macOS");
 #endif
     }
-    std::vector<std::string> args{executable, task.request.source_path, "--whisper", "-o", target.string()};
+    std::vector<std::string> args{executable, task.request.source_path, "--whisper", "-o", target.u8string()};
     if (!task.speakers) args.emplace_back("--no-speakers");
     if (!task.request.prompt.empty()) {
         args.emplace_back("-p");
@@ -287,7 +321,7 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
     return args;
 }
 
-int wait_for_worker(pid_t pid, FileTaskStore& store, const std::string& id,
+int wait_for_worker(Worker pid, FileTaskStore& store, const std::string& id,
                     const CancellationCheck& cancelled, const std::filesystem::path& progress_directory) {
     std::optional<TranscriptionProgress> last_progress;
     const auto emit_progress = [&](const FileTask& task) {
@@ -300,9 +334,17 @@ int wait_for_worker(pid_t pid, FileTaskStore& store, const std::string& id,
         }
     };
     std::optional<Clock::time_point> deadline;
+#ifndef _WIN32
     int status = 0;
+#endif
     try {
         while (true) {
+#ifdef _WIN32
+            if (const auto code = pid.wait(0)) {
+                if (!progress_directory.empty() && !cancelled()) emit_progress(store.find(id).value());
+                return *code;
+            }
+#else
             const auto waited = waitpid(pid, &status, WNOHANG);
             if (waited == pid) {
                 if (!progress_directory.empty() && !cancelled()) emit_progress(store.find(id).value());
@@ -312,23 +354,32 @@ int wait_for_worker(pid_t pid, FileTaskStore& store, const std::string& id,
                 if (errno == EINTR) continue;
                 throw std::system_error(errno, std::generic_category(), "Wait for transcription worker");
             }
+#endif
             if (!deadline) {
                 if (cancelled()) store.cancel(id);
                 const auto current = store.find(id).value();
                 if (current.state == FileTaskState::Cancelled) {
+#ifdef _WIN32
+                    pid.terminate();
+#else
                     kill(current.qwen ? -pid : pid, SIGTERM);
+#endif
                     deadline = Clock::now() + std::chrono::seconds(3);
                 } else {
                     emit_progress(current);
                 }
             } else if (Clock::now() >= *deadline) {
+#ifndef _WIN32
                 kill(-pid, SIGKILL);
+#endif
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
     } catch (...) {
+#ifndef _WIN32
         kill(-pid, SIGKILL);
         while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
+#endif
         throw;
     }
 }
@@ -375,7 +426,9 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
     }
     try {
         if (cancelled()) store.cancel(id);
-        if (store.start(id, task.qwen ? R"({"entry":"qwen-mlx","format":"json"})" :
+        const auto qwen_settings = task.transformers ? R"({"entry":"qwen-transformers","format":"json"})"
+                                                       : R"({"entry":"qwen-mlx","format":"json"})";
+        if (store.start(id, task.qwen ? qwen_settings :
                                        R"({"entry":"asr-tool","format":"json"})")) {
             TemporaryDirectory staging(directory);
             store.remember_staging(id, staging.path().filename().string());
@@ -388,8 +441,9 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
             if (cancelled() || status == 130) store.cancel(id);
             if (status == 0 && store.find(id).value().state == FileTaskState::Running) {
                 publish_draft(store, id, target);
+                std::error_code cleanup;
                 if (!checkpoint.empty() && store.find(id)->state == FileTaskState::Succeeded &&
-                    unlink(checkpoint.c_str()) != 0 && errno != ENOENT)
+                    !std::filesystem::remove(checkpoint, cleanup) && cleanup)
                     std::cerr << "[WARN] Could not remove completed task checkpoint\n";
             } else if (status != 0) {
                 store.fail(id, task.qwen && status == 3 ? "qwen_unavailable" :
@@ -456,7 +510,7 @@ int transcribe_to_file(const std::filesystem::path& input, const FileOptions& op
     TemporaryDirectory scratch(std::filesystem::temp_directory_path());
     WorkerLease lease(scratch.path() / "worker.lock");
     FileTaskStore store(":memory:");
-    const auto id = store.submit({source.string(), digest, options.settings_json(),
+    const auto id = store.submit({source.u8string(), digest, options.settings_json(),
                                   options.prompt, options.effective_language()});
     const auto status = execute(store, scratch.path(), id, lease, cancelled, false, true);
     if (status != 0) return status;
@@ -503,8 +557,7 @@ int run_file_task(const std::string& operation, const std::string& argument, con
         if (!task) throw std::runtime_error("Unknown task ID");
         const auto path = resume_path(store, directory, *task);
         if (path.empty()) throw std::runtime_error("Invalid task lineage");
-        if (unlink(path.c_str()) != 0 && errno != ENOENT)
-            throw std::system_error(errno, std::generic_category(), "Remove retry progress");
+        std::filesystem::remove(path);
         return 0;
     }
     if (run || operation == "retry") {
@@ -512,15 +565,15 @@ int run_file_task(const std::string& operation, const std::string& argument, con
         clean_staging(store, directory);
         store.mark_interrupted();
         if (run) {
-            const auto input = std::filesystem::canonical(argument);
+            const auto input = std::filesystem::canonical(std::filesystem::u8path(argument));
             const auto hash = checked_source(input, fingerprint, cancelled);
-            const FileTaskRequest request{input.string(), hash, options.settings_json(),
+            const FileTaskRequest request{input.u8string(), hash, options.settings_json(),
                                           options.prompt, options.effective_language()};
             return execute(store, directory, store.submit(request), lease, cancelled, stream_progress, false);
         }
         const auto original = store.find(argument);
         if (!original) throw std::runtime_error("Unknown task ID");
-        const auto hash = checked_source(original->request.source_path, fingerprint, cancelled);
+        const auto hash = checked_source(std::filesystem::u8path(original->request.source_path), fingerprint, cancelled);
         if (retire_unclaimed(*original, hash)) {
             // The exclusive lease proves that this command's predecessor is no longer running.
             // Retire its unclaimed attempt before creating the normal retry lineage.

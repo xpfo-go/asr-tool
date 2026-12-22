@@ -27,6 +27,7 @@ struct FileTask {
     bool qwen = false;
     bool check_facts = false;
     bool check_speakers = false;
+    bool transformers = false;
 };
 
 // The caller holds the exclusive worker lease. The store must still

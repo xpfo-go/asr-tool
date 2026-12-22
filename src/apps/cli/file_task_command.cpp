@@ -5,11 +5,16 @@
 #include "src/adapters/recognition/zipformer/streaming.hpp"
 
 #include <whisper.h>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <string_view>
@@ -63,12 +68,28 @@ int process_pcm(std::string_view length, bool bilingual) {
 
 }  // namespace
 
+void select_file_engine(FileOptions& options) {
+    if (options.whisper || options.meeting || !options.prompt.empty()) return;
+#ifdef __APPLE__
+    options.select_default();
+    const char* engine = std::getenv("ASR_QWEN_RUNTIME");
+    options.transformers = options.qwen && !options.check_facts && engine && std::string_view(engine) == "transformers";
+#else
+    if (!options.qwen) options.select_default(portable_qwen_available());
+    options.transformers = options.qwen;
+#endif
+}
+
 int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                           const CancellationCheck& cancelled) {
     std::string operation = argc >= 3 ? argv[2] : "";
     if (operation == "resume") operation = "retry";
     if (operation == "list" && argc == 3)
         return run_file_task(operation, "", {}, false, OutputFormat::Json, fingerprint, cancelled);
+#ifdef _WIN32
+    if (operation == "_speaker-vectors" || operation == "_speaker-turns" || operation == "_bilingual-preview")
+        _setmode(_fileno(stdin), _O_BINARY);
+#endif
     if (operation == "_speaker-vectors" && argc == 4) {
         const std::string_view arg(argv[3]);
         size_t count = 0;
@@ -117,7 +138,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
 #ifdef __APPLE__
         std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--check-speakers] [--progress]\n"
 #else
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper] [--progress]\n"
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen] [--progress]\n"
 #endif
                      "       asr-tool task list (20 latest tasks, JSON Lines)\n"
                      "       asr-tool task {status|cancel|discard-progress} TASK_ID\n"
@@ -130,17 +151,17 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                      "       --qwen-meeting: local MLX draft with experimental anonymous speaker labels and alignment.\n"
                      "       --qwen: local MLX draft without speakers or prompt (default zh; auto, zh, en, zh-en).\n";
 #else
-                     "       Linux uses Whisper. Use --no-speakers for text only.\n";
+                     "       Use --qwen for a Mandarin-led draft or --whisper for speaker labels.\n";
 #endif
         return operation.empty() || operation == "--help" ? 0 : 1;
     }
 #ifndef __APPLE__
-    if (options.qwen || options.meeting || options.check_facts || options.check_speakers) {
-        std::cerr << "[ERROR] This build supports Whisper file tasks only.\n";
+    if (options.meeting || options.check_facts || options.check_speakers) {
+        std::cerr << "[ERROR] Use --whisper for speakers. Qwen meeting review requires macOS.\n";
         return 1;
     }
 #endif
-    if (run) options.select_default();
+    if (run) select_file_engine(options);
     if (const auto error = options.error([](const char* code) { return whisper_lang_id(code) >= 0; })) {
         std::cerr << "[ERROR] " << *error << '\n';
         return 1;

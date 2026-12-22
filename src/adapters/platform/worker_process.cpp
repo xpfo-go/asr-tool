@@ -1,5 +1,24 @@
 #include "src/adapters/platform/worker_process.hpp"
 
+#ifdef _WIN32
+namespace asr::tasks {
+
+bool worker_is_active(const std::filesystem::path& path) {
+    windows::Handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (file.get() != INVALID_HANDLE_VALUE) return false;
+    if (GetLastError() == ERROR_SHARING_VIOLATION) return true;
+    windows::fail("Inspect task worker lease");
+}
+
+Worker start_transcriber(std::vector<std::string> args, const WorkerLease&) {
+    std::vector<std::filesystem::path> command;
+    for (const auto& arg : args) command.push_back(std::filesystem::u8path(arg));
+    return Worker(command, true);
+}
+
+}  // namespace asr::tasks
+#else
 #include <memory>
 #include <spawn.h>
 #include <string_view>
@@ -55,8 +74,9 @@ pid_t start_transcriber(std::vector<std::string> args, const WorkerLease& lease)
     require_spawn(posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP));
     require_spawn(posix_spawnattr_setpgroup(&attributes, 0));
     pid_t pid;
-    require_spawn(posix_spawn(&pid, args.front().c_str(), &actions, &attributes, argv.data(), envp.data()));
+    require_spawn(posix_spawnp(&pid, args.front().c_str(), &actions, &attributes, argv.data(), envp.data()));
     return pid;
 }
 
 }  // namespace asr::tasks
+#endif

@@ -53,7 +53,7 @@ class Window:
 async def run_media(command):
     process = await asyncio.create_subprocess_exec(
         *command, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
+        stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name != "nt")
     # Keep draining stdout after cancellation. Process.wait() alone can hang
     # when the pipe is full and asyncio has paused its reader.
     drain = asyncio.create_task(process.communicate())
@@ -62,7 +62,10 @@ async def run_media(command):
     finally:
         if process.returncode is None:
             with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
+                if os.name == "nt":
+                    process.kill()
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
         if not drain.done():
             await drain
         await process.wait()
