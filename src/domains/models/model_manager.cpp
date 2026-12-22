@@ -409,9 +409,9 @@ bool prepare_profile(const char* profile) {
     const auto view = views / key;
     if (invoke_models({"ensure", profile}) != 0) return false;
     configure_path("ASR_NATIVE_HOME", view / "native");
-    if (std::string(profile) == "transcription" || std::string(profile) == "meeting")
-        configure_path("ASR_QWEN_HOME", view / "qwen");
     const std::string selected(profile);
+    if (selected == "transcription" || selected == "meeting" || selected == "qwen")
+        configure_path("ASR_QWEN_HOME", view / "qwen");
     if (selected == "english" || selected == "native-english") {
         // The small derived vocabulary is compiled into the executable.
         const auto target = view / "native" / ENGLISH_STREAMING_MODEL_DIRECTORY;

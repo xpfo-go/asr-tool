@@ -339,7 +339,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
                         help="Per-attempt generation limit. Exhausted attempts are discarded and split.")
     if progress and not benchmark:
         parser.add_argument("--checkpoint", type=Path, help=argparse.SUPPRESS)
-        for flag in ("--check-speakers", "--missing-speakers", "--missing-facts"):
+        for flag in ("--check-speakers", "--missing-speakers", "--missing-facts",
+                     "--missing-alignment", "--missing-overlap"):
             parser.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
     if benchmark:
         parser.add_argument("--warm-runs", type=int, default=0)
@@ -509,8 +510,9 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         del model
         mx.clear_cache()
     if args.align_model:
-        from forced_qwen import alignment_index, load_aligner
         try:
+            from forced_qwen import alignment_index, load_aligner
+
             def alignment_progress(phase, done, count):
                 offset = len(windows) if bilingual_worker else 0
                 progress(phase, offset + done, offset + count)
@@ -523,21 +525,28 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
             # The initial ASR draft remains usable when the optional model fails.
             print(f"Playback index unavailable ({type(exc).__name__}): {exc}", file=sys.stderr)
             output["playback"] = {"status": "unavailable", "error": type(exc).__name__}
+    if progress and not benchmark and output.get("playback", {}).get("status") != "available":
+        output.setdefault("warnings", []).append("alignment_unavailable")
+        output.setdefault("playback", {"status": "unavailable", "error": "MissingAligner"})
     if progress:
         output["decoding_settings"] = output["settings"]
     if original_hash is not None:
         if args.format == "json":
             attach_archive(output, args.audio, original_hash)
+            missing_overlap = getattr(args, "missing_overlap", False)
+            if missing_overlap:
+                output.setdefault("warnings", []).append("overlap_review_unavailable")
             if speaker_worker:
                 from speaker_draft import analyze_draft
                 mx.clear_cache()
                 try:
                     if output.get("playback", {}).get("status") != "available":
                         raise ValueError("Missing word timing")
-                    analyze_draft(output, speaker_worker, audio, progress, pending=speaker_result)
+                    analyze_draft(output, speaker_worker, audio, progress, pending=speaker_result,
+                                  enable_hints=not missing_overlap)
                 except (OSError, RuntimeError, ValueError, OverflowError, TypeError, KeyError, IndexError) as exc:
                     # Never discard a usable raw draft on analysis failure.
-                    output["warnings"] = ["speaker_analysis_unavailable"]
+                    output.setdefault("warnings", []).append("speaker_analysis_unavailable")
                     print(f"Speaker analysis unavailable ({type(exc).__name__})", file=sys.stderr)
                 if fingerprint(args.audio) != original_hash:
                     raise ValueError("Recording changed during speaker analysis")
@@ -547,6 +556,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
                 output.setdefault("warnings", []).append("fact_review_unavailable")
             if getattr(args, "check_speakers", False):
                 try:
+                    if missing_overlap or not output.get("speakers_available"):
+                        raise ValueError("Missing speaker check prerequisites")
                     from speaker_checks import review_draft
                     mx.clear_cache()
                     review_draft(output, audio, Path(__file__).resolve().parents[1] / "overlap-model", progress)

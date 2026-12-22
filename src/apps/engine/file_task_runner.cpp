@@ -213,9 +213,14 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
     if (task.qwen) {
         bool speakers = task.speakers;
         bool facts = task.check_facts;
+        bool alignment = true;
+        bool overlap = true;
         if (!std::getenv("ASR_QWEN_HOME")) {
-            if (speakers && !prepare_profile("meeting")) speakers = false;
-            if (!speakers && !prepare_profile("transcription")) return {};
+            // A failed optional download must never hide a verified recognizer.
+            if (!prepare_profile("qwen")) return {};
+            alignment = prepare_profile("aligner");
+            speakers = speakers && alignment && prepare_profile("speaker") && prepare_profile("segments");
+            if (speakers) overlap = prepare_profile("overlap");
             if (facts && !prepare_profile("native")) facts = false;
             if (task.request.language == "zh-en" && !prepare_profile("stream")) return {};
         }
@@ -233,7 +238,7 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
             !std::filesystem::is_regular_file(worker) ||
             (task.request.language == "zh-en" && !std::filesystem::is_regular_file(root / "asr/bilingual.py")) ||
             !std::filesystem::is_regular_file(root / "model/model.safetensors")) {
-            std::cerr << "[ERROR] Qwen file recognition is not configured. See tools/setup/setup-qwen.sh\n";
+            std::cerr << "[ERROR] Qwen file recognition is not configured. Run asr-tool doctor transcription\n";
             return {};
         }
         std::vector<std::string> args{"/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
@@ -244,6 +249,8 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
             args.emplace_back("--checkpoint");
             args.push_back(checkpoint.string());
         }
+        if (!alignment) args.emplace_back("--missing-alignment");
+        if (!overlap) args.emplace_back("--missing-overlap");
         if (task.speakers && !speakers) args.emplace_back("--missing-speakers");
         if (task.check_facts && !facts) args.emplace_back("--missing-facts");
         if (task.check_speakers) args.emplace_back("--check-speakers");

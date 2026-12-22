@@ -55,7 +55,7 @@ def main():
         fact_worker = Path(sys.argv[-1])
         del sys.argv[-2:]
     aligner = Path(__file__).resolve().parents[1] / "aligner"
-    if aligner.is_dir():
+    if "--missing-alignment" not in sys.argv and aligner.is_dir():
         sys.argv.extend(["--align-model", str(aligner)])
     try:
         qwen_mlx.main(progress=progress, speaker_worker=speaker_worker, bilingual_worker=bilingual_worker,
