@@ -2,11 +2,11 @@
 
 [快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [模型与缓存](cli.md#模型)
 
-一台 Mac 运行转写服务，脚本通过 JSON API 调用，Codex 和 Claude Code 通过 Streamable HTTP MCP 调用。服务持有录音授权，任务按需启动推理。适合个人自动化和同一用户的多个客户端。
+在 macOS 或 Linux 上运行转写服务，脚本通过 JSON API 调用，Codex 和 Claude Code 通过 Streamable HTTP MCP 调用。服务持有录音授权，任务按需启动推理。适合个人自动化和同一用户的多个客户端。
 
 ## 启动
 
-在 Apple Silicon Mac 上按[构建说明](../04-testing/development.md)运行 `tools/dev build`。准备好 uv、FFmpeg 和一份中文录音。下面在同一个终端启动、调用和停止服务，替换示例文件名即可。
+在 Apple Silicon Mac 上按[构建说明](../04-testing/development.md)运行 `tools/dev build`，Linux 按[服务构建说明](platforms.md#linux-服务)设置 PATH 并跳过下面第一行。准备好 uv、FFmpeg 和一份中文录音。下面在同一个终端启动、调用和停止服务，替换示例文件名即可。
 
 ```bash
 export PATH="$(tools/dev path):$PATH"
@@ -37,7 +37,7 @@ asr_request "$base/v1/recordings"
 key=$(openssl rand -hex 16)
 task_id=$(asr_request "$base/v1/tasks" \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $key" \
-  -d '{"recording_id":"1","mode":"qwen","language":"zh"}' |
+  -d '{"recording_id":"1","mode":"native","language":"zh"}' |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 echo "$task_id"
 asr_request "$base/v1/tasks/$task_id"
@@ -52,7 +52,7 @@ asr_request "$base/v1/tasks/$task_id/subtitles?format=vtt" -o meeting.vtt
 asr_request "$base/v1/tasks/$task_id/audio?recording_id=1&paragraph_id=0" -o first.wav
 ```
 
-结果按段落分页。每页最多 20 段。若返回的 `next_paragraph` 为 20，下一次请求加 `?start=20`。搜索时翻页保留相同的 `query`。要导出完整 JSON，在同一台 Mac 的同一任务库执行 `asr-tool task result "$task_id"`。
+结果按段落分页。每页最多 20 段。若返回的 `next_paragraph` 为 20，下一次请求加 `?start=20`。搜索时翻页保留相同的 `query`。要导出完整 JSON，在服务所在主机的同一任务库执行 `asr-tool task result "$task_id"`。
 
 提交或重试时建议用 `Idempotency-Key`。响应丢失时用原键重发相同请求，服务返回已有任务的最新状态。换录音、换参数或主动发起下一次重试时请换键。每个服务进程和它的 MCP 客户端共用最近 1024 个成功提交的键，重启后失效。键长 1 到 128 个字符，可用英文字母、数字和 `._:-`。重启后先用 `asr-tool task list` 查找已有任务。
 
@@ -74,7 +74,7 @@ asr_request "$base/v1/tasks/$task_id/audio?recording_id=1&paragraph_id=0" -o fir
 
 两个原音接口都要求另行授权录音并通过指纹核对。传 `recording_id` 和稿件中的 `paragraph_id`。可加 `include_context=true` 听上下文，或传从 0 开始的 `fact_index` 听某处事实分歧。
 
-提交请求必填字符串 `recording_id`。可选 `mode` 为 `qwen`（默认）、`qwen-meeting`、`native` 或 `native-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
+提交请求必填字符串 `recording_id`。两个平台都支持 `native` 和 `native-meeting`。Linux 默认使用 `native-meeting`，Apple Silicon 另支持 `qwen`（默认）和 `qwen-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
 
 同一任务库同时执行一个转写任务。令牌无效返回 401，未开放的接口或未知任务 ID 返回 404，参数格式错误返回 400，任务忙或结果尚未就绪等工具错误返回 409。提交 JSON 上限为 4 KiB。服务重启后，已有任务需用 `--task TASK_ID` 重新授权。
 
@@ -92,13 +92,13 @@ claude mcp add --scope local --transport http asr-http http://127.0.0.1:8765/mcp
 
 ## 从另一台电脑访问
 
-服务只绑定 `127.0.0.1`。有 SSH 访问权限时，在客户端建立隧道，把 `user@mac-host` 换成运行服务的 Mac 账号和主机名。
+服务只绑定 `127.0.0.1`。有 SSH 访问权限时，在客户端建立隧道，把 `user@mac-host` 换成运行服务的账号和主机名。
 
 ```bash
 ssh -N -L 8765:127.0.0.1:8765 user@mac-host
 ```
 
-保持隧道运行。在客户端另一个终端设置与服务器相同的令牌，沿用上面的请求地址。识别读取 Mac 上的文件，HTTP 接口不接收录音上传。如果客户端已有本地服务占用 8765，可将隧道的第一个端口改为 8766，并相应调整客户端地址。
+保持隧道运行。在客户端另一个终端设置与服务器相同的令牌，沿用上面的请求地址。识别读取服务器上的文件，HTTP 接口不接收录音上传。如果客户端已有本地服务占用 8765，可将隧道的第一个端口改为 8766，并相应调整客户端地址。
 
 ## 停止
 

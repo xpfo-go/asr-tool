@@ -4,7 +4,14 @@
 
 ## 3.2.0 开发版
 
-上一阶段可信转写研究已合入本地 `main`。本轮在 `feat/3.2-delivery` 完成工程优化，保留默认模型和分窗策略。桌面 UI 和交互保持原样，尚未发布。
+推理适配、流式识别和本机纠错已合入本地 `main`，尚未发布。文件转写默认模型和分窗策略保持不变。
+
+- [设备对照](../07-research/experiments/28-inference.md)支持固定 Whisper 后端。[硬件分档与体验回归](../07-research/experiments/30-hardware.md)覆盖本机 Metal、CPU 和 Linux 容器。`--adaptive` 仅对 M2 Pro 10 核、16 GB、Metal 组合开放选型。默认听写仍用 Zipformer 和 Whisper。
+- [五档纠错与句末断句](../07-research/experiments/29-runtime.md)沿用同一批开发录音。三套本机模型均增加字符错误。X-ASR 默认只做内置整理，句末标点断句保持可选。
+- [Linux 服务](../05-usage/platforms.md)已在 Ubuntu ARM64 CPU 容器完成跨入口验证。Windows 托盘原型已交叉编译，待实机验证。
+- 桌面版已用公开音频验证原位写入、切换焦点后停止、连续回放、复核进程中断恢复和退出释放。[自动测试](../04-testing/02-test-cases.md#连续听写与焦点回放)可在 Mac 上复跑。真实麦克风、物理快捷键和长时可用率待验收。
+
+## 已合入的可信转写与交付优化
 
 - [转写和恢复](../05-usage/cli.md)支持查找任务、取消后复用已完成的 Qwen 窗口、清除未交付进度。首次准备前可用 `doctor` 和 `models plan` 检查环境与缺件。
 - [Agent](../05-usage/agents.md) 和 [HTTP](../05-usage/http.md) 支持提交去重和重试。HTTP 可以直接取字幕与经过指纹校验的段落音频。

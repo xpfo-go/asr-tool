@@ -11,13 +11,14 @@ Transcribe audio and video locally. On macOS, dictate into the active text field
 | Platform | Current entry points | File transcription |
 | --- | --- | --- |
 | macOS on Apple Silicon | CLI, Skills, MCP, HTTP, transcription and dictation apps | Qwen3-ASR via MLX by default, Whisper via Metal |
-| Windows and Linux on x86-64 | File CLI and Skills that invoke it | Whisper with optional NVIDIA CUDA support and CPU fallback when no GPU backend is detected |
+| Linux on x86-64 and ARM64 | CLI, Skills, saved tasks, [MCP and HTTP](platforms.md#linux-服务) | Whisper on CPU or CUDA |
+| Windows on x86-64 | CLI, Skills and a [tray dictation prototype](platforms.md#windows-听写预览) | Whisper on CPU or CUDA |
 
-The roadmap includes a Windows app, HTTP and MCP hosting on Linux, and a CPU transcription path on every platform. We plan to select a tested model and engine for each task based on available memory, GPU resources and measured latency. Developers can already [compare two inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same recordings.
+The development build passed a CLI, HTTP and MCP round trip on Ubuntu 24.04 ARM64 with CPU inference. The Windows prototype has been cross-compiled and awaits device testing. Run `asr-tool hardware` to inspect available Whisper backends. On macOS, `--adaptive` enables mixed-language dictation selection on the [tested 10-core M2 Pro with 16 GB and Metal](../07-research/experiments/30-hardware.md). Other configurations retain the default model pair. Developers can [compare two inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same recordings.
 
 ## Quick start
 
-On Windows (Git Bash) and Linux, use the public installer in step 1 and the first command in step 3. The development build, saved tasks, MCP, HTTP and desktop examples below target macOS.
+On Windows (Git Bash) and Linux, use the public installer in step 1 and the first command in step 3. For the Linux development build, see the [server setup](platforms.md#linux-服务). The desktop examples below target macOS.
 
 ### 1. Codex and Claude Code Skills
 
@@ -60,6 +61,8 @@ asr-tool datasets/meeting.m4a -l auto
 asr-tool task run datasets/meeting.m4a --qwen -l auto --progress
 asr-tool task result TASK_ID > datasets/meeting.json
 ```
+
+Linux uses Whisper for saved tasks. Run `asr-tool task run datasets/meeting.m4a --no-speakers` to transcribe without speaker labels.
 
 On Apple Silicon, file transcription defaults to Qwen3-ASR 1.7B 8-bit with a Mandarin hint. Use `-l auto` for English or unknown speech, `--qwen-meeting` for speaker labels and `--whisper` for Whisper. The first command writes a text file. The second starts a saved task. Use its ID in the last command.
 

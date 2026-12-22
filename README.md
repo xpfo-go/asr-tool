@@ -37,12 +37,12 @@ asr-tool 把录音和视频转成可检索、可回听的稿件。你可以在�
 | 平台 | 当前入口 | 文件识别与加速 |
 | --- | --- | --- |
 | macOS · Apple Silicon | CLI、Skill、MCP、HTTP、文件转写与听写 App | 默认 Qwen3-ASR + MLX，Whisper 可用 Metal |
-| Windows · x86-64 | 文件 CLI、调用 CLI 的 Skill | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
-| Linux · x86-64 | 文件 CLI、调用 CLI 的 Skill | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
+| Windows · x86-64 | 文件 CLI、Skill、[托盘听写原型](docs/05-usage/platforms.md#windows-听写预览) | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
+| Linux · x86-64、ARM64 | CLI、Skill、[MCP 和 HTTP 服务](docs/05-usage/platforms.md#linux-服务) | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
 
-**下一步**是把听写带到 Windows，让 Linux 服务器直接承载 HTTP 和 MCP，并为各平台保留 CPU 转写路径。运行时将根据可用内存、显存和实测延迟，从通过评测的模型和推理引擎中选择组合。资源紧张时优先保留识别，按需跳过大模型校对。
+开发版已在 Ubuntu 24.04 ARM64 容器中用 CPU 验证任务提交、取消、重试和跨入口查稿。Windows 托盘原型已交叉编译，待实机验证。运行 `asr-tool hardware` 查看本机可初始化的 Whisper 后端。
 
-新模型和推理引擎可以先通过 [Benchmark 适配器](docs/04-testing/benchmark/quickstart.md#对比推理引擎)用同一批录音比较。产品侧的[推理适配与自动选择](docs/02-architecture/03-target-architecture.md#推理适配与自动选择)仍在规划中。
+同一批录音可以通过 [Benchmark 适配器](docs/04-testing/benchmark/quickstart.md#对比推理引擎)比较模型、推理引擎和设备。macOS 听写提供可选的[自动选择模式](docs/05-usage/macOS.md#中英混说原稿听写)，目前仅在[已测的 M2 Pro 10 核、16 GB 配置](docs/07-research/experiments/30-hardware.md)上按可用内存、声学热词和回放结果选择流式方案。
 
 ## Benchmark
 
@@ -104,7 +104,7 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## 快速开始
 
-Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的前两条命令转写文件。下方开发版构建、任务管理、MCP 和 HTTP 示例适用于 macOS。
+Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的前两条命令转写文件。开发版的任务管理、MCP 和 HTTP 支持 macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务)。
 
 | 我想做什么 | 选择 | 模型什么时候加载 |
 | --- | --- | --- |
@@ -195,10 +195,10 @@ asr_pid=$!
 base=http://127.0.0.1:8765
 curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" "$base/v1/recordings"
 curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"recording_id":"1","mode":"qwen"}' "$base/v1/tasks"
+  -d '{"recording_id":"1"}' "$base/v1/tasks"
 ```
 
-第二条请求会提交一份转写任务，返回任务编号。完成后执行 `kill "$asr_pid"` 停止服务。完整的[提交、查进度、取稿和远程连接示例](docs/05-usage/http.md)也适用于长期运行的 Mac。
+第二条请求会提交一份转写任务，返回任务编号。完成后执行 `kill "$asr_pid"` 停止服务。完整的[提交、查进度、取稿和远程连接示例](docs/05-usage/http.md)也适用于长期运行的 Mac 和 Linux 服务器。
 
 ### 5. macOS App
 
@@ -211,7 +211,7 @@ open "build/releases/v3.2.0/ASR 文件转写.app"
 
 选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，授权麦克风和辅助功能，按住右 Option 说话，松开定稿。
 
-听写默认用 Zipformer 实时出字，句末由 Whisper 复核。本机大模型纠错使用 Ollama 和 `gemma3:4b`。文件转写和听写均可独立于 Ollama 运行。[macOS 操作指南](docs/05-usage/macOS.md) · [各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
+听写默认用 Zipformer 实时出字，句末由 Whisper 复核。常规听写可连接 Ollama。开发版还支持 llama.cpp 和 MLX LM。X-ASR 默认只做内置整理，详见[同一批原稿的五档纠错对照](docs/07-research/experiments/29-runtime.md)。[macOS 操作指南](docs/05-usage/macOS.md) · [各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
 
 ## 文档与贡献
 

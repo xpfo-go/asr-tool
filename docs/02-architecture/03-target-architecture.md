@@ -24,7 +24,9 @@ flowchart LR
 
 ## 推理适配与自动选择
 
-**现状**　[文件选项](../../src/domains/transcription/file_options.hpp)决定何时默认使用 Qwen，[Qwen 工作进程](../../src/adapters/recognition/qwen/qwen_task.py)直接使用 MLX。[原生 Whisper](../../src/adapters/recognition/whisper/whisper_decoder.cpp)根据[设备检测](../../src/adapters/platform/platform.cpp)决定是否请求 GPU。评测工具已经可以[并排运行两个外部程序](../04-testing/benchmark/quickstart.md#对比推理引擎)。产品还没有按负载选择模型和引擎的统一策略。
+**现状**　[文件选项](../../src/domains/transcription/file_options.hpp)决定何时默认使用 Qwen，文件、回放和实时复核共用 [QwenRuntime](../../src/adapters/recognition/qwen/qwen_mlx.py) 加载、解码和释放 MLX 模型。原生转写通过 [DecoderAdapter](../../src/domains/transcription/speech_decoder.hpp) 延迟加载解码器，Whisper 和实验版 FireRed 共用这条路径。[设备检测](../../src/adapters/platform/platform.cpp)读取系统和 GGML 设备信息，[选择规则](../../src/domains/transcription/inference.hpp)按可用后端及权重大小为 Whisper 选择设备。详见[固定设备](../05-usage/cli.md#查看设备和固定推理后端)。评测工具已经可以[并排运行两个外部程序](../04-testing/benchmark/quickstart.md#对比推理引擎)。
+
+[桌面运行时](../../src/apps/engine/live_runtime.hpp)按会话管理流式状态、Whisper 复核和 Qwen MLX 常驻工作进程。断开的 Qwen 进程只在下一轮开始前重建。`ready` 与 `run_start` 报告策略原因、流式后端和复核后端。[混说自适应](../../src/domains/dictation/runtime.hpp)只比较在相同录音上测过的组合，先筛选能力和内存，优先满足延迟预算，再比较错误数。内存压力高时先比较峰值。`--adaptive` 只对[实测表](../07-research/experiments/30-hardware.md)中的芯片、逻辑 CPU 数、内存和可用后端组合生效。未命中时保留默认组合并检查启动内存。[本机纠错](../../src/apps/macos/Sources/CorrectionAdapters/LocalCorrectionEngine.swift)共用一个回环地址客户端，调用者显式指定服务。
 
 **目标**　入口只提交任务、语言和所需能力。产品和评测共用推理实现，评测可以固定模型、引擎、设备和参数，产品可以自动选择。四类信息分开维护。
 

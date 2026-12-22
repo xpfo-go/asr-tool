@@ -140,6 +140,27 @@ asr-tool datasets/meeting.m4a -p "毛利率、EBITDA" -o build/user-data/native.
 asr-tool datasets/video.mp4 --whisper --no-speakers -o build/user-data/video.vtt
 ```
 
+### 查看设备和固定推理后端
+
+```bash
+asr-tool hardware
+asr-tool datasets/meeting.m4a --whisper-device cpu --no-speakers -o build/user-data/cpu.json
+```
+
+`hardware` 返回 JSON，列出 whisper.cpp 能初始化的 CPU、Metal 和 CUDA 设备及内存快照。它会短暂初始化后端，无需音频、权重或网络。设备的 `ready` 只表示后端初始化成功。macOS 的 `available_bytes` 按空闲页和非活跃页估算，Metal 的 `free_bytes` 是当前进程的建议工作集余量，与主存共享。Linux 读取主机的 MemAvailable，容器内还会按 cgroup v2 根目录的剩余内存和 CPU 配额限制预算。Windows 读取可用物理内存。无法测量的值为 `null`，不支持的压力等级为 `unknown`。
+
+`mixed_dictation_calibrated` 表示本机是否匹配[桌面混说听写的实测配置](../07-research/experiments/30-hardware.md)。这个字段不影响文件转写的设备选择。
+
+`--whisper-device` 只用于直接转写文件。指定该选项会使用 Whisper，原有的 Qwen 默认选择不变。
+
+| 参数 | 行为 |
+| --- | --- |
+| `auto` | 自动选择可用加速器，已知设备余量小于权重文件时跳过。同类 GPU 优先选余量较大的设备。没有合适的 GPU 或加速器返回加载失败时尝试 CPU |
+| `cpu` | 禁用 Whisper 的 GPU 解码 |
+| `metal`、`cuda` | 指定加速后端。探测失败或模型加载失败时返回错误，程序不主动改用 CPU |
+
+单独启用 Core ML 的实验构建只接受 `auto`。JSON 的 `decoding_settings` 给出引擎、初始后端、最终选择和选择原因，GPU 另有 `gpu_index`。这些字段记录调度决定。需要核实底层初始化时，可用[设备对照实验](../04-testing/benchmark/quickstart.md#同一模型对比设备)检查运行日志。
+
 ## 实时转写
 
 使用默认麦克风，按 Ctrl-C 结束。下面两条命令任选一条。原生模式先输出预览，再用 Whisper 复核。Mac 上的 X-ASR 直接输出中英混说原稿。
@@ -148,6 +169,8 @@ asr-tool datasets/video.mp4 --whisper --no-speakers -o build/user-data/video.vtt
 asr-tool --live -p "项目名、型号" -o build/user-data/live.jsonl
 asr-tool --live --x-asr -o build/user-data/mixed.jsonl
 ```
+
+给 `--live --x-asr` 加 `--sentence-endpoints` 可试用句末标点断句。`run_start.sentence_endpoints` 记录开关状态。连续说话时部分句子能更早定稿，也会增加分行。[原速对照](../07-research/experiments/29-runtime.md)
 
 纯英文可以在原生模式加 `-l en`。`run_start.stream_model` 记录实际模型。X-ASR 与 `-p`、`-m` 和指定语言互斥。读取 JSONL 时按段落编号取 `final`，遇到 `join_previous: true` 时与上一段直接连接。[实时事件格式](../03-design/01-runtime-contracts.md)
 

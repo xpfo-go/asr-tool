@@ -163,7 +163,7 @@ macOS CLI 用 `asr-tool mcp` 启动 stdio，用 `asr-tool serve` 启动 [HTTP �
 4. 用 `read_file_task_subtitles` 从已完成任务读取字幕。提供 `task_id` 和可选的 `format`。默认返回 SRT，传 `"vtt"` 返回 WebVTT。响应的 `content` 可直接保存为字幕文件。
 5. 用 `read_file_task_audio` 读取某个段落的原音。传入 `task_id`、`read_file_task` 返回的段落 ID `paragraph_id`，以及 `list_recordings` 返回的 `recording_id`。会话需通过 `--audio` 授权对应的原录音。工具核对指纹后返回 MCP 音频内容，类型为 `audio/wav`。默认只取该段。显式传 `include_context: true` 可多听前后各至多 1.5 秒，限制在稿件时长内。脚本 `src/domains/transcripts/extract-paragraph.py` 的 `--include-context` 等效。原始引用区间和归属不变，前后声音不能直接归给本段说话人。
 6. 仅核听一处分歧时，先看该段的 `fact_checks`。若第一个元素有 `clip`，在同一音频请求中传 `fact_index: 0`，或给脚本加 `--fact-index 0`。序号按段从零开始。`clip.start_ms` 和 `clip.end_ms` 是从录音开头起算的绝对毫秒，估计区间已包含上下文，可跨段，最长 20 秒。不能同时指定 `include_context: true`。缺少区间、序号非法或越界会报错，省略序号可听整段。`number` 也涵盖数字对应的常见币种、日期和时间分歧。
-7. 需要本机纠错时，在 MCP 启动参数中加入 `--correction-helper` 和 **ASR Dictation.app** 内 `Contents/MacOS/ASRDictation` 的绝对路径。文件试用版内的同名程序只打开图形界面，源码服务会提前拒绝该配置。调用 `correct_file_task` 并传入 `task_id`，即可取得独立的校对稿。`read_file_task` 始终可读取原稿。纠错使用本机 Ollama，默认读取桌面选择的本地模型，也可通过 MCP 进程的 `ASR_LOCAL_CORRECTION_MODEL` 指定已准备的模型。桌面 JSON 对已整理段落另存 `original_text`，正文使用 `text`。服务故障的批次和未通过保护检查的段落保留原文并设置 `correction_fallback`。
+7. 需要本机纠错时，在 MCP 启动参数中加入 `--correction-helper` 和 **ASR Dictation.app** 内 `Contents/MacOS/ASRDictation` 的绝对路径。文件试用版内的同名程序只打开图形界面，源码服务会提前拒绝该配置。调用 `correct_file_task` 并传入 `task_id`，即可取得独立的校对稿。`read_file_task` 始终可读取原稿。默认使用本机 Ollama 和已保存的模型名，可用 `ASR_LOCAL_CORRECTION_ENGINE` 指定[本机纠错服务](../05-usage/macOS.md#文字纠错)。文件校对要求服务能按指定结构返回段落。桌面 JSON 对已整理段落另存 `original_text`，正文使用 `text`。服务故障的批次和未通过保护检查的段落保留原文并设置 `correction_fallback`。
 
 **核对校对稿。** 源码版 `correct_file_task` 要求原音指纹，核对段落编号、时间、说话人、重叠和核听提示。校对程序改变这些字段时，工具报错，请用 `read_file_task` 取原稿。成功返回的 `original_document_id` 是原始任务 JSON 的 SHA-256，和 `read_file_task.document_id` 相同。将其与 `#段落编号` 拼接可在同一份原稿中定位。`changed_paragraph_ids` 列出正文实际变化的段落，含标点变化。部分回退时仍列出已采纳的改动，未改变的段落可能无需修改，也可能发生回退。引用前按编号取原稿和原音复核。[源码启动示例](../05-usage/macOS.md#agent-校对与原稿核听)
 
@@ -197,6 +197,7 @@ Qwen 文件任务读取 MP4 容器（含 M4A）的 AAC 时，先验证完整解�
 | --- | --- |
 | App → 引擎 stdin | 每行一条 `START`、`STOP` 或 `QUIT`。辅助进程在空闲时等待开始指令，完成一轮后准备下一轮。关闭 stdin 也能结束 |
 | 引擎 stdout → App | 每行一个 UTF-8 JSON 对象。`ready`、`run_start`、`capture_stopped`、`run_end`、`error` 表示进程或会话进展。转写事件复用 CLI 的 utterance 字段。候选已跑通严格 JSONL 回放。 [实测](../04-testing/03-acceptance-records.md) |
+| 桌面运行时 | `ready` 和 `run_start` 报告 `profile`、`selection_reason`、`sentence_endpoints`、`stream_engine`、`stream_backend`、`review_engine` 和 `review_backend`。同一轮内不换模型。无复核时使用 `none`，未报告实际设备的旧 Qwen 工作进程标为 `unknown` |
 | 桌面听写结束检查 | 桌面引擎在 `run_end.utterance_count` 发布本轮发言最大编号，编号从 1 连续递增，包含空定稿，无发言时为 0。App 接受乱序完成，旧版本号不得解除较新预览的待定状态，每个编号只计一次。仍有未定稿、编号不全、明确失败或结束前意外收到下一轮就绪信号时，保留已收到的文字供核对，停止自动交付。旧版引擎未给出总数时仅核对收到的发言。CLI 与桌面引擎使用相同的计数规则。[回归](../04-testing/records/01-2026-12-21.md#2026-12-21-桌面听写定稿完整性) |
 | 桌面与 CLI 的 X-ASR 连续听写 | `provisional` 与对应的原稿 `final` 可带 `join_previous: true`，缺省为 false。标点或模型标明的英文续写片段可以省去前面的换行。仅在两段编号相邻、均有文字且两段均未被纠错改写时应用。保留原有事件顺序、分段 ID、原文、音频范围和独立纠错任务。旧版客户端可忽略该字段 |
 | 桌面 Qwen 分句复核（试用） | 仅采纳部分分句时，`revision` 和 `final` 沿用 `reason: local_audio_review`，另带 `partial_review: true`。缺省视为 false。`original_text` 为流式原文，`review_text` 为完整复听候选，`text` 为引擎合并稿。回放诊断中的 `engine_partial_reviews` 属于 `final_local_audio_review`，只计引擎终稿。Swift 仍可按整句退回，最终交付以桌面输出为准 |
