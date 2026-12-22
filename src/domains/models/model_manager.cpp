@@ -618,6 +618,8 @@ bool prepare_streaming_model(const std::filesystem::path& model_dir) {
 }
 
 bool prepare_english_streaming_model(const std::filesystem::path& model_dir) {
+    // An active decoder may still hold the vocabulary open on Windows.
+    if (english_streaming_model_ready(model_dir)) return true;
     const auto target_dir = model_dir / ENGLISH_STREAMING_MODEL_DIRECTORY;
     std::error_code ec;
     std::filesystem::create_directories(target_dir, ec);

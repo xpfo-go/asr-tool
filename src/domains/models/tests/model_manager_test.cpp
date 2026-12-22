@@ -1,6 +1,7 @@
 #include "src/domains/models/model_manager.hpp"
 #include "src/adapters/platform/temporary_directory.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <future>
@@ -61,11 +62,17 @@ int main(int argc, char** argv) {
         auto english_second = std::async(std::launch::async, [&] { return prepare_english_streaming_model(directory); });
         check(english_first.get() && english_second.get(), "prepare English model concurrently");
         const auto english = directory / ENGLISH_STREAMING_MODEL_DIRECTORY;
-        std::ifstream vocabulary(english / "bpe.vocab");
+        const auto vocab = english / "bpe.vocab";
+        const auto timestamp = fs::last_write_time(vocab) - std::chrono::hours(1);
+        fs::last_write_time(vocab, timestamp);
+        const auto original_time = fs::last_write_time(vocab);
+        std::ifstream vocabulary(vocab);
         std::string first_line;
         std::getline(vocabulary, first_line);
         check(first_line == "<blk>\t0", "publish English model vocabulary");
         check(prepare_english_streaming_model(directory), "reuse prepared English model");
+        check(fs::last_write_time(vocab) == original_time, "reuse must not rewrite a valid vocabulary");
+        vocabulary.close();
         check(english_streaming_model_ready(directory), "complete English model is available");
         {
             std::fstream corrupt(english / "bpe.vocab", std::ios::in | std::ios::out | std::ios::binary);
