@@ -31,6 +31,18 @@ class EndpointAblationTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 verify_pair(base, dict(trial, **change))
 
+    def test_sentence_pair_requires_continuous_x_asr_and_same_silence(self):
+        from lab.experiments.dictation.endpoint_ablation import verify_pair
+        base = dict(review="none", references={"a": "ref"}, network_denied=True, stream="x-asr",
+                    continuous=True, sentence_endpoints=False, endpoint_ms=1600)
+        trial = dict(base, sentence_endpoints=True)
+        verify_pair(base, trial)
+        with self.assertRaises(ValueError):
+            verify_pair(base, dict(trial, endpoint_ms=800))
+        for changed in [dict(continuous=False), dict(stream="zipformer")]:
+            with self.assertRaises(ValueError):
+                verify_pair(dict(base, **changed), dict(trial, **changed))
+
     def test_visible_line_count_ignores_empty_events_but_never_joins_across_them(self):
         from lab.experiments.dictation.endpoint_ablation import display_lines
         events = [dict(utterance_id=i, text=t, join_previous=True)
@@ -58,6 +70,11 @@ class LiveTimingTest(unittest.TestCase):
                          review_model_load_seconds=0)
         events[3]["reason"] = "streaming_final"
         validate_mode(events, "x-asr", True, False, "none", 800)
+        with self.assertRaises(ValueError):
+            validate_mode(events, "x-asr", True, False, "none", 800, True)
+        events[0]["sentence_endpoints"] = True
+        validate_mode(events, "x-asr", True, False, "none", 800, True)
+        events[0].pop("sentence_endpoints")
         with self.assertRaises(ValueError):
             validate_mode(events, "x-asr", True, False, "none", 1600)
         events[3]["reviewed"] = True

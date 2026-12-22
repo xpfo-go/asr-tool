@@ -77,6 +77,9 @@ def run(args, output):
     if sys.platform != "darwin":
         raise ValueError("Offline streaming replays require macOS")
     names = options(args.models.split(","), ["zipformer", "x-asr"])
+    sentences = getattr(args, "sentence_endpoints", False)
+    if sentences and (list(names) != ["x-asr"] or args.review != "none" or args.restart):
+        raise ValueError("Sentence endpoints require --models x-asr --review none without --restart")
     spec = dict(suite=args.suite)
     if args.case:
         spec["case"] = args.case
@@ -99,17 +102,18 @@ def run(args, output):
     for name in names:
         view = prepare_models(binary, "stream" if name == "zipformer" else "x-asr")
     folders = {"zipformer": view / "native" / MODELS["stream"]["folder"], "x-asr": view / "x-asr"}
-    result = dict(paced=not args.unpaced, continuous=not args.restart, review=args.review, endpoint_ms=args.endpoint_ms, models={})
+    result = dict(paced=not args.unpaced, continuous=not args.restart, review=args.review, endpoint_ms=args.endpoint_ms,
+                  sentence_endpoints=sentences, models={})
     for name in names:
         print(name, flush=True)
         rows = live_evaluate.run(Namespace(label=name, report_root=output, cases=pattern, stream=name,
             binary=build / "live_replay_candidate", model_dir=view / "native", stream_model_dir=folders[name],
-            review=args.review, endpoint_ms=args.endpoint_ms, unpaced=args.unpaced, continuous=not args.restart, prompt="", quiet=True))
+            sentence_endpoints=sentences, review=args.review, endpoint_ms=args.endpoint_ms, unpaced=args.unpaced, continuous=not args.restart, prompt="", quiet=True))
         if {r["id"]: r["reference_sha256"] for r in rows} != identities:
             raise ValueError("Streaming case selection changed")
         result["models"][name] = summary(rows)
     report = json.dumps(result, indent=2, allow_nan=False)
     (output / "comparison.json").write_text(report + "\n")
-    (output / "comparison.md").write_text(markdown(result))
+    (output / "comparison.md").write_text(("附加句末断句已开启。\n\n" if sentences else "") + markdown(result))
     print(markdown(result))
     print(output / "comparison.json")

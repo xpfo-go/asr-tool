@@ -39,6 +39,8 @@ def parser():
     live.add_argument("--restart", action="store_true", help="Restart streaming state at each endpoint")
     live.add_argument("--review", choices=["whisper", "none"], default="whisper",
                       help="Run with the Whisper reviewer or deliver the streaming draft directly")
+    live.add_argument("--sentence-endpoints", action="store_true",
+                      help="Also finalize on sentence punctuation in direct continuous X-ASR")
     live.add_argument("--endpoint-ms", type=int, choices=[800, 1600], default=1600,
                       help="Trailing silence after speech for the native endpoint rule")
     report = sub.add_parser("report", help="Compare saved model run directories without inference")
@@ -69,6 +71,7 @@ def parser():
             group.add_argument("--model", help="Default: qwen-1.7b-q8")
             group.add_argument("--pipeline", choices=["transcription", "meeting"])
             group.add_argument("--experiment", type=local, help="TOML experiment matrix")
+        p.add_argument("--devices", help="Run whisper-turbo on comma-separated devices, e.g. metal,cpu")
         p.add_argument("--window-seconds", type=int)
         p.add_argument("--language", choices=["zh", "en", "auto"])
     return cmd
@@ -81,7 +84,7 @@ def plan(args):
             raise ValueError("Duplicate adapter")
         adapters[name] = (local(program).absolute(), local(weights).absolute())
     if getattr(args, "experiment", None):
-        if args.word_timestamps or any(value is not None for value in (args.suite, args.repeat, args.case, args.language, args.window_seconds, args.warm_runs)):
+        if args.word_timestamps or any(value is not None for value in (args.suite, args.repeat, args.case, args.language, args.window_seconds, args.warm_runs, args.devices)):
             raise ValueError("Configure suite, repeat and parameters in the experiment file")
         spec = tomllib.loads(args.experiment.read_text())
     else:
@@ -90,6 +93,8 @@ def plan(args):
         spec = dict(suite=args.suite or default, repeat=1 if args.repeat is None else args.repeat,
                     parameters={k: [v] for k, v in vars(args).items()
                                 if k in ("window_seconds", "language") and v is not None})
+        if getattr(args, "devices", None) is not None:
+            spec["parameters"]["devices"] = args.devices.split(",")
         if getattr(args, "warm_runs", None) is not None:
             spec["warm_runs"] = args.warm_runs
         if getattr(args, "word_timestamps", False):
@@ -100,11 +105,13 @@ def plan(args):
             spec["pipeline"] = pipeline
         elif args.action == "compare":
             spec["models"] = args.models.split(",")
-            if len(spec["models"]) < 2:
+            if len(spec["models"]) < 2 and not args.devices:
                 raise ValueError("compare requires two or more models")
         elif args.model:
             spec["models"] = [args.model]
     variants = expand(spec, adapters)
+    if args.action == "compare" and len(variants) < 2:
+        raise ValueError("compare requires two or more variants")
     if getattr(args, "quality_only", False):
         if variants[0].pipeline or any(v.warm_runs for v in variants):
             raise ValueError("Quality-only runs require raw models without warm timings")
@@ -206,6 +213,17 @@ def execute(spec, variants, adapters, output, *, resume=False):
         plan_path.write_text(json.dumps(plan_record, indent=2) + "\n")
     runners, binary = setup(variants, adapters, output)
     if binary:
+        if any(v.name == "whisper-turbo" for v in variants):
+            hardware = json.loads(subprocess.check_output([binary, "hardware"], text=True))
+            identity = [{k: d.get(k) for k in ("backend", "name", "gpu_index", "ready", "total_bytes")}
+                        for d in hardware["devices"]]
+            if resume and previous.get("devices") != identity:
+                raise ValueError("Cannot resume with different inference devices")
+            plan_record.update(devices=identity, hardware=hardware)
+            available = {d["backend"] for d in identity if d["ready"]}
+            for variant in variants:
+                if variant.device and variant.device != "auto" and variant.device not in available:
+                    raise ValueError(f"Unavailable Whisper device: {variant.device}")
         plan_record["version"] = subprocess.check_output([binary, "--version"], text=True).strip()
         plan_record["runners"] = {v.label: sha256(runner.binary) for v, runner in runners.items()}
         if resume and previous.get("runners") != plan_record["runners"]:

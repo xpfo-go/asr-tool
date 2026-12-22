@@ -1,4 +1,4 @@
-"""Compare two direct streaming replays that change only trailing silence."""
+"""Compare direct streaming replays that change one endpoint setting."""
 
 import argparse
 from collections import Counter
@@ -30,10 +30,14 @@ def display_lines(finals):
 
 
 def verify_pair(left, right):
+    changes = {key for key in left.keys() | right.keys()
+               if key not in left or key not in right or left[key] != right[key]}
+    sentences = (changes == {"sentence_endpoints"} and left.get("stream") == "x-asr"
+                 and left.get("continuous") and left.get("sentence_endpoints") is False
+                 and right.get("sentence_endpoints") is True)
     if (left.get("review") != "none" or left.get("review_models") or not left.get("network_denied")
-            or not left.get("references") or left["endpoint_ms"] == right["endpoint_ms"]
-            or dict(left, endpoint_ms=right["endpoint_ms"]) != right):
-        raise ValueError("Expected direct replays differing only in endpoint threshold")
+            or not left.get("references") or not (sentences or changes == {"endpoint_ms"})):
+        raise ValueError("Expected direct replays differing only in one endpoint setting")
 
 
 def deadline_flags(units, records):
@@ -81,7 +85,7 @@ def verified_replays(folder, manifest, cases):
             raise ValueError("Expected 16 kHz mono audio")
         records = [json.loads(line) for line in path.read_text().splitlines()]
         validate_mode(records, manifest["stream"], manifest["continuous"], not manifest["paced"],
-                      manifest["review"], manifest["endpoint_ms"])
+                      manifest["review"], manifest["endpoint_ms"], manifest.get("sentence_endpoints", False))
         report = score_live(ref, records, pcm=pcm)
         if any(row[k] != value for k, value in report.items()):
             raise ValueError("Rescoring changed a saved result")
@@ -103,7 +107,8 @@ def measure(folder, manifest, cases):
         totals.update(errors=row["final_cer"]["errors"], characters=row["final_cer"]["length"],
                       finals=row["utterances"], reference_units=row["reference_units"],
                       within_2s=row["cuts_within_2s"], missing=row["ends_without_text"])
-    return texts, deadlines, dict(totals, endpoint_ms=manifest["endpoint_ms"], lines=len(lengths),
+    return texts, deadlines, dict(totals, endpoint_ms=manifest["endpoint_ms"],
+                                  sentence_endpoints=manifest.get("sentence_endpoints", False), lines=len(lengths),
                                   short_lines=sum(n <= 2 for n in lengths), median_length=median(lengths) if lengths else None)
 
 

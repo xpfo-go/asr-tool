@@ -48,6 +48,8 @@ class Backend:
         return info
 
     def command(self, command):
+        if self.variant.device:
+            return [*command, "--whisper-device", self.variant.device]
         if not self.python:
             return command
         if self.candidate == "standard":
@@ -56,7 +58,28 @@ class Backend:
                 command.append("--word-timestamps")
         return [str(self.python), "-I", "-B", *command, "--warm-runs", str(self.variant.warm_runs)]
 
+    def validate_device_log(self, settings, log):
+        # The VAD has its own CPU backend. Only inspect the final ASR model load.
+        selected = settings["selected_backend"]
+        marker = "whisper_init_with_params_no_state: use gpu"
+        _, found, load = log.rpartition(marker)
+        if not found or "whisper_backend_init_gpu: failed to initialize" in load:
+            raise ValueError("Whisper device initialization not verified")
+        if selected == "cpu":
+            if "whisper_backend_init_gpu: no GPU found" not in load or "Core ML model loaded" in load:
+                raise ValueError("Expected CPU-only Whisper execution")
+        else:
+            backend = "CUDA" if selected == "cuda" else "Metal"
+            if f"whisper_backend_init_gpu: using {backend}" not in load:
+                raise ValueError("Unexpected Whisper accelerator")
+
     def validate(self, raw):
+        if self.variant.device:
+            settings = raw["decoding_settings"]
+            selected = settings.get("selected_backend")
+            if (settings.get("engine") != "whisper.cpp" or not selected or
+                    self.variant.device not in ("auto", selected)):
+                raise ValueError("Unexpected Whisper engine or device")
         if self.python:
             settings = raw["decoding_settings"] if self.candidate == "standard" else raw["settings"]
             warm = settings.get("warm_seconds", [])

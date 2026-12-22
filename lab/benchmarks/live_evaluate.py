@@ -163,12 +163,13 @@ def score_live(reference, records, *, pcm=None):
                 sum(delay <= 1 for delay in onset_latencies) / len(units) if start["paced"] and units else None)}
 
 
-def validate_mode(records, model, continuous, unpaced, review, endpoint_ms):
+def validate_mode(records, model, continuous, unpaced, review, endpoint_ms, sentence_endpoints=False):
     if not records:
         raise ValueError("Empty replay")
     start = records[0]
     if (start.get("model") != model or start.get("continuous") != continuous
             or start.get("paced") != (not unpaced) or start.get("review") != review
+            or start.get("sentence_endpoints", False) is not sentence_endpoints
             or start.get("endpoint_silence_seconds") != endpoint_ms / 1000):
         raise ValueError("Unexpected streaming backend, endpoint, reviewer or pacing")
     if review == "none" and (start.get("review_model_load_seconds") != 0 or any(
@@ -194,6 +195,7 @@ def run(args):
     continuous = getattr(args, "continuous", False)
     output.mkdir(parents=True, exist_ok=True)
     review = getattr(args, "review", "whisper")
+    sentences = getattr(args, "sentence_endpoints", False)
     endpoint_ms = getattr(args, "endpoint_ms", 1600)
     model_dir = args.model_dir.resolve() if review == "whisper" else None
     stream_dir, binary = args.stream_model_dir.resolve(), args.binary.resolve()
@@ -202,7 +204,7 @@ def run(args):
     manifests = {"resource_limits": dict(warning_grace_seconds=grace, max_rss_bytes=budget),
                  "binary_sha256": sha256(binary), "review_models": model_fingerprint(model_dir) if model_dir else {},
                  "streaming_models": model_fingerprint(stream_dir), "network_denied": True,
-                 "stream": model, "continuous": continuous, "review": review, "endpoint_ms": endpoint_ms,
+                 "stream": model, "continuous": continuous, "review": review, "endpoint_ms": endpoint_ms, "sentence_endpoints": sentences,
                  "paced": not args.unpaced, "prompt": args.prompt,
                  "references": {p.name: validate_case(p, references[p.name]) for p in cases},
                  "audio_frontend": audio_frontend_fingerprint(),
@@ -219,6 +221,8 @@ def run(args):
                    str(case / "audio.wav"), "--stream-model-dir", str(stream_dir),
                    "--endpoint-ms", str(endpoint_ms), "-o", str(destination)]
         command += ["-m", str(model_dir)] if model_dir else ["--no-review"]
+        if sentences:
+            command += ["--sentence-endpoints"]
         if args.prompt:
             command += ["-p", args.prompt]
         if args.unpaced:
@@ -242,7 +246,7 @@ def run(args):
         pcm, rate = sf.read(case / "audio.wav", dtype="float32")
         if rate != 16000 or pcm.ndim != 1:
             raise ValueError("Expected 16 kHz mono replay")
-        validate_mode(records, model, continuous, args.unpaced, review, endpoint_ms)
+        validate_mode(records, model, continuous, args.unpaced, review, endpoint_ms, sentences)
         report = score_live(references[case.name], records, pcm=pcm)
         resources = finalize_resources(resources, (output / (case.name + ".log")).read_text())
         if not args.unpaced and (resources["timing_consistent"] is not True or

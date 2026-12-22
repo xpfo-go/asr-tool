@@ -61,11 +61,14 @@ class Variant:
     pipeline: str | None = None
     warm_runs: int = 0
     words: bool = False
+    device: str | None = None
 
     @property
     def label(self):
         if self.pipeline:
             return f"{self.pipeline}-{self.name}"
+        if self.device:
+            return f"{self.name}-{self.device}"
         if self.window:
             return (f"{self.name}-{self.window}s-{self.language}" + ("-words" if self.words else "")
                     + (f"-warm{self.warm_runs}" if self.warm_runs else ""))
@@ -98,8 +101,8 @@ def expand(spec, external=()):
     if type(repeat) is not int or repeat < 1:
         raise ValueError("repeat must be a positive integer")
     parameters = spec.get("parameters", {})
-    if not isinstance(parameters, dict) or parameters.keys() - {"window_seconds", "language"}:
-        raise ValueError("Only window_seconds and language are supported in parameters")
+    if not isinstance(parameters, dict) or parameters.keys() - {"window_seconds", "language", "devices"}:
+        raise ValueError("Expected window_seconds, language or devices")
     warm = spec.get("warm_runs", 0)
     words = spec.get("word_timestamps", False)
     if type(warm) is not int or warm < 0 or type(words) is not bool:
@@ -119,6 +122,11 @@ def expand(spec, external=()):
         if name in MODELS or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name):
             raise ValueError(f"Invalid or reserved adapter name: {name}")
     names = options(spec.get("models", ["qwen-1.7b-q8"]), [*MODELS, *external])
+    if "devices" in parameters:
+        if names != ["whisper-turbo"] or len(parameters) != 1 or words or warm:
+            raise ValueError("Device comparison requires whisper-turbo alone without MLX options")
+        return [Variant(names[0], device=d)
+                for d in options(parameters["devices"], ["cpu", "metal", "cuda", "auto"])]
     variants = []
     for name in names:
         if name not in MODELS or not MODELS[name].mlx:

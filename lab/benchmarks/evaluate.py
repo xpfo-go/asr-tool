@@ -513,6 +513,8 @@ def run(args):
         hypothesis = json.loads(destination.read_text(), parse_constant=reject_json_constant)
         if backend:
             backend.validate(hypothesis)
+            if backend.variant.device:
+                backend.validate_device_log(hypothesis["decoding_settings"], log_path.read_text())
         if args.candidate == "standard":
             if not backend:
                 raise ValueError("Missing standard ASR backend")

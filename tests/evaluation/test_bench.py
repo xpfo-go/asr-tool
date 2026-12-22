@@ -37,6 +37,27 @@ class PlanTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 parse("run", *args)
 
+    def test_whisper_device_ablation(self):
+        _, variants, _ = parse("compare", "--models", "whisper-turbo", "--devices", "metal,cpu")
+        self.assertEqual([v.label for v in variants], ["whisper-turbo-metal", "whisper-turbo-cpu"])
+        backend = Backend(variants[0], Path("bin"), Path("weights"), "whisper")
+        self.assertEqual(backend.command(["asr-tool"]), ["asr-tool", "--whisper-device", "metal"])
+        settings = {"engine": "whisper.cpp", "selected_backend": "metal"}
+        backend.validate({"decoding_settings": settings})
+        log = ("whisper_backend_init_gpu: no GPU found\nwhisper_init_with_params_no_state: use gpu = 1\n"
+               "whisper_backend_init_gpu: using Metal backend\n")
+        backend.validate_device_log(settings, log)
+        with self.assertRaises(ValueError):
+            backend.validate_device_log(settings, log + "whisper_backend_init_gpu: failed to initialize Metal")
+        with self.assertRaises(ValueError):
+            backend.validate_device_log({"selected_backend": "cpu"}, log)
+        with self.assertRaises(ValueError):
+            backend.validate({"decoding_settings": dict(settings, selected_backend="cpu")})
+        for model, devices in [("whisper-turbo", "cpu,cpu"), ("whisper-turbo", "gpu"),
+                               ("qwen-1.7b-q8", "cpu"), ("whisper-turbo", "")]:
+            with self.subTest(model=model, devices=devices), self.assertRaises(ValueError):
+                parse("run", "--model", model, "--devices", devices)
+
     def test_native_weight_size_excludes_unrelated_cached_models(self):
         runner = Backend(Variant("whisper-turbo"), Path("a"), Path("b"), "whisper")
         self.assertEqual(runner.weight_bytes({"stream/model.onnx": {"bytes": 42}}),
