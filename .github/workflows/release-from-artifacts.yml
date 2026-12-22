@@ -1,103 +1,87 @@
-name: Release From CI Artifacts
+name: Draft release from tested tag
 
 on:
-  workflow_run:
-    workflows:
-      - CI Build (Linux/macOS/Windows)
-    types:
-      - completed
+  push:
+    tags: ['v*']
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
 
 jobs:
-  publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
-    runs-on: ubuntu-latest
-
+  validate:
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event.workflow_run.head_sha }}
-
-      - name: Resolve Version Tag
-        id: tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG=$(git tag --points-at "${{ github.event.workflow_run.head_sha }}" | grep -E '^v' | head -n1 || true)
-          if [[ -z "$TAG" ]]; then
-            echo "No v* tag on this commit; skip release."
-            exit 0
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Download Artifact (Linux)
-        if: steps.tag.outputs.tag != ''
-        uses: dawidd6/action-download-artifact@v6
-        with:
-          run_id: ${{ github.event.workflow_run.id }}
-          name: asr-tool-linux-x86_64
-          path: dist/linux
-
-      - name: Download Artifact (macOS)
-        if: steps.tag.outputs.tag != ''
-        uses: dawidd6/action-download-artifact@v6
-        with:
-          run_id: ${{ github.event.workflow_run.id }}
-          name: asr-tool-macos-arm64
-          path: dist/macos
-
-      - name: Download Artifact (Windows)
-        if: steps.tag.outputs.tag != ''
-        uses: dawidd6/action-download-artifact@v6
-        with:
-          run_id: ${{ github.event.workflow_run.id }}
-          name: asr-tool-windows-x86_64
-          path: dist/windows
-
-      - name: Create or Update Release
-        if: steps.tag.outputs.tag != ''
+      - name: Verify tag, main ancestry and release notes
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.tag }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(sed -nE 's/^project\(asr-tool VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc(\.[0-9]+)?)?$ ]]
+          [[ "${TAG%-rc*}" == "v$version" ]]
+          git merge-base --is-ancestor HEAD origin/main
+          test -s "docs/releases/$TAG.md"
+
+  ci:
+    needs: validate
+    uses: ./.github/workflows/ci-build-all.yml
+
+  draft:
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: asr-tool-*
+          path: build/ci-artifacts
+      - name: Assemble release files
         shell: bash
         run: |
-          set -euo pipefail
-
-          mkdir -p dist/release
-          cp dist/linux/asr-tool-linux-x86_64.zip dist/release/asr-tool-linux-x86_64.zip
-          cp dist/macos/*.zip dist/release/
-          cp dist/macos/macos-arm64/THIRD_PARTY_NOTICES.txt dist/release/THIRD_PARTY_NOTICES.txt
-          cp dist/windows/asr-tool-windows-x86_64.zip dist/release/asr-tool-windows-x86_64.zip
-          cp install.sh dist/release/install.sh
-
-          (cd dist/release && sha256sum *.zip install.sh THIRD_PARTY_NOTICES.txt > SHA256SUMS)
-          release_flags=()
-          if [[ "$TAG" == *-* ]]; then
-            release_flags+=(--prerelease --latest=false)
-          fi
-          # Release copy can be corrected after tagging without moving the tag.
-          notes_file="$RUNNER_TEMP/asr-release-notes.md"
-          git show "origin/main:docs/releases/${TAG}.md" > "$notes_file"
-          test -s "$notes_file"
+          dest=build/releases/assets
+          mkdir -p "$dest"
+          for platform in linux-x86_64 macos-arm64 windows-x86_64; do
+            cp "build/ci-artifacts/asr-tool-$platform/asr-tool-$platform.zip" "$dest/"
+          done
+          cp build/ci-artifacts/asr-tool-macos-arm64/asr-desktop-macos-arm64.zip "$dest/"
+          cp install.sh docs/06-licensing/THIRD_PARTY_NOTICES.txt "$dest/"
+          git archive --format=zip --prefix="asr-tool-$TAG/" -o "$dest/asr-tool-$TAG-source.zip" HEAD
+          cd "$dest"
+          for file in *.zip; do unzip -tq "$file"; done
+          sha256sum *.zip install.sh THIRD_PARTY_NOTICES.txt > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Create or refresh draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$(git rev-parse "$TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
+          notes="$RUNNER_TEMP/release-notes.md"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/docs"
+          sed -E "s|\\]\\(\\.\\./|]($base/|g; s|\\]\\(v([0-9])|]($base/releases/v\\1|g" "docs/releases/$TAG.md" > "$notes"
           if state="$(gh release view "$TAG" --json isDraft --jq .isDraft)"; then
-            if [[ "$state" != true ]]; then
-              echo "Skipping already published release $TAG"
+            if [[ "$state" == false ]]; then
+              echo "Already published: $TAG"
               exit 0
             fi
+            [[ "$state" == true ]]
+            gh release edit "$TAG" --notes-file "$notes"
           else
-            gh release create "$TAG" --target "$SHA" --title "$TAG" \
-              --draft --notes-file "$notes_file" "${release_flags[@]}"
+            flags=()
+            if [[ "$TAG" == *-rc* ]]; then flags+=(--prerelease --latest=false); fi
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file "$notes" "${flags[@]}"
           fi
-
-          gh release upload "$TAG" dist/release/asr-tool-linux-x86_64.zip --clobber
-          gh release upload "$TAG" dist/release/asr-tool-macos-arm64.zip dist/release/asr-desktop-macos-arm64.zip --clobber
-          gh release upload "$TAG" dist/release/THIRD_PARTY_NOTICES.txt --clobber
-          gh release upload "$TAG" dist/release/asr-tool-windows-x86_64.zip --clobber
-          gh release upload "$TAG" dist/release/install.sh --clobber
-          gh release upload "$TAG" dist/release/SHA256SUMS --clobber
+          gh release upload "$TAG" build/releases/assets/* --clobber

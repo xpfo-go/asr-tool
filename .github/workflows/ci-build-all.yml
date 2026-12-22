@@ -1,43 +1,23 @@
 name: CI Build (Linux/macOS/Windows)
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    paths:
-      - CMakeLists.txt
-      - src/**
-      - tests/**
-      - tools/**
-      - lab/**
-      - install.sh
-      - README.md
-      - docs/**
-      - SKILL.md
-      - .github/workflows/ci-build-all.yml
-      - .github/workflows/release-from-artifacts.yml
+    branches: [main, 'release/**']
   pull_request:
-    paths:
-      - CMakeLists.txt
-      - src/**
-      - tests/**
-      - tools/**
-      - lab/**
-      - install.sh
-      - README.md
-      - docs/**
-      - SKILL.md
-      - .github/workflows/ci-build-all.yml
-      - .github/workflows/release-from-artifacts.yml
 
 permissions:
   contents: read
 
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+
 jobs:
-  evaluation-tests:
+  checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,208 +25,92 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: lab/requirements.txt
-      - name: Check source layout and documentation
-        run: python -B tests/integration/check_layout.py
-      - name: Install evaluation dependencies
-        run: python -m pip install -r lab/requirements.txt
-      - name: Test scoring
-        id: scoring
-        shell: bash
+      - name: Check layout, documentation, installer and evaluation
         run: |
-          python -m unittest discover -s tests/evaluation -p 'test_*.py' 2>&1 | tee "$RUNNER_TEMP/scoring-tests.log"
-      - name: Test installation logic
-        id: installer
-        shell: bash
-        run: bash tests/integration/check_install_script_content.sh 2>&1 | tee "$RUNNER_TEMP/installer-tests.log"
-      - name: Summarize test failure
-        if: failure()
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install -r lab/requirements.txt
+          ASR_LAB_PYTHON="$(command -v python)" tools/dev check
+      - name: Test MCP and paragraph audio
         run: |
-          for log in "$RUNNER_TEMP/scoring-tests.log" "$RUNNER_TEMP/installer-tests.log"; do
-            if [[ "$log" == */scoring-tests.log && '${{ steps.scoring.outcome }}' != failure ]]; then continue; fi
-            if [[ "$log" == */installer-tests.log && '${{ steps.installer.outcome }}' != failure ]]; then continue; fi
-            if [[ -f "$log" ]]; then
-              printf '\n### %s\n\n```text\n' "$(basename "$log")" >> "$GITHUB_STEP_SUMMARY"
-              tail -n 160 "$log" >> "$GITHUB_STEP_SUMMARY"
-              printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
-              message="$(tail -n 80 "$log")"
-              message="${message//'%'/'%25'}"
-              message="${message//$'\r'/'%0D'}"
-              message="${message//$'\n'/'%0A'}"
-              printf '::error title=%s::%s\n' "$(basename "$log")" "$message"
-            fi
-          done
+          python -m pip install mcp==1.26.0
+          python tests/integration/mcp_stdio_test.py
+          python tests/integration/test_extract_paragraph.py
 
   build:
-    if: github.actor != 'github-actions[bot]'
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
-
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: macos-15
+            platform: macos-arm64
+          - os: windows-2022
+            platform: windows-x86_64
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Install Linux file task dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev
-
-      - name: Install CUDA Toolkit (Linux)
-        if: runner.os == 'Linux'
-        uses: Jimver/cuda-toolkit@v0.2.24
+      - uses: actions/setup-python@v5
         with:
-          cuda: '12.4.1'
-
-      - name: Check Windows model preparation
-        if: runner.os == 'Windows'
-        shell: pwsh
+          python-version: '3.12'
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DASR_ENABLE_CUDA=OFF
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build --config Release --target model_manager_test asr_windows_dictation --parallel 4 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/model-check.log"
-          if ($LASTEXITCODE -ne 0) {
-            $message = (Select-String -Path "$env:RUNNER_TEMP/model-check.log" -Pattern 'error |fatal error|LNK[0-9]+' | Select-Object -Last 30) -join "`n"
-            $message = $message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            Write-Output "::error title=Windows model check::$message"
-            exit 1
-          }
-          ctest --test-dir build -C Release -R '^model_manager$' --output-on-failure
-
-      - name: Install CUDA Toolkit (Windows)
-        if: runner.os == 'Windows'
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev libssl-dev ffmpeg
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      - name: Install CUDA for release builds
+        if: runner.os != 'macOS' && github.event_name != 'pull_request'
         uses: Jimver/cuda-toolkit@v0.2.24
         with:
           cuda: '12.8.1'
-
-      - name: Configure (Linux)
-        if: runner.os == 'Linux'
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=ON -DGGML_CUDA_FA=OFF -DCMAKE_CUDA_ARCHITECTURES='75-real;75-virtual' -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON
-
-      - name: Configure (macOS)
-        if: runner.os == 'macOS'
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF
-
-      - name: Configure (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DASR_ENABLE_CUDA=ON -DGGML_CUDA_FA=OFF -DCMAKE_CUDA_ARCHITECTURES="75-real;75-virtual" -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/configure-windows.log"
-
-      - name: Summarize Windows configuration failure
-        if: failure() && runner.os == 'Windows'
-        shell: pwsh
+      - name: Build and test
+        shell: bash
+        env:
+          ASR_ENABLE_CUDA: ${{ runner.os != 'macOS' && github.event_name != 'pull_request' && 'ON' || 'OFF' }}
         run: |
-          $log = "$env:RUNNER_TEMP/configure-windows.log"
-          if (Test-Path $log) {
-            Add-Content $env:GITHUB_STEP_SUMMARY "### Windows configuration"
-            Add-Content $env:GITHUB_STEP_SUMMARY '```text'
-            Get-Content $log -Tail 160 | Add-Content $env:GITHUB_STEP_SUMMARY
-            Add-Content $env:GITHUB_STEP_SUMMARY '```'
-            $message = (Get-Content $log -Tail 80) -join "`n"
-            $message = $message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            Write-Output "::error title=Windows CMake configuration::$message"
-          }
-
-      - name: Build (Linux)
-        if: runner.os == 'Linux'
-        run: cmake --build build --parallel 4
-
-      - name: Build (macOS)
-        if: runner.os == 'macOS'
-        run: cmake --build build --parallel
-
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+          build_dir="$(python tools/dev path | tr -d '\r')"
+          if [[ "$ASR_ENABLE_CUDA" == ON ]]; then
+            # Hosted runners have no GPU for native architecture detection.
+            cmake -S . -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=ON \
+              -DGGML_CUDA_FA=OFF -DCMAKE_CUDA_ARCHITECTURES='75-real;75-virtual'
+          fi
+          python tools/dev build
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cmake --build "$build_dir" --config Release --target asr_windows_dictation --parallel 4
+          fi
+          ctest --test-dir "$build_dir" -C Release --no-tests=error --output-on-failure
+      - name: Verify Agent transports with an isolated task store
+        if: runner.os != 'Windows'
         run: |
-          cmake --build build --config Release --parallel 4 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build-windows.log"
-          if ($LASTEXITCODE -ne 0) {
-            $message = (Select-String -Path "$env:RUNNER_TEMP/build-windows.log" -Pattern 'error |fatal error|LNK[0-9]+' | Select-Object -Last 30) -join "`n"
-            if (!$message) { $message = (Get-Content "$env:RUNNER_TEMP/build-windows.log" -Tail 40) -join "`n" }
-            $message = $message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            Write-Output "::error title=Windows build::$message"
-            exit 1
-          }
-
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
-
-      - name: Test and package macOS desktop app
+          python -m pip install uv mcp==1.26.0
+          cli="$(tools/dev path)/asr-tool"
+          "$cli" mcp --help
+          python tests/integration/agent_transports.py "$cli"
+      - name: Test and package macOS desktop apps
         if: runner.os == 'macOS'
         env:
           ASR_CODESIGN_IDENTITY: '-'
         run: |
-          swift test --package-path src/apps/macos --scratch-path build/swift -c release --jobs 4
-          ASR_RUN_TESTS=0 bash tools/build/package-macos.sh build out/desktop
-          ditto -c -k --keepParent out/desktop out/asr-desktop-macos-arm64.zip
-
-      - name: Prepare Output (Linux)
-        if: runner.os == 'Linux'
+          swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release --jobs 4
+          ASR_RUN_TESTS=0 tools/dev package --output build/releases/desktop
+          mkdir -p build/ci-artifacts
+          ditto -c -k --keepParent build/releases/desktop build/ci-artifacts/asr-desktop-macos-arm64.zip
+      - name: Package and smoke-test the installed CLI
+        shell: bash
         run: |
-          mkdir -p out/linux-x86_64
-          cp -R build/asr-resources out/linux-x86_64/
-          cp build/asr-tool out/linux-x86_64/asr-tool
-          chmod +x out/linux-x86_64/asr-tool
-          find build \( -type f -o -type l \) \( -name 'libwhisper*.so*' -o -name 'libggml*.so*' -o -name 'libsherpa-onnx*.so*' -o -name 'libonnxruntime*.so*' \) -exec cp -fL {} out/linux-x86_64/ \;
-          cp docs/06-licensing/THIRD_PARTY_NOTICES.txt out/linux-x86_64/
-          out/linux-x86_64/asr-tool --version
-          out/linux-x86_64/asr-tool models list
-          (cd out/linux-x86_64 && zip -r ../asr-tool-linux-x86_64.zip .)
-
-      - name: Prepare Output (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p out/macos-arm64
-          cp -R build/asr-resources out/macos-arm64/
-          cp build/asr-tool out/macos-arm64/asr-tool
-          cp docs/06-licensing/THIRD_PARTY_NOTICES.txt out/macos-arm64/
-          chmod +x out/macos-arm64/asr-tool
-          out/macos-arm64/asr-tool --version
-          out/macos-arm64/asr-tool models list
-          (cd out/macos-arm64 && zip -r ../asr-tool-macos-arm64.zip .)
-
-      - name: Prepare Output (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path out/windows-x86_64 | Out-Null
-          Copy-Item build/asr-resources out/windows-x86_64 -Recurse -Force
-          Copy-Item build/Release/asr-tool.exe out/windows-x86_64/asr-tool.exe -Force
-          Get-ChildItem -Path build -Recurse -File -Include whisper*.dll,ggml*.dll,sherpa-onnx*.dll,onnxruntime*.dll | ForEach-Object {
-            Copy-Item $_.FullName out/windows-x86_64 -Force
-          }
-          Copy-Item docs/06-licensing/THIRD_PARTY_NOTICES.txt out/windows-x86_64 -Force
-          & out/windows-x86_64/asr-tool.exe --version
-          & out/windows-x86_64/asr-tool.exe models list
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path out/windows-x86_64/* -DestinationPath out/asr-tool-windows-x86_64.zip -Force
-
-      - name: Upload Artifact (Linux)
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+          python tools/packaging/package-cli.py "$(python tools/dev path | tr -d '\r')" build/ci-artifacts
+          test -s "build/ci-artifacts/asr-tool-${{ matrix.platform }}.zip"
+      - uses: actions/upload-artifact@v4
         with:
-          name: asr-tool-linux-x86_64
-          path: out/asr-tool-linux-x86_64.zip
+          name: asr-tool-${{ matrix.platform }}
+          path: build/ci-artifacts/*.zip
           if-no-files-found: error
-
-      - name: Upload Artifact (macOS)
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: asr-tool-macos-arm64
-          path: |
-            out/asr-tool-macos-arm64.zip
-            out/asr-desktop-macos-arm64.zip
-            out/macos-arm64/THIRD_PARTY_NOTICES.txt
-          if-no-files-found: error
-
-      - name: Upload Artifact (Windows)
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: asr-tool-windows-x86_64
-          path: out/asr-tool-windows-x86_64.zip
-          if-no-files-found: error
+          compression-level: 0
