@@ -95,7 +95,7 @@ def recognize(model, audio, offset):
 
     size = MAX_SECONDS * SAMPLE_RATE
     for pos in range(0, len(audio), size):
-        data = audio[pos:pos + size]
+        data = np.asarray(audio[pos:pos + size], dtype=np.float32)
         length = milliseconds(len(data) / SAMPLE_RATE)
         start = offset + milliseconds(pos / SAMPLE_RATE)
         turns = []
@@ -105,6 +105,21 @@ def recognize(model, audio, offset):
                 raise ValueError("Incomplete speaker review")
             turns = paragraphs(result.text.strip(), length)
         yield start, start + length, turns
+
+
+def review_draft(draft, audio, model_dir, progress):
+    """Commit cues only after all windows have decoded successfully."""
+    if not draft["speakers_available"] or draft["model"] != LARGE_ID or draft["settings"]["language"] != "Chinese":
+        raise ValueError("Expected a Chinese Qwen meeting draft")
+    candidate = dict(draft, paragraphs=[p.copy() for p in draft["paragraphs"]])
+    with local_model(model_dir) as model:
+        def chunks():
+            progress("analyzing_speakers", 0, len(audio))
+            for start, end, turns in recognize(model, audio, 0):
+                yield start, end, turns
+                progress("analyzing_speakers", min(len(audio), end * SAMPLE_RATE // 1000), len(audio))
+        add_checks(candidate, chunks())
+    draft.update(candidate)
 
 
 def check(recording, original, model_dir, output):

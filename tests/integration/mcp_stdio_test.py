@@ -358,6 +358,8 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                      ["task", "run", str(recording.resolve()), "--qwen", "--no-speakers", "-l", "auto"]),
                     ({"recording_id": "1", "qwen_meeting": True},
                      ["task", "run", str(recording.resolve()), "--qwen-meeting"]),
+                    ({"recording_id": "1", "qwen_meeting": True, "check_speakers": True, "check_facts": True},
+                     ["task", "run", str(recording.resolve()), "--qwen-meeting", "--check-facts", "--check-speakers"]),
                     ({"recording_id": "1"}, ["task", "run", str(recording.resolve())]),
                     ({"recording_id": "1", "language": "auto"},
                      ["task", "run", str(recording.resolve()), "-l", "auto"]),

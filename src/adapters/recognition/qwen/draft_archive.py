@@ -46,7 +46,7 @@ def present_on_video_clock(draft, offset, track):
             shift(token)
     for p in draft["paragraphs"]:
         clips = [c["clip"] for c in p.get("fact_checks", []) if "clip" in c]
-        for interval in [p, *clips]:
+        for interval in [p, *clips, *p.get("speaker_checks", [])]:
             interval["start_ms"] += offset
             interval["end_ms"] = offset + min(limit, interval["end_ms"])
             if interval["start_ms"] >= interval["end_ms"]:

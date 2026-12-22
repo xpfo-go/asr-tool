@@ -18,13 +18,14 @@ class Submission(BaseModel):
     mode: Literal["qwen", "qwen-meeting", "native", "native-meeting"] | None = None
     language: Literal["zh", "en", "zh-en", "auto"] | None = None
     check_facts: bool = False
+    check_speakers: bool = False
 
     def arguments(self):
-        if self.mode is None:
-            return dict(recording_id=self.recording_id, language=self.language, check_facts=self.check_facts)
-        return dict(recording_id=self.recording_id, speakers=self.mode.endswith("-meeting"),
-                    qwen=self.mode == "qwen", qwen_meeting=self.mode == "qwen-meeting",
-                    language=self.language, check_facts=self.check_facts)
+        options = self.model_dump(exclude={"mode"})
+        if self.mode is not None:
+            options.update(speakers=self.mode.endswith("-meeting"), qwen=self.mode == "qwen",
+                           qwen_meeting=self.mode == "qwen-meeting")
+        return options
 
 
 class BearerAuth:
@@ -70,7 +71,7 @@ def create_app(server, tasks, token, has_recordings):
         try:
             submission = Submission.model_validate_json(raw)
         except ValidationError:
-            return JSONResponse({"error": "Expected recording_id and optional mode, language, check_facts"}, 400)
+            return JSONResponse({"error": "Expected recording_id and optional mode, language, check_facts, check_speakers"}, 400)
         if submission.recording_id not in tasks.recordings:
             return JSONResponse({"error": "Unknown recording_id"}, 404)
         return await call("submit_file_task", submission.arguments(), 202)

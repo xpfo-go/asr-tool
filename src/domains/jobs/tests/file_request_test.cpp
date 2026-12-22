@@ -56,6 +56,15 @@ int main() {
     require(options.error(supported).has_value());
     options.language.reset();
     require(!options.error(supported));
+    options.check_speakers = true;
+    require(!options.error(supported));
+    require(options.settings_json() == R"({"speakers":true,"qwen":true,"check_facts":true,"check_speakers":true})");
+    options.language = "auto";
+    require(options.error(supported).has_value());
+    options.language.reset();
+    options.meeting = false;
+    require(options.error(supported).has_value());
+    options.meeting = true;
     options.prompt = "terms";
     require(options.error(supported).has_value());
 

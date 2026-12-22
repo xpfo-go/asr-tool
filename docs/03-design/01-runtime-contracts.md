@@ -37,9 +37,9 @@ asr-tool task retry TASK_ID --progress
 
 调用方须检查进程退出码。标准输出写入失败时，命令返回非零，重定向文件可能只有开头。首条排队快照写入失败时取消该次任务。任务已完成后，`task result` 写出失败不会改变已保存的结果，修复输出位置后可用相同 ID 再取。请在输出成功后才发布文件，避免直接用 shell 重定向覆盖已有稿件。桌面从管道读取完整 JSON，并在子进程成功退出且解析通过后才显示与保存。
 
-识别进程成功退出但临时稿无法写入，或任务库无法提交完整稿件时，控制器发布 `failed` 终态并使用 `error_code=result_storage_failed`。这表示原音可能已经识别完成，但任务库没有可取的稿件。桌面必须提示“稿件未保存”，保留任务 ID，并引导用户检查空间和写入权限后执行 `task retry ID`。该重试从头识别并生成新 ID。若任务已经是 `succeeded`，只有 `task result` 的输出位置失败，调用方使用原 ID 再取，不执行重试。失败状态本身也可能因存储完全不可用而无法写入，此时只能在恢复存储后查询并按实际状态处理。
+识别进程成功退出但临时稿无法写入，或任务库无法提交完整稿件时，控制器发布 `failed` 终态并使用 `error_code=result_storage_failed`。这表示原音可能已经识别完成，但任务库没有可取的稿件。桌面必须提示“稿件未保存”，保留任务 ID，并引导用户检查空间和写入权限后执行 `task retry ID`。该重试生成新 ID，Qwen 首轮识别可从已保存的窗口恢复。若任务已经是 `succeeded`，只有 `task result` 的输出位置失败，调用方使用原 ID 再取，不执行重试。失败状态本身也可能因存储完全不可用而无法写入，此时只能在恢复存储后查询并按实际状态处理。
 
-`run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。`run` 和 `retry` 均可附加 `--progress`，在首尾快照之间输出采样到的运行进度。重试不接受新的识别选项，沿用原任务的识别参数并从头处理。所有重试快照都带 `previous_id`。不传 `--progress` 时仍只输出首尾状态。
+`run` 和 `retry` 在前台等待，stdout 第一行是带 `id` 的任务快照，结束时再输出最终状态。可在另一终端或进程用 ID 查询、取消和取稿。`run` 和 `retry` 均可附加 `--progress`，在首尾快照之间输出采样到的运行进度。重试不接受新的识别选项，沿用原任务的识别参数。`task resume` 是 `retry` 的别名。Qwen 在私有任务目录按重试链保存已完成窗口。恢复时校验录音、模型、解码器、选项、连续采样区间和 PCM 指纹。校验失败时重新识别，原文件变更时拒绝重试。成功提交后清理进度。关闭任务后可用 `task discard-progress ID` 单独清除进度。所有重试快照都带 `previous_id`。不传 `--progress` 时仍只输出首尾状态。
 
 运行中的状态可附带 `progress`。`phase` 为 `preparing` 时，正在转换音频、检测语音或初始化模型，`completed` 和 `total` 固定为 0 和 1，桌面只显示阶段名称。说话人分析适配器提供块计数时，`phase` 为 `analyzing_speakers`，两字段分别是已处理块数和分析总块数。`phase` 为 `transcribing` 或 `reviewing` 时，两字段分别是当前阶段已完成窗口数和总窗口数。准备阶段和各阶段的计数按实际观察更新。终态只用 `state` 表示结果。
 
@@ -49,7 +49,7 @@ Apple Silicon 的 `--qwen` 使用[共享缓存](../05-usage/cli.md#模型)，首
 
 文件回听索引的 `playback.windows[].status` 可为 `partial`。此时 `tokens` 只含可定位的前缀，最后一个越过窗口边界的词另存于 `untimed_suffix`，没有时间戳。正文和最后一段仍保留该词。分句只用有效词首，会议模式下该窗口的说话人归属保留未知。调用方按当前任务的 `paragraphs` 定位和回听，重新转写后段落编号可能变化。
 
-试用的 `--qwen-meeting` 与 `--qwen`、`--no-speakers` 互斥，语言和提示限制同上。重试保留会议模式。缺少本版适配器或对齐模型文件时返回 `qwen_unavailable`。在对齐后增加 `analyzing_speakers` 阶段，复用禁网环境，将同一份 16 kHz 单声道 PCM 通过管道交给本机分析进程。任务 JSON 保留 `text` 和 `windows`，成功时增加 `speaker_model`、`speaker_turns`（秒），按 `paragraphs`（毫秒）导出和回听。按词估计归属，证据不足的词和未对齐的窗口不猜编号。运行中无法取得任何可靠归属时保留原稿，`speakers_available=false`，`warnings` 含 `speaker_analysis_unavailable`。取消仍终止任务，不发布半成品。
+试用的 `--qwen-meeting` 与 `--qwen`、`--no-speakers` 互斥，语言和提示限制同上。重试保留会议模式。若会议资源准备失败但普通转写可用，交付原稿并标记 `speaker_analysis_unavailable`。中文会议可附加 `--check-speakers`，只在整场核听完成后发布 `speaker_check_model` 和段内 `speaker_checks`，失败时标记 `speaker_check_unavailable`。`--meeting --review` 同时请求说话人和事实核听。在对齐后增加 `analyzing_speakers` 阶段，复用禁网环境，将同一份 16 kHz 单声道 PCM 通过管道交给本机分析进程。任务 JSON 保留 `text` 和 `windows`，成功时增加 `speaker_model`、`speaker_turns`（秒），按 `paragraphs`（毫秒）导出和回听。按词估计归属，证据不足的词和未对齐的窗口不猜编号。运行中无法取得任何可靠归属时保留原稿，`speakers_available=false`，`warnings` 含 `speaker_analysis_unavailable`。取消仍终止任务，不发布半成品。
 
 3.0.0 文件版中，固定分窗可按位置读取的 PCM 文件与解码后的单轨 AAC、ALAC 在识别时已可进行 CPU 首轮分析和全场声纹复核。两个读取方共用一份 PCM，单次定位与读取在同一把锁内完成。后台只处理 NumPy 采样，MLX 留在主线程。其余输入及无法创建后台线程时沿用顺序执行。`analyzing_speakers` 仍在词时间对齐之后对外发布，已完成的计算可能导致进度跳跃。重叠核听提示仍需等待段落生成。普通文件、双语复核和实时路径不启动说话人后台任务。
 

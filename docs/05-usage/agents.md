@@ -83,6 +83,8 @@ claude mcp get asr
 ```
 
 3. 保存返回的 `id`，用 `file_task_status` 间隔查询。状态为 `succeeded` 后调用 `read_file_task`。一页最多 20 段，下一页把 `next_paragraph` 作为 `start`。字幕用 `read_file_task_subtitles`。
+   需要核对中文会议时，提交参数加 `"qwen_meeting":true,"check_speakers":true,"check_facts":true`。检查 `warnings` 和 `speaker_check_model`。从 `speaker_check_paragraph_ids`、`fact_paragraph_ids` 找到待听段落。候选人不能作为署名依据。
+
 4. 需要引用时附上时间和 `document_id#段落编号`。已授权原音时，可用 `read_file_task_audio` 或 `read_transcript_audio` 核对。取消用 `cancel_file_task`，重试用 `retry_file_task` 并保存新 ID。
 
 **会话结束**时，stdio 服务会停止其仍在执行的任务。已保存任务由同一任务库保留。重新连接后用 `--task` 明确授权已有任务。长时间运行或多个客户端共用时可选 [HTTP 服务](http.md)。

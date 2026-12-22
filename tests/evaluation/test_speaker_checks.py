@@ -2,10 +2,11 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/adapters/recognition/qwen"))
 try:
-    from speaker_checks import add_checks, disagreements
+    from speaker_checks import LARGE_ID, add_checks, disagreements, review_draft
 finally:
     sys.path.pop(0)
 
@@ -35,6 +36,24 @@ class SpeakerChecksTests(unittest.TestCase):
         second["text"] = "改过"
         with self.assertRaisesRegex(ValueError, "unedited"):
             add_checks(draft, [(0, 800, [])])
+
+    def test_failure_after_first_window_never_leaks_partial_checks(self):
+        draft = dict(model=LARGE_ID, settings=dict(language="Chinese"), speakers_available=True,
+                     paragraphs=[turn(0, 600, "speaker_1", "明天开会好的"), turn(600, 800, None, "好的")],
+                     windows=[dict(start=0, end=.8, result=dict(text="明天开会好的好的"))],
+                     playback=dict(windows=[dict(status="aligned", tokens=[
+                         dict(start=i/10, end=(i+1)/10, text=c)
+                         for i, c in enumerate("明天开会好的好的")])]))
+        original = deepcopy(draft)
+
+        def broken(*args):
+            yield 0, 800, [turn(0, 800, "speaker_9", "明天开会好的好的")]
+            raise ValueError("incomplete")
+
+        with patch("speaker_checks.local_model"), patch("speaker_checks.recognize", broken):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                review_draft(draft, [0] * 16000, None, lambda *_: None)
+        self.assertEqual(draft, original)
 
     def test_tie_overlap_missing_time_and_partial_match_abstain(self):
         words = [(0, 200, "甲乙", dict(speaker="speaker_1", overlap=False)),

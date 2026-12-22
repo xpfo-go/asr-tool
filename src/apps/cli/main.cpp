@@ -100,6 +100,7 @@ void print_help(const char* prog) {
 #ifdef __APPLE__
                   "  --qwen | --qwen-meeting   Apple Silicon 文件默认 Qwen，会议模式增加说话人分析\n"
                   "  --whisper                显式使用 Whisper，术语、其他语言或 -m 自动选用\n"
+                  "  --meeting --review  中文会议，核对事实和说话人，输出 JSON\n"
                   "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
                   "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
@@ -372,8 +373,14 @@ int main(int argc, char* argv[]) try {
 #ifdef __APPLE__
         } else if (arg == "--qwen") {
             options.qwen = true;
-        } else if (arg == "--qwen-meeting") {
+        } else if (arg == "--qwen-meeting" || arg == "--meeting") {
             options.meeting = true;
+        } else if (arg == "--review") {
+            options.check_facts = options.check_speakers = true;
+        } else if (arg == "--check-speakers") {
+            options.check_speakers = true;
+        } else if (arg == "--check-facts") {
+            options.check_facts = true;
         } else if (arg == "--whisper") {
             options.whisper = true;
 #endif
@@ -409,7 +416,7 @@ int main(int argc, char* argv[]) try {
     }
 
 #ifdef __APPLE__
-    if ((live || prepare_models) && (options.qwen || options.meeting || options.whisper)) {
+    if ((live || prepare_models) && (options.qwen || options.meeting || options.whisper || options.check_facts || options.check_speakers)) {
         std::fprintf(stderr, "[ERROR] --qwen, --qwen-meeting and --whisper are file options only\n");
         return 1;
     }
@@ -537,6 +544,15 @@ int main(int argc, char* argv[]) try {
         (void)fprintf(stderr, "[ERROR] 不支持的输出格式: %s\n", format_str.c_str());
         return 1;
     }
+#ifdef __APPLE__
+    if (options.check_facts || options.check_speakers) {
+        if (!format_explicit && output_path.empty()) format = OutputFormat::Json;
+        if (format != OutputFormat::Json) {
+            std::fprintf(stderr, "[ERROR] 核听提示需要 JSON 输出，请使用 -o FILE.json 或 -f json\n");
+            return 1;
+        }
+    }
+#endif
     const bool automatic_output = output_path.empty();
     if (automatic_output) {
         output_path = (input_path.parent_path() / input_path.stem()).string();

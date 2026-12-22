@@ -339,6 +339,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
                         help="Per-attempt generation limit. Exhausted attempts are discarded and split.")
     if progress and not benchmark:
         parser.add_argument("--checkpoint", type=Path, help=argparse.SUPPRESS)
+        for flag in ("--check-speakers", "--missing-speakers", "--missing-facts"):
+            parser.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
     if benchmark:
         parser.add_argument("--warm-runs", type=int, default=0)
         parser.add_argument("-p", "--prompt", default="", help="Comma-separated development vocabulary")
@@ -539,6 +541,20 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
                     print(f"Speaker analysis unavailable ({type(exc).__name__})", file=sys.stderr)
                 if fingerprint(args.audio) != original_hash:
                     raise ValueError("Recording changed during speaker analysis")
+            if getattr(args, "missing_speakers", False):
+                output.setdefault("warnings", []).append("speaker_analysis_unavailable")
+            if getattr(args, "missing_facts", False):
+                output.setdefault("warnings", []).append("fact_review_unavailable")
+            if getattr(args, "check_speakers", False):
+                try:
+                    from speaker_checks import review_draft
+                    mx.clear_cache()
+                    review_draft(output, audio, Path(__file__).resolve().parents[1] / "overlap-model", progress)
+                except Exception as exc:
+                    output.setdefault("warnings", []).append("speaker_check_unavailable")
+                    print(f"Speaker check unavailable ({type(exc).__name__})", file=sys.stderr)
+                if fingerprint(args.audio) != original_hash:
+                    raise ValueError("Recording changed during speaker review")
             if fact_worker:
                 from fact_review import review as check_facts
                 try:

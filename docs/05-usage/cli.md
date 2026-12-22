@@ -47,6 +47,15 @@ asr-tool task run datasets/meeting.m4a --qwen-meeting -l zh --check-facts --prog
 
 ### 核对短句是谁说的
 
+在 Apple Silicon 上可直接生成带核听提示的中文会议稿。加 `--review` 会额外运行 OpenMOSS 核对说话人、Whisper 核对事实，耗时随录音长度增加。只核对其中一项时，改用 `--check-speakers` 或 `--check-facts`。直接导出核听稿请使用 JSON。
+
+```bash
+asr-tool datasets/meeting.m4a --meeting --review -o build/user-data/review.json
+asr-tool task run datasets/meeting.m4a --meeting --review --progress
+```
+
+两条命令任选一条。需要恢复进度时选第二条。读取结果时先检查 `warnings`。说话人分析、说话人核听或事实核听未完成时，分别报告 `speaker_analysis_unavailable`、`speaker_check_unavailable` 或 `fact_review_unavailable`，仍然保留原稿。核听成功时可查看 `speaker_check_model`、`fact_review` 及段内提示。候选人仅供回听。
+
 有了中文 `--qwen-meeting` 生成的 JSON 和原录音，可以让 OpenMOSS 再听一遍。适合需要核对插话、问答的会议。它会单独写一份带提示的稿件，原稿、段号、时间和发言人都保留。按五分钟一窗处理，长会议需要额外推理时间。使用含此功能的源码构建。
 
 ```bash

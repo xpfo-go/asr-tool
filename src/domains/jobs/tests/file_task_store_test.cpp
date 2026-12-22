@@ -56,10 +56,11 @@ void exercise(const std::filesystem::path& db) {
     check(!client.find(legacy)->qwen, "existing tasks must keep the native decoder");
     check(!client.find(legacy)->check_facts, "older tasks must not add a second ASR pass");
     const auto checked = worker.submit({request.source_path, request.source_sha256,
-        R"({"speakers":true,"qwen":true,"check_facts":true})"});
+        R"({"speakers":true,"qwen":true,"check_facts":true,"check_speakers":true})"});
     check(worker.cancel(checked), "check fixture should be cancellable");
     const auto retried_check = client.retry(checked, request.source_sha256);
-    check(retried_check && worker.find(*retried_check)->check_facts && worker.find(*retried_check)->speakers,
+    check(retried_check && worker.find(*retried_check)->check_facts && worker.find(*retried_check)->speakers &&
+          worker.find(*retried_check)->check_speakers,
           "retry must preserve optional fact review with speakers");
     const auto draft = worker.submit(
         {request.source_path, request.source_sha256, R"({"speakers":false,"qwen":true})", "", "zh"});

@@ -91,7 +91,9 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
             else if (option == "--check-facts") options.check_facts = true;
             else if (option == "--whisper") options.whisper = true;
             else if (option == "--qwen") options.qwen = true;
-            else if (option == "--qwen-meeting") options.meeting = true;
+            else if (option == "--qwen-meeting" || option == "--meeting") options.meeting = true;
+            else if (option == "--check-speakers") options.check_speakers = true;
+            else if (option == "--review") options.check_facts = options.check_speakers = true;
             else if (option == "--progress") stream_progress = true;
             else if ((option == "-p" || option == "--prompt") && i + 1 < argc) options.prompt = argv[++i];
             else if ((option == "-l" || option == "--language") && i + 1 < argc) {
@@ -112,13 +114,14 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     }
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "discard-progress" && operation != "result") || !valid) {
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--progress]\n"
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--check-speakers] [--progress]\n"
                      "       asr-tool task list (20 latest tasks, JSON Lines)\n"
                      "       asr-tool task {status|cancel|discard-progress} TASK_ID\n"
                      "       asr-tool task {retry|resume} TASK_ID [--progress]\n"
                      "       asr-tool task result TASK_ID [-f json|srt|vtt]\n"
                      "       Apple Silicon defaults to Qwen (zh). Prompts and other languages use Whisper.\n"
                      "       --whisper: native recognition with speakers by default. Use --no-speakers for text only.\n"
+                     "       --meeting --review: Chinese meeting with fact and speaker listening cues.\n"
                      "       --qwen-meeting: local MLX draft with experimental anonymous speaker labels and alignment.\n"
                      "       --qwen: local MLX draft without speakers or prompt (default zh; auto, zh, en, zh-en).\n";
         return operation.empty() || operation == "--help" ? 0 : 1;

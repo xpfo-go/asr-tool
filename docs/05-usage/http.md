@@ -63,7 +63,7 @@ asr_request -G "$base/v1/tasks/$task_id/result" --data-urlencode "query=预算"
 | `GET /v1/transcripts` | 列出启动时授权的已保存稿件 |
 | `GET /v1/transcripts/{document_id}` | 按页读取或搜索已保存的稿件 |
 
-提交请求必填字符串 `recording_id`。可选 `mode` 为 `qwen`（默认）、`qwen-meeting`、`native` 或 `native-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。
+提交请求必填字符串 `recording_id`。可选 `mode` 为 `qwen`（默认）、`qwen-meeting`、`native` 或 `native-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
 
 同一任务库同时执行一个转写任务。令牌无效返回 401，未开放的接口或未知任务 ID 返回 404，参数格式错误返回 400，任务忙或结果尚未就绪等工具错误返回 409。提交 JSON 上限为 4 KiB。服务重启后，已有任务需用 `--task TASK_ID` 重新授权。
 

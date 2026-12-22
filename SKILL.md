@@ -35,9 +35,11 @@ metadata:
 | 英文长段夹中文，需要额外核对 | `--qwen -l zh-en` | `{"qwen":true,"speakers":false,"language":"zh-en"}` |
 | 中文会议，需要试用匿名说话人编号 | `--qwen-meeting -l zh` | `{"qwen_meeting":true,"language":"zh"}` |
 
+需要核对中文会议发言人和事实时，用 `task run FILE --meeting --review`，或给 MCP 传 `qwen_meeting=true`、`check_speakers=true`、`check_facts=true`。检查 `warnings`。按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 回听，不能将 `speaker_checks` 的候选人当作确定归属。
+
 自动识别可能把中文发言写成英文，强制中文也可能误译长段英文。`zh-en` 需要本地双语复核模型。检查 `warnings` 和复核记录（JSON 的 `language_checks`、MCP 的 `language_replacements`）。MCP 的可选字段 `qwen_language_mode` 仅记录识别设置，不能证明实际说了哪种语言。引用交付段落，保留未核实的疑点。
 
-- CLI 保留任务 ID，确认 `task status ID` 为 `succeeded` 后用 `task result ID` 取 JSON，或加 `-f srt`、`-f vtt`。导出失败时不要交付残稿，恢复空间后用原 ID 再取。若任务状态是 `failed` 且错误码为 `result_storage_failed`，稿件未保存，恢复空间后用 `task retry ID` 从头重试并返回新 ID。`task cancel ID` 可取消。
+- CLI 保留任务 ID，确认 `task status ID` 为 `succeeded` 后用 `task result ID` 取 JSON，或加 `-f srt`、`-f vtt`。导出失败时不要交付残稿，恢复空间后用原 ID 再取。若任务状态是 `failed` 且错误码为 `result_storage_failed`，稿件未保存，恢复空间后用 `task retry ID` 重试并返回新 ID，Qwen 会复用校验通过的识别窗口。`task cancel ID` 可取消。
 - 若返回 `incomplete_audio`，先确认录音已完整导出、传输完毕且磁盘空间充足。不要把残缺文件转码后当成完整录音。重新取得完整原音后，若文件内容已变，提交新任务。
 - MCP 用 `list_recordings` 查授权 ID，调用 `submit_file_task` 一次，保存返回的 `id`。用 `file_task_status` 查询，状态为 `succeeded` 时用 `read_file_task` 取稿，失败或取消时告知原因。已有稿用 `read_transcript`。按 `next_paragraph` 翻页。引用附上时间与 `document_id#段落编号`，关键事实按权限调用 `read_file_task_audio` 或 `read_transcript_audio` 核听。`speaker_hint` 仅供回听，不据此认定发言人。
 - 核对句首的否定、金额或人名时，若听不清开头，在段落取音请求中加 `include_context: true`，前后各多听最多 1.5 秒。不要与 `fact_index` 同传。相邻发言可能来自其他人，引用仍用原段落的时间和编号。

@@ -18,12 +18,13 @@ class DraftArchiveTests(unittest.TestCase):
 
         token = dict(start=.12, end=.2, text="甲")
         clip = dict(start_ms=50, end_ms=2032)
+        cue = dict(start_ms=90, end_ms=120)
         turn = span()
         original = span()
         draft = dict(duration=2.032, source={}, windows=[span()], speaker_turns=[turn],
                      initial_speaker_turns=[span()], language_checks=[dict(span(), original=original)],
                      playback=dict(windows=[dict(tokens=[token])]),
-                     paragraphs=[dict(start_ms=0, end_ms=2032, fact_checks=[dict(clip=clip)])])
+                     paragraphs=[dict(start_ms=0, end_ms=2032, speaker_checks=[cue], fact_checks=[dict(clip=clip)])])
         with self.assertRaises(ValueError):
             present_on_video_clock(draft, 1978, dict(duration=1, sample_rate=48000))
         present_on_video_clock(draft, 1978, dict(duration=2.021333, sample_rate=48000))
@@ -34,6 +35,7 @@ class DraftArchiveTests(unittest.TestCase):
             self.assertEqual((item["start"], item["end"]), (1.978, 3.999))
         self.assertAlmostEqual(token["start"], 2.098)
         self.assertEqual(draft["paragraphs"][0]["start_ms"], 1978)
+        self.assertEqual(cue, dict(start_ms=2068, end_ms=2098))
         self.assertEqual(clip, dict(start_ms=2028, end_ms=3999))
 
     def test_long_clause_breaks_respect_numbers_and_token_boundaries(self):

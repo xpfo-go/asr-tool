@@ -211,9 +211,12 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
         throw std::runtime_error("Cannot locate the transcription executable");
     executable.resize(std::char_traits<char>::length(executable.c_str()));
     if (task.qwen) {
+        bool speakers = task.speakers;
+        bool facts = task.check_facts;
         if (!std::getenv("ASR_QWEN_HOME")) {
-            if (!prepare_profile(task.speakers ? "meeting" : "transcription")) return {};
-            if (task.check_facts && !prepare_profile("native")) return {};
+            if (speakers && !prepare_profile("meeting")) speakers = false;
+            if (!speakers && !prepare_profile("transcription")) return {};
+            if (facts && !prepare_profile("native")) facts = false;
             if (task.request.language == "zh-en" && !prepare_profile("stream")) return {};
         }
         // Paths come from local installation only, never from the recording or MCP.
@@ -223,13 +226,13 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
             std::filesystem::path(home ? home : "") / "Library/Application Support/asr-tool/qwen";
         const auto python = root / "venv/bin/python";
         const auto worker = root / "asr/qwen_task.py";
+        facts = facts && std::filesystem::is_regular_file(root / "asr/fact_review.py");
+        speakers = speakers && std::filesystem::is_regular_file(root / "asr/speaker_draft.py")
+                            && std::filesystem::is_regular_file(root / "aligner/model.safetensors");
         if (!root.is_absolute() || access(python.c_str(), X_OK) != 0 ||
             !std::filesystem::is_regular_file(worker) ||
-            (task.check_facts && !std::filesystem::is_regular_file(root / "asr/fact_review.py")) ||
             (task.request.language == "zh-en" && !std::filesystem::is_regular_file(root / "asr/bilingual.py")) ||
-            !std::filesystem::is_regular_file(root / "model/model.safetensors") ||
-            (task.speakers && (!std::filesystem::is_regular_file(root / "asr/speaker_draft.py") ||
-                               !std::filesystem::is_regular_file(root / "aligner/model.safetensors")))) {
+            !std::filesystem::is_regular_file(root / "model/model.safetensors")) {
             std::cerr << "[ERROR] Qwen file recognition is not configured. See tools/setup/setup-qwen.sh\n";
             return {};
         }
@@ -241,7 +244,10 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
             args.emplace_back("--checkpoint");
             args.push_back(checkpoint.string());
         }
-        if (task.check_facts) {
+        if (task.speakers && !speakers) args.emplace_back("--missing-speakers");
+        if (task.check_facts && !facts) args.emplace_back("--missing-facts");
+        if (task.check_speakers) args.emplace_back("--check-speakers");
+        if (facts) {
             args.emplace_back("--fact-worker");
             args.push_back(executable);
         }
@@ -249,7 +255,7 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
             args.emplace_back("--bilingual-worker");
             args.push_back(executable);
         }
-        if (task.speakers) {
+        if (speakers) {
             args.emplace_back("--speaker-worker");
             args.push_back(executable);
         }

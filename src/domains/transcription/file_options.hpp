@@ -10,6 +10,7 @@ struct FileOptions {
     bool qwen = false;
     bool meeting = false;
     bool check_facts = false;
+    bool check_speakers = false;
     bool whisper = false;
     std::string prompt;
     std::optional<std::string> language;
@@ -30,6 +31,8 @@ struct FileOptions {
 
     std::optional<std::string> error(bool (*supports_language)(const char*)) const {
         if (whisper && (qwen || meeting)) return "--whisper cannot be combined with Qwen.";
+        if (check_speakers && (!meeting || effective_language() != "zh"))
+            return "Speaker review requires --meeting and Chinese (-l zh).";
         if (check_facts && !qwen && !meeting) return "--check-facts requires --qwen or --qwen-meeting.";
         if (meeting && (qwen || no_speakers))
             return "--qwen-meeting cannot be combined with --qwen or --no-speakers.";
@@ -48,6 +51,7 @@ struct FileOptions {
             ? R"({"speakers":true)" : R"({"speakers":false)";
         if (meeting || qwen) value += R"(,"qwen":true)";
         if (check_facts) value += R"(,"check_facts":true)";
+        if (check_speakers) value += R"(,"check_speakers":true)";
         return value + "}";
     }
 };

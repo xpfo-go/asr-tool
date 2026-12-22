@@ -53,7 +53,7 @@ async def http_service(binary, env, *args):
             raise
 
 
-async def verify(binary, recording, folder, check_facts=False):
+async def verify(binary, recording, folder, check_facts=False, check_speakers=False):
     env = dict(os.environ, ASR_OFFLINE="1", ASR_TASK_DIRECTORY=str(folder / "tasks"))
     env.pop("ASR_HTTP_TOKEN", None)
     transcript = folder / "test 稿件.json"
@@ -118,17 +118,22 @@ async def verify(binary, recording, folder, check_facts=False):
         request = {"recording_id": item["recording_id"]}
         if check_facts:
             request["check_facts"] = True
+        if check_speakers:
+            assert (await http.post("/v1/tasks", json=dict(request, check_speakers=True))).status_code == 409
+            request["check_speakers"] = True
         reference = None
         for transport in ("REST", "MCP"):
             if transport == "REST":
-                response = await http.post("/v1/tasks", json=request)
+                body = dict(request, mode="qwen-meeting") if check_speakers else request
+                response = await http.post("/v1/tasks", json=body)
                 assert response.status_code == 202, response.text
                 task_id = response.json()["id"]
             else:
                 async with streamable_http_client(base + "/mcp", http_client=http) as (reader, writer, _):
                     async with ClientSession(reader, writer) as client:
                         await client.initialize()
-                        submitted = await client.call_tool("submit_file_task", request)
+                        options = dict(request, qwen_meeting=True) if check_speakers else request
+                        submitted = await client.call_tool("submit_file_task", options)
                         assert not submitted.isError, submitted.content
                         task_id = submitted.structuredContent["id"]
             # A task submitted over MCP must survive closing that HTTP client.
@@ -156,7 +161,11 @@ async def verify(binary, recording, folder, check_facts=False):
                         page = (await http.get(path + "/result", params={"start": start})).raise_for_status().json()
                         result = await client.call_tool("read_file_task", dict(task_id=task_id, start=start))
                         assert not result.isError and result.structuredContent == page
-                        assert page["qwen_language_mode"] == "zh" and not page["speakers_available"]
+                        assert page["qwen_language_mode"] == "zh" and page["speakers_available"] == check_speakers
+                        if check_speakers:
+                            assert page["speaker_check_model"] == raw["speaker_check_model"]
+                            ids = [p["id"] for p in paragraphs if p.get("speaker_checks")]
+                            assert page.get("speaker_check_paragraph_ids", []) == ids
                         assert page["fact_review"] == raw.get("fact_review")
                         assert page["fact_paragraph_ids"] == flagged
                         stop = start + len(page["paragraphs"])
@@ -176,8 +185,9 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--audio", type=Path, help="Optional short speech sample for two real offline Qwen tasks")
     parser.add_argument("--check-facts", action="store_true", help="Compare local Whisper fact checks on both transports")
+    parser.add_argument("--check-speakers", action="store_true", help="Run Chinese Qwen meetings with MOSS review")
     options = parser.parse_args()
-    if options.check_facts and not options.audio:
-        parser.error("--check-facts requires --audio")
+    if (options.check_facts or options.check_speakers) and not options.audio:
+        parser.error("Review requires --audio")
     with tempfile.TemporaryDirectory() as root:
-        asyncio.run(verify(options.binary.resolve(), options.audio, Path(root), options.check_facts))
+        asyncio.run(verify(options.binary.resolve(), options.audio, Path(root), options.check_facts, options.check_speakers))

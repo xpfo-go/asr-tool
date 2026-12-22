@@ -118,6 +118,7 @@ class Transcript(BaseModel):
     correction_fallback: bool = False
     warnings: list[str] = Field(default_factory=list)
     fact_review: dict[str, str | int] | None = None
+    speaker_check_model: str | None = Field(default=None, exclude_if=lambda value: value is None)
     language_checks: list[LanguageCheck] = Field(default_factory=list)
     source: Recording | None = None
     paragraphs: list[Paragraph]
@@ -265,6 +266,7 @@ class TranscriptPage(BaseModel):
     fact_review: dict[str, str | int] | None
     fact_paragraph_ids: list[int]
     overlap_paragraph_ids: list[int]
+    speaker_check_model: str | None = Field(default=None, exclude_if=lambda value: value is None)
     speaker_check_paragraph_ids: list[int] = Field(
         default_factory=list, exclude_if=lambda ids: not ids,
         description="All paragraphs with disputed or missing speaker assignments to verify against audio.")
@@ -308,6 +310,7 @@ def transcript_page(document_id: str, transcript: IndexedTranscript, start: int,
                           fact_review=transcript.fact_review,
                           fact_paragraph_ids=[p.id for p in transcript.paragraphs if p.fact_checks],
                           overlap_paragraph_ids=[p.id for p in transcript.paragraphs if p.overlap],
+                          speaker_check_model=transcript.speaker_check_model,
                           speaker_check_paragraph_ids=[p.id for p in transcript.paragraphs if p.speaker_checks],
                           partial_timing_paragraph_ids=transcript.partial_timing_ids(),
                           language_replacements=transcript.replacements_for(visible + continuations),
@@ -322,7 +325,8 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         @server.tool(annotations=write_local)
         async def submit_file_task(
             recording_id: str, speakers: bool | None = None, prompt: str = "", language: str | None = None,
-            qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False
+            qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False,
+            check_speakers: bool = False
         ) -> TaskStatus:
             """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
             The CLI selects Qwen by default. Use qwen_meeting=true for Qwen speaker labels.
@@ -333,6 +337,8 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
             in mixed audio. Avoid zh for long English turns.
             With qwen only, zh-en checks English windows for lost Mandarin (slower, experimental).
             Optional check_facts adds a second local ASR for number, unit, limit, negation and Chinese/English phrase disagreements.
+            Optional check_speakers adds a full MOSS review for Chinese Qwen meetings only.
+            Treat speaker_checks as unverified listening cues. Check warnings for skipped stages.
             Review flagged paragraphs against audio. Neither version is verified.
             Check speakers_available and verify uncertain claims against paragraph audio.
             """
@@ -352,6 +358,10 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
                 if "--whisper" in options or prompt:
                     raise ToolError("check_facts requires a Qwen file task.")
                 options.append("--check-facts")
+            if check_speakers:
+                if not qwen_meeting or language not in (None, "zh"):
+                    raise ToolError("check_speakers requires qwen_meeting with language zh.")
+                options.append("--check-speakers")
             if speakers is False:
                 options.append("--no-speakers")
             if language is not None:
