@@ -7,11 +7,18 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from uuid import UUID
 import wave
 
 import psutil
 
 from macos_web_input import ROOT
+
+
+def latest_diagnostics():
+    prefs = ROOT.parents[2] / "build/user-data/settings/com.asrtool.dictation.dev.plist"
+    return json.loads(subprocess.check_output(
+        ["plutil", "-extract", "lastInteractionDiagnostics", "json", "-o", "-", prefs]))
 
 
 def replay(work, app, audio, profile, action):
@@ -41,6 +48,7 @@ def replay(work, app, audio, profile, action):
             root = psutil.Process(proc.pid)
             models = {}
             requested = None
+            pending_id = None
             deadline = time.monotonic() + 75
             try:
                 while proc.poll() is None:
@@ -60,6 +68,10 @@ def replay(work, app, audio, profile, action):
                         current = json.loads(snapshot.read_text())
                         if current["text"] != initial["text"] and current["pid"] == fixture.pid:
                             assert current["front"], "Test editor lost focus before interruption"
+                            pending = latest_diagnostics()
+                            assert pending["process_id"] == proc.pid and pending["outcome"] == "pending"
+                            assert "stop_to_stable_ms" not in pending and "input_write_count" not in pending
+                            pending_id = pending["session_id"]
                             requested = time.monotonic()
                             deadline = requested + 10
                             if action == "quit":
@@ -98,16 +110,25 @@ def replay(work, app, audio, profile, action):
         assert not final["inactiveWrite"], "Editor reported a text change without foreground focus"
         assert final["front"], "Test editor lost foreground focus"
         assert final["clipboardChanges"] == initial["clipboardChanges"]
+        stats = json.loads(Path(str(output) + ".diagnostics.json").read_text())
+        assert stats["audio_source"] == "replay" and stats["process_id"] == proc.pid
+        assert UUID(stats["session_id"]).version == 4
+        latest = latest_diagnostics()
+        assert latest["session_id"] == stats["session_id"]
+        expected = {"complete": "completed", "takeover": "interrupted", "quit": "cancelled", "crash": "failed"}
+        assert stats["outcome"] == latest["outcome"] == expected[action]
+        for record in (stats, latest):
+            for key in ("stop_to_stable_ms", "capture_ack_to_stable_ms"):
+                assert (key in record) == (action == "complete")
         if action in ("quit", "crash"):
+            assert pending_id == stats["session_id"]
             assert requested is not None and not output.exists()
             assert final["text"].startswith("前缀🙂 ") and final["text"].endswith(" 后缀")
             assert final["text"] != initial["text"]
             print(json.dumps(dict(profile=profile, action=action, exit_seconds=round(exited - requested, 3),
                                   observed_seconds_after_exit=round(release, 3))))
             return
-        stats = json.loads(Path(str(output) + ".diagnostics.json").read_text())
         text = output.read_text()
-        assert stats["audio_source"] == "replay" and stats["process_id"] == proc.pid
         assert stats["input_attached"] == 1 and stats["panel_shown"] == 0
         if action == "takeover":
             assert final["text"] == "前缀🙂 自己改写 后缀" and final["selection"] == 5 and not final["length"]

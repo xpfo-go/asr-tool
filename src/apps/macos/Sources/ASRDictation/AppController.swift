@@ -205,6 +205,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         insertion.detach(reason: "quit")
         NSStatusBar.system.removeStatusItem(statusItem)
         engine.shutdown(immediately: true)
+        if state != .idle { recordInteraction(.cancelled) }
         requests.values.forEach { $0.cancel() }
         if modelPreparation?.isRunning == true { modelPreparation?.terminate() }
         fileJob?.cancel()
@@ -437,6 +438,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             insertion.begin()
             if insertion.detachReason == "secure_input" {
                 state = .idle
+                recordInteraction(.blocked)
                 panel.window.orderOut(nil)
                 microphoneIndicator.hide()
                 return
@@ -454,6 +456,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         render()
         if !engine.running || engineTerms != terms { launchEngine() }
         beginWhenReady(allowRequest: true)
+        // Start capture first. A synchronous launch or permission failure may
+        // already have ended this attempt and recorded its terminal outcome.
+        if state == .starting { recordInteraction(.pending) }
     }
     private func beginWhenReady(allowRequest: Bool = false) {
         guard state == .starting, !engineStarted else { return }
@@ -489,6 +494,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             state = .idle
             transcript.seal()
+            recordInteraction(inputInterrupted ? .interrupted : .cancelled)
             insertion.detach()
             panel.window.orderOut(nil)
             microphoneIndicator.hide()
@@ -541,6 +547,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         if event.type == "ready" { engineProblem = nil; beginWhenReady(); updateSettings(); return }
         if event.type == "error" {
+            if replay != nil, engineStarted {
+                failed("请检查回放音频和本地识别引擎")
+                return
+            }
             if state == .idle, reviewMode == .whisper {
                 engineProblem = "本地引擎启动失败，请检查网络和模型缓存后重试"
                 updateSettings()
@@ -558,7 +568,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if replay == nil, !inputInterrupted, insertion.secureInput {
             interruptInput(reason: "secure_input")
         }
-        if replay != nil, event.type == "final", let reason = event.reason,
+        if event.type == "final", let reason = event.reason,
            ["review_deadline", "review_failed", "review_queue_full", "correction_rejected", "local_audio_review", "streaming_final"].contains(reason) {
             replayStats["final_" + reason, default: 0] += 1
             if reason == "local_audio_review", event.partial_review == true {
@@ -745,26 +755,40 @@ final class AppController: NSObject, NSApplicationDelegate {
         replayStats["panel_visible"] = !usedInput && microphoneIndicator.window.isVisible ? 1 : 0
         replayStats["microphone_indicator_visible"] = usedInput && !inputInterrupted && microphoneIndicator.window.isVisible ? 1 : 0
         replayStats["correction_fallback"] = correctionFallback ? 1 : 0
-        var diagnostics = replayStats.mapValues { $0 as Any }
-        diagnostics["input_detach_reason"] = insertion.detachReason
-        diagnostics["input_write_count"] = insertion.completedUpdates
-        diagnostics["shortcut_starts"] = shortcutStarts
-        diagnostics["shortcut_stops"] = shortcutStops
-        diagnostics["process_id"] = getpid()
-        diagnostics["audio_source"] = replay == nil ? "microphone" : "replay"
-        for (name, value) in timing.milliseconds(at: clock.now) { diagnostics[name] = value }
-        AppStorage.preferences.set(diagnostics, forKey: "lastInteractionDiagnostics")
+        recordInteraction(inputInterrupted ? .interrupted : lastResult.isEmpty ? .empty : .completed)
         if let replayOutput {
             try? lastResult.write(toFile: replayOutput, atomically: true, encoding: .utf8)
-            if let data = try? JSONSerialization.data(withJSONObject: diagnostics, options: .sortedKeys) {
-                try? data.write(to: URL(fileURLWithPath: replayOutput + ".diagnostics.json"))
-            }
             snapshot(microphoneIndicator.window, to: replayOutput + ".png")
             if replay != nil, CommandLine.arguments.contains("--replay-show-differences"), count > 0 {
                 showReview()
                 if let window = reviewWindow?.window { snapshot(window, to: replayOutput + ".review.png") }
             }
             quit()
+        }
+    }
+    private enum Outcome: String {
+        case pending, blocked, cancelled, failed, interrupted, empty, completed
+    }
+    private func recordInteraction(_ outcome: Outcome) {
+        // Replace the entire snapshot. A failed round must never inherit a
+        // successful transcript's latency, input status or correction counts.
+        var diagnostics: [String: Any] = [
+            "session_id": sessionID.uuidString, "outcome": outcome.rawValue,
+            "process_id": getpid(), "audio_source": replay == nil ? "microphone" : "replay",
+            "shortcut_starts": shortcutStarts, "shortcut_stops": shortcutStops
+        ]
+        if outcome != .pending && outcome != .blocked {
+            for (name, value) in replayStats { diagnostics[name] = value }
+            diagnostics["input_detach_reason"] = insertion.detachReason
+            diagnostics["input_write_count"] = insertion.completedUpdates
+            for (name, value) in timing.milliseconds(at: clock.now, stable: outcome == .completed) {
+                diagnostics[name] = value
+            }
+        }
+        AppStorage.preferences.set(diagnostics, forKey: "lastInteractionDiagnostics")
+        if outcome != .pending, replay != nil, let replayOutput,
+           let data = try? JSONSerialization.data(withJSONObject: diagnostics, options: .sortedKeys) {
+            try? data.write(to: URL(fileURLWithPath: replayOutput + ".diagnostics.json"))
         }
     }
     private func failed(_ message: String) {
@@ -783,6 +807,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             finishingInsertion = false
             state = .idle
             insertion.detach(reason: "engine_failed")
+            recordInteraction(.failed)
         }
         engineProblem = message
         updateSettings()

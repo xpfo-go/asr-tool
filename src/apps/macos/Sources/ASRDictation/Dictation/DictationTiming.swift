@@ -8,7 +8,7 @@ struct DictationTiming {
 
     var stopOrigin: Instant? { stopRequestedAt ?? captureStoppedAt }
 
-    func milliseconds(at finish: Instant) -> [String: Double] {
+    func milliseconds(at finish: Instant, stable: Bool = true) -> [String: Double] {
         var result = [String: Double]()
         func measure(_ key: String, _ start: Instant?, _ end: Instant?) {
             guard let start, let end, start <= end else { return }
@@ -17,8 +17,10 @@ struct DictationTiming {
         }
         measure("run_start_to_first_render_ms", startedAt, firstRenderAt)
         measure("stop_to_capture_ack_ms", stopRequestedAt, captureStoppedAt)
-        measure("capture_ack_to_stable_ms", captureStoppedAt, finish)
-        measure("stop_to_stable_ms", stopOrigin, finish)
+        if stable {
+            measure("capture_ack_to_stable_ms", captureStoppedAt, finish)
+            measure("stop_to_stable_ms", stopOrigin, finish)
+        }
         return result
     }
 }
