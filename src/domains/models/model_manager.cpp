@@ -18,7 +18,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "src/adapters/platform/windows_process.hpp"
 #else
 #include <fcntl.h>
 #include <spawn.h>
@@ -74,63 +74,13 @@ std::filesystem::path get_model_cache_dir(
     return p;
 }
 
-#if defined(_WIN32)
-// The CLI may itself be running under a pipe (Agent, installer or CTest).
-// Give the child inheritable copies without changing the caller's handles.
-HANDLE child_stream(DWORD stream, bool quiet) {
-    if (!quiet) {
-        HANDLE source = GetStdHandle(stream);
-        if (source && source != INVALID_HANDLE_VALUE) {
-            HANDLE copy = nullptr;
-            if (DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &copy,
-                                0, TRUE, DUPLICATE_SAME_ACCESS)) return copy;
-            return INVALID_HANDLE_VALUE;
-        }
-    }
-    SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
-    return CreateFileW(L"NUL", stream == STD_INPUT_HANDLE ? GENERIC_READ : GENERIC_WRITE,
-                       FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, 0, nullptr);
-}
-#endif
-
 int run_command(const std::vector<std::filesystem::path>& arguments, bool quiet = false) {
 #if defined(_WIN32)
-    std::wstring command;
-    for (const auto& argument : arguments) {
-        if (!command.empty()) command += L' ';
-        command += L'"';
-        size_t backslashes = 0;
-        for (wchar_t character : argument.native()) {
-            if (character == L'\\') { ++backslashes; continue; }
-            command.append(backslashes * (character == L'"' ? 2 : 1), L'\\');
-            if (character == L'"') command += L'\\';
-            command += character;
-            backslashes = 0;
-        }
-        command.append(backslashes * 2, L'\\');
-        command += L'"';
+    try {
+        return asr::windows::Process(arguments, false, quiet).wait().value();
+    } catch (const std::system_error&) {
+        return -1;
     }
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process = {};
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdInput = child_stream(STD_INPUT_HANDLE, quiet);
-    startup.hStdOutput = child_stream(STD_OUTPUT_HANDLE, quiet);
-    startup.hStdError = child_stream(STD_ERROR_HANDLE, quiet);
-    const bool valid = startup.hStdInput != INVALID_HANDLE_VALUE &&
-        startup.hStdOutput != INVALID_HANDLE_VALUE && startup.hStdError != INVALID_HANDLE_VALUE;
-    const bool created = valid && CreateProcessW(nullptr, command.data(), nullptr, nullptr,
-        TRUE, GetConsoleWindow() ? 0 : CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
-    for (HANDLE handle : {startup.hStdInput, startup.hStdOutput, startup.hStdError}) {
-        if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
-    }
-    if (!created) return -1;
-    const DWORD waited = WaitForSingleObject(process.hProcess, INFINITE);
-    DWORD code = 1;
-    const BOOL have_code = GetExitCodeProcess(process.hProcess, &code);
-    CloseHandle(process.hProcess);
-    CloseHandle(process.hThread);
-    return waited == WAIT_OBJECT_0 && have_code ? static_cast<int>(code) : -1;
 #else
     std::vector<char*> argv;
     for (const auto& argument : arguments)
@@ -370,6 +320,16 @@ bool try_download_coreml_encoder(const std::string& model_name,
 
 using asr::runtime::model_resources;
 
+int portable_command(const char* action, bool quiet = false) {
+#ifdef _WIN32
+    const auto python = "python";
+#else
+    const auto python = "python3";
+#endif
+    return run_command({python, "-X", "utf8", "-E", "-s", "-B", model_resources() / "portable_qwen.py",
+                        asr::runtime::executable_path(), action}, quiet);
+}
+
 int invoke_models(const std::vector<std::filesystem::path>& args) {
     const auto root = model_resources();
     if (root.empty() || !std::filesystem::is_regular_file(root / "modelctl.py")) {
@@ -381,7 +341,10 @@ int invoke_models(const std::vector<std::filesystem::path>& args) {
 #else
     std::vector<std::filesystem::path> command{"python3"};
 #endif
-    command.insert(command.end(), {"-E", "-s", "-B", root / "modelctl.py"});
+    if (args.size() == 2 && args[1] == "portable" && (args[0] == "plan" || args[0] == "download")) {
+        return portable_command(args[0] == "plan" ? "--plan" : "--prepare") == 0 ? 0 : 3;
+    }
+    command.insert(command.end(), {"-X", "utf8", "-E", "-s", "-B", root / "modelctl.py"});
     command.insert(command.end(), args.begin(), args.end());
     return run_command(command) == 0 ? 0 : 3;
 }
@@ -395,6 +358,10 @@ void configure_path(const char* key, const std::filesystem::path& value) {
 }
 
 }  // namespace
+
+bool portable_qwen_available() {
+    return portable_command("--probe", true) == 0;
+}
 
 int run_model_command(int argc, char* argv[]) {
     std::vector<std::filesystem::path> args;

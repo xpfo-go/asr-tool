@@ -199,14 +199,13 @@ def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evalua
 
 def publish(path, content):
     """Link the complete file into place without replacing media or another draft."""
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8",
-                                     delete=False) as stream:
-        try:
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
+    try:
+        with stream:
             stream.write(content)
-            stream.flush()
-            os.link(stream.name, path)
-        finally:
-            os.unlink(stream.name)
+        os.link(stream.name, path)
+    finally:
+        os.unlink(stream.name)
 
 
 def transcript(windows):
