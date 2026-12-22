@@ -61,9 +61,13 @@ def verify(binary):
         run_unknown_task(binary, environment, task_directory)
 
         home = Path(directory) / "empty home"
-        default_directory = home / "Library/Application Support/asr-tool"
+        default_directory = home / ("Library/Application Support/asr-tool" if sys.platform == "darwin" else ".local/share/asr-tool")
         environment = dict(os.environ)
         environment.pop("ASR_TASK_DIRECTORY", None)
+        environment.pop("XDG_DATA_HOME", None)
+        if sys.platform.startswith("linux"):
+            environment["LD_LIBRARY_PATH"] = os.pathsep.join([str(binary.parent), str(binary.parent / "bin"),
+                                                               str(binary.parent / "lib")])
         environment["HOME"] = str(home)
         checkout = Path(directory) / "开发 workspace"
         (checkout / "tools").mkdir(parents=True)

@@ -10,7 +10,11 @@ script="$(cd "$(dirname "$0")/../.." && pwd -P)/agent.py"
 dir="$(dirname "$script")"
 while [[ "$dir" != "/" ]]; do
     if [[ "${dir##*/}" == build && -f "$dir/../tools/dev" ]]; then
-        key="$(shasum -a 256 "$script" | cut -c1-16)"
+        if command -v sha256sum >/dev/null; then
+            key="$(sha256sum "$script" | cut -c1-16)"
+        else
+            key="$(shasum -a 256 "$script" | cut -c1-16)"
+        fi
         env_dir="$dir/../.venv/mcp-$key"
         if [[ ! -x "$env_dir/bin/python" || ! -f "$env_dir/.ready" ]]; then
             uv venv --allow-existing --python 3.12 "$env_dir" >&2

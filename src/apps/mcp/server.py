@@ -330,7 +330,7 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         ) -> TaskStatus:
             """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
             Reuse request_id for the same submission after a lost response in this session.
-            The CLI selects Qwen by default. Use qwen_meeting=true for Qwen speaker labels.
+            Apple Silicon defaults to Qwen. Linux supports native Whisper only. Use qwen_meeting=true for Qwen speaker labels.
             A prompt, speakers=true alone or qwen=false selects Whisper (speakers on by default).
             Explicit Qwen modes require an empty prompt and support auto/zh/en.
             If a Qwen task omits language, it defaults to zh for Mandarin-led office recordings.
@@ -482,7 +482,7 @@ def main():
                         help=argparse.SUPPRESS if command else "serve MCP at /mcp and JSON at /v1 on loopback")
     parser.add_argument("--port", type=int, help=argparse.SUPPRESS if entry == "mcp" else "HTTP port (default 8765). Set ASR_HTTP_TOKEN first")
     parser.add_argument("--read-only", action="store_true", help="only read saved transcripts and matching audio")
-    parser.add_argument("--asr", type=Path, help=argparse.SUPPRESS if command else "path to the macOS asr-tool executable for tasks")
+    parser.add_argument("--asr", type=Path, help=argparse.SUPPRESS if command else "path to the asr-tool executable for tasks")
     parser.add_argument("--audio", type=Path, action="append", default=[],
                         help="authorize a recording for playback and optional task submission")
     parser.add_argument("--inbox", type=Path, help="authorize current and future media files directly in this folder")
@@ -513,7 +513,7 @@ def main():
         parser.error("Supply a transcript or --asr to use authorized recordings.")
     if args.task or args.inbox or (paths and args.asr):
         if not args.asr or not args.asr.is_file() or not os.access(args.asr, os.X_OK):
-            parser.error("Task tools require --asr with a macOS asr-tool executable.")
+            parser.error("Task tools require --asr with an asr-tool executable.")
         if not all(TASK_ID.fullmatch(task_id) for task_id in args.task):
             parser.error("--task requires a native file task ID.")
         tasks = FileTasks(args.asr.resolve(), paths, args.task, args.inbox.resolve() if args.inbox else None)

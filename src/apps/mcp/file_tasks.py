@@ -46,7 +46,7 @@ class FileTasks:
         self.task_ids = set(task_ids)
         self.submissions: dict[str, tuple[bytes, str]] = {}
         self.submitting = asyncio.Lock()
-        self.workers: dict[asyncio.subprocess.Process, asyncio.Task] = {}
+        self.workers: dict[str, tuple[asyncio.subprocess.Process, asyncio.Task]] = {}
 
     @property
     def accepts_recordings(self):
@@ -99,6 +99,10 @@ class FileTasks:
                 await process.wait()
         if process.returncode:
             raise ToolError(err.decode(errors="replace").strip() or "File task command failed.")
+        # The native store marks cancellation before the worker releases its lease.
+        # Wait only for this server's own worker, never for a different task.
+        if operation == "cancel" and (worker := self.workers.get(task_id)):
+            await asyncio.wait([worker[1]], timeout=5)
         return out
 
     @staticmethod
@@ -150,7 +154,7 @@ class FileTasks:
             await stderr
             raise
         self.task_ids.add(task.id)
-        self.workers[process] = asyncio.create_task(self.collect(process, stderr))
+        self.workers[task.id] = (process, asyncio.create_task(self.collect(task.id, process, stderr)))
         return task
 
     @staticmethod
@@ -160,13 +164,13 @@ class FileTasks:
             tail = (tail + block)[-4096:]
         return tail.decode(errors="replace").strip()
 
-    async def collect(self, process: asyncio.subprocess.Process, stderr: asyncio.Task):
+    async def collect(self, task_id: str, process: asyncio.subprocess.Process, stderr: asyncio.Task):
         try:
             await process.stdout.read()
             await process.wait()
             await stderr
         finally:
-            self.workers.pop(process, None)
+            self.workers.pop(task_id, None)
 
     @staticmethod
     async def stop(process: asyncio.subprocess.Process):
@@ -186,6 +190,6 @@ class FileTasks:
         try:
             yield
         finally:
-            workers = list(self.workers.items())
+            workers = list(self.workers.values())
             await asyncio.gather(*(self.stop(process) for process, _ in workers))
             await asyncio.gather(*(collector for _, collector in workers))

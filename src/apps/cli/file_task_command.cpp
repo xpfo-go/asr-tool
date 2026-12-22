@@ -114,18 +114,32 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     }
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "discard-progress" && operation != "result") || !valid) {
+#ifdef __APPLE__
         std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--check-speakers] [--progress]\n"
+#else
+        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper] [--progress]\n"
+#endif
                      "       asr-tool task list (20 latest tasks, JSON Lines)\n"
                      "       asr-tool task {status|cancel|discard-progress} TASK_ID\n"
                      "       asr-tool task {retry|resume} TASK_ID [--progress]\n"
                      "       asr-tool task result TASK_ID [-f json|srt|vtt]\n"
+#ifdef __APPLE__
                      "       Apple Silicon defaults to Qwen (zh). Prompts and other languages use Whisper.\n"
                      "       --whisper: native recognition with speakers by default. Use --no-speakers for text only.\n"
                      "       --meeting --review: Chinese meeting with fact and speaker listening cues.\n"
                      "       --qwen-meeting: local MLX draft with experimental anonymous speaker labels and alignment.\n"
                      "       --qwen: local MLX draft without speakers or prompt (default zh; auto, zh, en, zh-en).\n";
+#else
+                     "       Linux uses Whisper. Use --no-speakers for text only.\n";
+#endif
         return operation.empty() || operation == "--help" ? 0 : 1;
     }
+#ifndef __APPLE__
+    if (options.qwen || options.meeting || options.check_facts || options.check_speakers) {
+        std::cerr << "[ERROR] This build supports Whisper file tasks only.\n";
+        return 1;
+    }
+#endif
     if (run) options.select_default();
     if (const auto error = options.error([](const char* code) { return whisper_lang_id(code) >= 0; })) {
         std::cerr << "[ERROR] " << *error << '\n';

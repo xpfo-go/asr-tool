@@ -19,7 +19,6 @@
 #include <thread>
 #include <chrono>
 #include <fcntl.h>
-#include <mach-o/dyld.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -97,7 +96,13 @@ std::filesystem::path task_directory() {
     } else {
         const auto* home = std::getenv("HOME");
         if (!home || !*home) throw std::runtime_error("HOME is unavailable");
+#ifdef __APPLE__
         directory = std::filesystem::path(home) / "Library/Application Support/asr-tool";
+#else
+        const auto* data = std::getenv("XDG_DATA_HOME");
+        directory = (data && *data && std::filesystem::path(data).is_absolute()
+                    ? std::filesystem::path(data) : std::filesystem::path(home) / ".local/share") / "asr-tool";
+#endif
     }
     if (!directory.is_absolute()) throw std::runtime_error("The task directory must be absolute");
     directory = directory.lexically_normal();
@@ -204,13 +209,10 @@ std::filesystem::path resume_path(FileTaskStore& store, const std::filesystem::p
 
 std::vector<std::string> worker_arguments(const FileTask& task, const std::filesystem::path& target,
                                           const std::filesystem::path& checkpoint) {
-    uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::string executable(size, '\0');
-    if (_NSGetExecutablePath(executable.data(), &size) != 0)
-        throw std::runtime_error("Cannot locate the transcription executable");
-    executable.resize(std::char_traits<char>::length(executable.c_str()));
+    const auto executable = asr::runtime::executable_path().string();
+    if (executable.empty()) throw std::runtime_error("Cannot locate the transcription executable");
     if (task.qwen) {
+#ifdef __APPLE__
         bool speakers = task.speakers;
         bool facts = task.check_facts;
         bool alignment = true;
@@ -267,6 +269,10 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
             args.push_back(executable);
         }
         return args;
+#else
+        (void)checkpoint;
+        return {};
+#endif
     }
     std::vector<std::string> args{executable, task.request.source_path, "--whisper", "-o", target.string()};
     if (!task.speakers) args.emplace_back("--no-speakers");

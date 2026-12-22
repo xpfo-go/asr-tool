@@ -37,6 +37,14 @@ Full license texts, copyrights, and ONNX Runtime's dependency notices are in
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). CMake installs that file next
 to the executable. All CLI archives include it. Both Mac apps carry a copy in Resources.
 
+## Saved file tasks
+
+The macOS and Linux builds link the system [SQLite](https://sqlite.org/copyright.html)
+library (3.38 or later, public domain). Linux also uses the system libcrypto
+from [OpenSSL](https://openssl-library.org/source/license/) for recording
+fingerprints. Ubuntu 24.04 supplies OpenSSL 3 under Apache-2.0. These system
+libraries are not included in the CLI archives.
+
 ## Local speaker review
 
 The optional Mac meeting adapter uses the short-window and spectral graph
