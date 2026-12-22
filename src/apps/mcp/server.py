@@ -326,9 +326,10 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         async def submit_file_task(
             recording_id: str, speakers: bool | None = None, prompt: str = "", language: str | None = None,
             qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False,
-            check_speakers: bool = False
+            check_speakers: bool = False, request_id: str | None = None
         ) -> TaskStatus:
             """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
+            Reuse request_id for the same submission after a lost response in this session.
             The CLI selects Qwen by default. Use qwen_meeting=true for Qwen speaker labels.
             A prompt, speakers=true alone or qwen=false selects Whisper (speakers on by default).
             Explicit Qwen modes require an empty prompt and support auto/zh/en.
@@ -366,7 +367,7 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
                 options.append("--no-speakers")
             if language is not None:
                 options.extend(["-l", language])
-            return await tasks.start("run", str(path), *options)
+            return await tasks.start("run", str(path), *options, request_id=request_id)
 
         @server.tool(annotations=read_only, structured_output=False)
         async def read_file_task_audio(task_id: str, recording_id: str, paragraph_id: int,
@@ -391,10 +392,10 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         return tasks.status(await tasks.call("cancel", task_id))
 
     @server.tool(annotations=write_local)
-    async def retry_file_task(task_id: str) -> TaskStatus:
-        """Retry an authorized terminal or abandoned queued task and return the new ID."""
+    async def retry_file_task(task_id: str, request_id: str | None = None) -> TaskStatus:
+        """Retry an authorized terminal or abandoned queued task. Reuse request_id only for the same retry."""
         tasks.authorized(task_id)
-        return await tasks.start("retry", task_id)
+        return await tasks.start("retry", task_id, request_id=request_id)
 
     # Keep one parsed document per server. Always ask the authorized task
     # store for the current bytes, including on subsequent pages.
@@ -623,7 +624,8 @@ def main():
     if args.http:
         import uvicorn
         from .http_api import create_app
-        uvicorn.run(create_app(server, tasks, token, bool(paths or args.inbox)), host="127.0.0.1", port=args.port or 8765,
+        app = create_app(server, tasks, token, bool(paths or args.inbox), bool(documents))
+        uvicorn.run(app, host="127.0.0.1", port=args.port or 8765,
                     proxy_headers=False, access_log=False, ws="none")
     else:
         server.run(transport="stdio")

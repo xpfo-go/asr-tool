@@ -44,6 +44,8 @@ class FileTasks:
         self.inbox = inbox
         self.files = {str(index): path for index, path in enumerate(recordings, start=1)}
         self.task_ids = set(task_ids)
+        self.submissions: dict[str, tuple[bytes, str]] = {}
+        self.submitting = asyncio.Lock()
         self.workers: dict[asyncio.subprocess.Process, asyncio.Task] = {}
 
     @property
@@ -106,7 +108,33 @@ class FileTasks:
         except ValidationError as error:
             raise ToolError("The native task command returned an invalid status.") from error
 
-    async def start(self, *arguments: str) -> TaskStatus:
+    async def start(self, *arguments: str, request_id: str | None = None) -> TaskStatus:
+        """Deduplicate lost submit/retry responses only within this authorization scope."""
+        if request_id is None:
+            return await self._launch(*arguments)
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
+            raise ToolError("Use 1-128 letters, digits or ._:- for request_id.")
+        identity = ()
+        if arguments[0] == "run":
+            try:
+                info = Path(arguments[1]).stat()
+            except OSError as error:
+                raise ToolError("Recording no longer available.") from error
+            identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        signature = sha256(repr((arguments, identity)).encode()).digest()
+        async with self.submitting:
+            previous = self.submissions.get(request_id)
+            if previous:
+                if previous[0] != signature:
+                    raise ToolError("This request_id already identifies a different request.")
+                return self.status(await self.call("status", previous[1]))
+            task = await self._launch(*arguments)
+            self.submissions[request_id] = signature, task.id
+            if len(self.submissions) > 1024:
+                self.submissions.pop(next(iter(self.submissions)))
+            return task
+
+    async def _launch(self, *arguments: str) -> TaskStatus:
         process = await asyncio.create_subprocess_exec(
             self.binary, "task", *arguments, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE)

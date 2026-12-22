@@ -34,8 +34,9 @@ asr_request "$base/v1/recordings"
 只传入一份 `--audio` 时，返回的 `recording_id` 为 `"1"`。使用 `--inbox` 时，请从列表复制对应 ID。请求只接受已授权的 ID，音频保存在服务所在的机器上。
 
 ```bash
+key=$(openssl rand -hex 16)
 task_id=$(asr_request "$base/v1/tasks" \
-  -H 'Content-Type: application/json' \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $key" \
   -d '{"recording_id":"1","mode":"qwen","language":"zh"}' |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 echo "$task_id"
@@ -47,9 +48,13 @@ asr_request "$base/v1/tasks/$task_id"
 ```bash
 asr_request "$base/v1/tasks/$task_id/result"
 asr_request -G "$base/v1/tasks/$task_id/result" --data-urlencode "query=预算"
+asr_request "$base/v1/tasks/$task_id/subtitles?format=vtt" -o meeting.vtt
+asr_request "$base/v1/tasks/$task_id/audio?recording_id=1&paragraph_id=0" -o first.wav
 ```
 
-结果按段落分页。每页最多 20 段。若返回的 `next_paragraph` 为 20，下一次请求加 `?start=20`。搜索时翻页保留相同的 `query`。需要完整 JSON 或字幕时，可在同一台 Mac 的同一任务库执行 `asr-tool task result "$task_id" -f srt` 或省略 `-f srt`。
+结果按段落分页。每页最多 20 段。若返回的 `next_paragraph` 为 20，下一次请求加 `?start=20`。搜索时翻页保留相同的 `query`。要导出完整 JSON，在同一台 Mac 的同一任务库执行 `asr-tool task result "$task_id"`。
+
+提交或重试时建议用 `Idempotency-Key`。响应丢失时用原键重发相同请求，服务返回已有任务的最新状态。换录音、换参数或主动发起下一次重试时请换键。每个服务进程和它的 MCP 客户端共用最近 1024 个成功提交的键，重启后失效。键长 1 到 128 个字符，可用英文字母、数字和 `._:-`。重启后先用 `asr-tool task list` 查找已有任务。
 
 ## 接口
 
@@ -60,8 +65,14 @@ asr_request -G "$base/v1/tasks/$task_id/result" --data-urlencode "query=预算"
 | `GET /v1/tasks/{id}` | 查询状态 |
 | `GET /v1/tasks/{id}/result` | 读取成稿，支持 `start` 和 `query` |
 | `POST /v1/tasks/{id}/cancel` | 取消任务 |
+| `POST /v1/tasks/{id}/retry` | 重试并返回新任务 ID，符合条件时复用已完成的 Qwen 窗口 |
+| `GET /v1/tasks/{id}/subtitles` | 下载字幕，`format=srt`（默认）或 `format=vtt` |
+| `GET /v1/tasks/{id}/audio` | 取回指定段落的 WAV |
 | `GET /v1/transcripts` | 列出启动时授权的已保存稿件 |
 | `GET /v1/transcripts/{document_id}` | 按页读取或搜索已保存的稿件 |
+| `GET /v1/transcripts/{document_id}/audio` | 取回已保存稿件对应的段落 WAV |
+
+两个原音接口都要求另行授权录音并通过指纹核对。传 `recording_id` 和稿件中的 `paragraph_id`。可加 `include_context=true` 听上下文，或传从 0 开始的 `fact_index` 听某处事实分歧。
 
 提交请求必填字符串 `recording_id`。可选 `mode` 为 `qwen`（默认）、`qwen-meeting`、`native` 或 `native-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
 

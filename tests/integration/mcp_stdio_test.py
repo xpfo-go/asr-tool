@@ -28,6 +28,33 @@ finally:
 
 
 class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
+    async def test_request_keys_match_once_per_authorized_operation_and_file(self):
+        from unittest.mock import AsyncMock
+
+        with tempfile.TemporaryDirectory() as folder:
+            recording = Path(folder).resolve() / "sample.wav"
+            recording.write_bytes(b"first")
+            tasks = server.FileTasks(Path("unused"), [recording], [])
+            status = tasks.status(b'{"id":"abc","state":"queued","attempt":1}')
+            tasks._launch = AsyncMock(side_effect=[server.ToolError("busy"), status])
+            tasks.call = AsyncMock(return_value=status.model_dump_json().encode())
+
+            async def submit(key="test-1"):
+                return await tasks.start("run", str(recording), request_id=key)
+
+            with self.assertRaisesRegex(server.ToolError, "request_id"):
+                await submit(" ")
+            with self.assertRaisesRegex(server.ToolError, "busy"):
+                await submit()
+            self.assertEqual(await asyncio.gather(submit(), submit()), [status, status])
+            tasks.call.assert_awaited_once_with("status", status.id)
+            with self.assertRaisesRegex(server.ToolError, "different request"):
+                await tasks.start("retry", status.id, request_id="test-1")
+            recording.write_bytes(b"replacement")
+            with self.assertRaisesRegex(server.ToolError, "different request"):
+                await submit()
+            self.assertEqual(tasks._launch.await_count, 2)
+
     async def test_task_pages_reuse_only_the_current_authorized_document(self):
         from unittest.mock import patch
 

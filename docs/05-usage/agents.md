@@ -87,6 +87,8 @@ claude mcp get asr
 
 4. 需要引用时附上时间和 `document_id#段落编号`。已授权原音时，可用 `read_file_task_audio` 或 `read_transcript_audio` 核对。取消用 `cancel_file_task`，重试用 `retry_file_task` 并保存新 ID。
 
+`submit_file_task` 和 `retry_file_task` 可以传 `request_id`。响应丢失时，用同一键和参数重新调用，可取回同一任务。新操作用新键。[键的有效期和范围](http.md#从请求到结果)
+
 **会话结束**时，stdio 服务会停止其仍在执行的任务。已保存任务由同一任务库保留。重新连接后用 `--task` 明确授权已有任务。长时间运行或多个客户端共用时可选 [HTTP 服务](http.md)。
 
 ## 取消授权

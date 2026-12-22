@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 import json
 import os
@@ -109,6 +110,7 @@ async def verify(binary, recording, folder, check_facts=False, check_speakers=Fa
     if not recording:
         return
     async with http_service(binary, env, "--audio", recording) as (http, base):
+        assert (await http.get("/v1/transcripts/unknown/audio")).status_code == 404
         item = (await http.get("/v1/recordings")).json()["recordings"][0]
         assert item["name"] == recording.name
         assert (await http.post("/v1/tasks", json={"recording_id": "2"})).status_code == 404
@@ -125,7 +127,13 @@ async def verify(binary, recording, folder, check_facts=False, check_speakers=Fa
         for transport in ("REST", "MCP"):
             if transport == "REST":
                 body = dict(request, mode="qwen-meeting") if check_speakers else request
-                response = await http.post("/v1/tasks", json=body)
+                headers = {"Idempotency-Key": "rest-1"}
+                response, duplicate = await asyncio.gather(*(
+                    http.post("/v1/tasks", json=body, headers=headers) for _ in range(2)))
+                assert duplicate.status_code == 202, duplicate.text
+                assert duplicate.json()["id"] == response.json()["id"]
+                changed = dict(body, check_facts=not check_facts)
+                assert (await http.post("/v1/tasks", json=changed, headers=headers)).status_code == 409
                 assert response.status_code == 202, response.text
                 task_id = response.json()["id"]
             else:
@@ -133,9 +141,12 @@ async def verify(binary, recording, folder, check_facts=False, check_speakers=Fa
                     async with ClientSession(reader, writer) as client:
                         await client.initialize()
                         options = dict(request, qwen_meeting=True) if check_speakers else request
+                        options = dict(options, request_id="mcp-1")
                         submitted = await client.call_tool("submit_file_task", options)
                         assert not submitted.isError, submitted.content
                         task_id = submitted.structuredContent["id"]
+                        duplicate = await client.call_tool("submit_file_task", options)
+                        assert duplicate.structuredContent["id"] == task_id
             # A task submitted over MCP must survive closing that HTTP client.
             path = f"/v1/tasks/{task_id}"
             async with asyncio.timeout(180):
@@ -153,10 +164,26 @@ async def verify(binary, recording, folder, check_facts=False, check_speakers=Fa
                 review = raw["fact_review"]
                 assert review and review["model"], review
                 assert review["count"] == sum(len(p.get("fact_checks") or []) for p in paragraphs)
+            for fmt in ("srt", "vtt"):
+                subtitle = await http.get(path + "/subtitles", params={"format": fmt})
+                expected = subprocess.check_output([binary, "task", "result", task_id, "-f", fmt], env=env)
+                assert subtitle.raise_for_status().content == expected
+            assert (await http.get(path + "/subtitles?format=json")).status_code == 400
+            clip = dict(recording_id=item["recording_id"], paragraph_id=paragraphs[0]["id"])
+            assert (await http.get(path + "/audio", params=dict(clip, recording_id="2"))).status_code == 409
+            invalid = dict(clip, include_context="true", fact_index=0)
+            assert (await http.get(path + "/audio", params=invalid)).status_code == 400
+            wav = (await http.get(path + "/audio", params=clip)).raise_for_status()
+            assert wav.content[:4] == b"RIFF" and wav.headers["cache-control"] == "no-store"
+            if flagged:
+                fact = dict(clip, paragraph_id=flagged[0], fact_index=0)
+                assert (await http.get(path + "/audio", params=fact)).raise_for_status().content[:4] == b"RIFF"
             start = 0
             async with streamable_http_client(base + "/mcp", http_client=http) as (reader, writer, _):
                 async with ClientSession(reader, writer) as client:
                     await client.initialize()
+                    audio = await client.call_tool("read_file_task_audio", dict(clip, task_id=task_id))
+                    assert not audio.isError and base64.b64decode(audio.content[0].data) == wav.content
                     while start is not None:
                         page = (await http.get(path + "/result", params={"start": start})).raise_for_status().json()
                         result = await client.call_tool("read_file_task", dict(task_id=task_id, start=start))
@@ -178,6 +205,24 @@ async def verify(binary, recording, folder, check_facts=False, check_speakers=Fa
                 assert (paragraphs, raw.get("fact_review")) == reference
             print(f"{transport} submitted, CLI, REST and MCP matched {len(paragraphs)} paragraphs, "
                   f"{len(flagged)} flagged.")
+
+    transcript.write_text(json.dumps(raw))
+    async with http_service(binary, env, "--read-only", "--audio", recording, transcript) as (http, _):
+        doc = (await http.get("/v1/transcripts")).json()["transcripts"][0]["document_id"]
+        saved = await http.get(f"/v1/transcripts/{doc}/audio", params=clip)
+        assert saved.raise_for_status().content == wav.content
+        assert (await http.get(path)).status_code == 404
+        assert (await http.post(path + "/retry")).status_code == 404
+    async with http_service(binary, env, "--task", task_id) as (http, _):
+        assert (await http.get(path)).raise_for_status().json()["state"] == "succeeded"
+        assert (await http.get(path + "/audio", params=clip)).status_code == 404
+        headers = {"Idempotency-Key": "retry-1"}
+        retry = (await http.post(path + "/retry", headers=headers)).raise_for_status().json()
+        assert retry["previous_id"] == task_id and retry["id"] != task_id
+        assert (await http.post(path + "/retry", headers=headers)).json()["id"] == retry["id"]
+        cancel = (await http.post("/v1/tasks/" + retry["id"] + "/cancel")).raise_for_status()
+        assert cancel.json()["state"] == "cancelled"
+    print("Request replay, subtitles, original audio, restart authorization, retry and cancel passed.")
 
 
 if __name__ == "__main__":
