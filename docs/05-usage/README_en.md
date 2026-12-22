@@ -14,7 +14,7 @@ For the latest public CLI and Skill, run the installer, select your client and s
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-For this branch's new macOS MCP and HTTP commands, build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
+For the 3.2.0 development version, build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
 
 ```bash
 brew install cmake ffmpeg uv
@@ -48,6 +48,8 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 On Apple Silicon, file transcription defaults to Qwen3-ASR 1.7B 8-bit with a Mandarin hint. Use `-l auto` for English or unknown speech, `--qwen-meeting` for speaker labels and `--whisper` for Whisper. The first command writes a text file. The second starts a saved task. Use its ID in the last command.
 
+Run `asr-tool doctor` to check your environment or `asr-tool models plan transcription` to estimate missing model data. After interruption, find the task with `asr-tool task list` and resume with `asr-tool task resume TASK_ID --progress`. For Mandarin meetings, add `--meeting --review` to the task command for optional speaker and fact checks. Inspect the JSON warnings before relying on the review.
+
 ### 4. HTTP
 
 ```bash
@@ -70,7 +72,7 @@ Desktop apps require macOS 15 or later.
 
 ```bash
 tools/dev package
-open "build/releases/v3.1.0/ASR 文件转写.app"
+open "build/releases/v3.2.0/ASR 文件转写.app"
 ```
 
 Select a timestamp to replay the original audio. For dictation, launch `ASR Dictation.app` and hold right Option while speaking. The dictation engine stays ready in the background until you quit the app.

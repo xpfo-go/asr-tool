@@ -22,7 +22,7 @@
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-**使用本分支的 3.1.0**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下面的 MCP 和 HTTP 示例使用本分支新入口，尚未随公开版发布。
+**使用本分支的 3.2.0 开发版**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下面的 MCP 和 HTTP 示例使用本分支新入口，尚未随公开版发布。
 
 ```bash
 brew install cmake ffmpeg uv
@@ -68,12 +68,14 @@ asr-tool "datasets/会议.m4a"
 asr-tool "datasets/会议.m4a" -o "datasets/会议.srt"
 ```
 
-Apple Silicon 上两条命令默认用 Qwen3-ASR 1.7B 8-bit，分别生成 TXT 和字幕。需要匿名说话人编号时加 `--qwen-meeting`，要用 Whisper 时加 `--whisper`。需要保存任务、重试或反复取稿时，用下面的命令，将 `TASK_ID` 换成返回的任务编号。
+Apple Silicon 上两条命令默认用 Qwen3-ASR 1.7B 8-bit，分别生成 TXT 和字幕。需要匿名说话人编号时加 `--meeting`，要用 Whisper 时加 `--whisper`。需要保存任务、重试或反复取稿时，用下面的命令，将 `TASK_ID` 换成返回的任务编号。
 
 ```bash
 asr-tool task run "datasets/会议.m4a" --progress
 asr-tool task result TASK_ID > datasets/meeting.json
 ```
+
+中断后用 `asr-tool task list` 找到任务，再用 `asr-tool task resume TASK_ID --progress` 恢复。中文会议需要核对说话人归属或数字分歧时，在录音路径后加 `--meeting --review`。首次准备前用 `asr-tool models plan transcription` 预估空间，运行 `asr-tool doctor` 检查环境。
 
 中文夹英文用 `zh`，英文为主用 `auto`。实时麦克风转写用 `asr-tool --live`，按 Ctrl-C 停止。[CLI 参数和模型准备](docs/05-usage/cli.md)
 
@@ -102,7 +104,7 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: applicati
 
 ```bash
 tools/dev package
-open "build/releases/v3.1.0/ASR 文件转写.app"
+open "build/releases/v3.2.0/ASR 文件转写.app"
 ```
 
 选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，按住右 Option 说话，松开定稿。[macOS 操作指南](docs/05-usage/macOS.md)

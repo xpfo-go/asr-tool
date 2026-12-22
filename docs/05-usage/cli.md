@@ -4,7 +4,7 @@
 
 ## 第一份稿件
 
-在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已经打包，也可以用 `build/releases/v3.1.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已经打包，也可以用 `build/releases/v3.2.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build
@@ -25,6 +25,16 @@ asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 取消、异常退出或失败后运行 `asr-tool task resume TASK_ID --progress`（与 `retry` 相同）。程序核对原音，返回新的任务 ID。Qwen 文件任务复用同一任务已保存且校验通过的首轮识别窗口，JSON 的 `settings.resumed_windows` 记录复用数量。原音变更时拒绝重试，进度损坏或解码配置变化时从头识别。时间对齐、说话人分析及复核会重跑。Whisper 仍从头识别。
 
 进度包含部分原稿，保存在本机私有任务目录。成功交付后自动移除。放弃恢复时可在没有任务执行时运行 `asr-tool task discard-progress TASK_ID`，清除这组重试共享的进度，保留原音和已交付的稿件。直接导出不保存进度。
+
+### 任务失败后怎么做
+
+| `error_code` | 处理方式 |
+| --- | --- |
+| `qwen_unavailable`、`model_unavailable` | 用 `doctor transcription` 或 `doctor native` 检查对应模型。按提示补齐后恢复 |
+| `ffmpeg_unavailable` | 检查启动进程是否能找到 `ffmpeg` 和 `ffprobe` |
+| `result_storage_failed` | 检查任务目录权限和剩余空间。恢复后用新 ID 取稿 |
+| `multiple_audio_tracks`、`unsupported_audio_timeline` | 另存需要的单条音轨为 WAV，提交新任务 |
+| `incomplete_audio`、`invalid_result_or_source_changed` | 核实录音完整且没有被替换，文件有变化就新建任务 |
 
 ## 可选的中英混说离线原稿
 
@@ -55,6 +65,8 @@ asr-tool task run datasets/meeting.m4a --meeting --review --progress
 ```
 
 两条命令任选一条。需要恢复进度时选第二条。读取结果时先检查 `warnings`。说话人分析、说话人核听或事实核听未完成时，分别报告 `speaker_analysis_unavailable`、`speaker_check_unavailable` 或 `fact_review_unavailable`，仍然保留原稿。核听成功时可查看 `speaker_check_model`、`fact_review` 及段内提示。候选人仅供回听。
+
+对齐模型缺失或执行失败时，`alignment_unavailable` 表示按识别窗口回听，不能精确定位词语。重叠复核缺失时，`overlap_review_unavailable` 表示只使用已完成的声学分析。可用 `asr-tool doctor meeting native` 查缺件，补齐后重新运行。
 
 有了中文 `--qwen-meeting` 生成的 JSON 和原录音，可以让 OpenMOSS 再听一遍。适合需要核对插话、问答的会议。它会单独写一份带提示的稿件，原稿、段号、时间和发言人都保留。按五分钟一窗处理，长会议需要额外推理时间。使用含此功能的源码构建。
 
