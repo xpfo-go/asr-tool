@@ -220,6 +220,7 @@ class ModelDirectionTests(unittest.TestCase):
                 process.communicate()
                 os.close(master)
 
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX process-group signals')
     def test_sigint_keeps_translation_pipe_open_for_final_source(self):
         with tempfile.TemporaryDirectory() as directory:
             ready_path = Path(directory) / 'ready'
@@ -393,7 +394,8 @@ class ModelDirectionTests(unittest.TestCase):
                     events = [json.loads(output) for output in completed.stdout.splitlines()]
                     self.assertEqual(completed.returncode, 1)
                     self.assertEqual([item['type'] for item in events], ['final', 'translation', 'run_end'])
-                    self.assertEqual(events[-1], {'type': 'run_end', 'status': 'failed', 'error': 'source_invalid_event'})
+                    self.assertEqual(events[-1], {'type': 'run_end', 'status': 'failed',
+                        'error': 'source_invalid_event'})
                     self.assertNotIn(b'Traceback', completed.stderr)
 
     def test_generation_at_token_limit_is_incomplete_even_with_eos(self):
@@ -447,6 +449,7 @@ class ModelDirectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_model_direction('en-zh', None, None)
 
+    @unittest.skipUnless(os.name == 'posix', 'requires catchable SIGTERM and POSIX process probing')
     def test_sigterm_stops_the_model_process(self):
         with tempfile.TemporaryDirectory() as directory:
             pid_path = Path(directory) / 'worker.pid'
@@ -685,7 +688,8 @@ class LiveTranslationTests(unittest.TestCase):
         self.service.accept(event(1, 'error', 'final'))
         self.assertTrue(self.wait_for(lambda xs: any(x['type'] == 'translation_error' for x in xs)))
         error = next(x for x in self.events if x['type'] == 'translation_error')
-        self.assertEqual((error['utterance_id'], error['source_revision'], error['start'], error['end'], error['reason']),
+        self.assertEqual((error['utterance_id'], error['source_revision'], error['start'],
+            error['end'], error['reason']),
                          (1, 1, 0.0, 1.0, 'model_failed'))
         self.assertEqual(self.events[0]['text'], 'error')
 

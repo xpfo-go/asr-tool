@@ -1,9 +1,11 @@
 find_package(Threads REQUIRED)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
-    add_test(NAME live_translation COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/live_translation_test.py")
-    set_tests_properties(live_translation PROPERTIES TIMEOUT 20)
+    # This suite spawns a fresh Python process for each simulated translation
+    # worker. Keep the individual delivery deadlines separate from the suite budget.
+    add_test(NAME live_translation COMMAND "${Python3_EXECUTABLE}" -u
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/live_translation_test.py" -v)
+    set_tests_properties(live_translation PROPERTIES TIMEOUT 180)
 endif()
 if(TARGET asr_file_tasks)
     add_executable(file_task_store_test src/domains/jobs/tests/file_task_store_test.cpp)
