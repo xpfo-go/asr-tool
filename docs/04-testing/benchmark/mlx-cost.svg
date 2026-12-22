@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="407" viewBox="0 0 1200 407" role="img" aria-labelledby="title desc">
+<title id="title">语音模型的错误率、热解码时间和 MLX 分配峰值</title>
+<desc id="desc">11 份混说回放中 Qwen 1.7B 的字错率最低。在单条 58.46 秒的录音上，Qwen 0.6B 热解码用时和 MLX 分配峰值最低。</desc>
+<g font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<rect x="1" y="1" width="1198" height="405" fill="#f7fafc" rx="22"/>
+<text x="42" y="59" font-size="31" font-weight="650" fill="#101f34" text-anchor="start" letter-spacing="0">同一台 Mac，缩小模型能省多少？</text>
+<text x="42" y="98" font-size="21" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">M2 Pro   /   16 GB   /   ASCEND 中英混说   /   各列从零起算，越低越好</text>
+<text x="283" y="154" font-size="23" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">原稿 CER</text>
+<text x="283" y="183" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">11 份 · 6,361 字符</text>
+<text x="581" y="154" font-size="23" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">热解码 P50</text>
+<text x="581" y="183" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">1 份 · 58.46 秒</text>
+<text x="879" y="154" font-size="23" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">MLX 分配峰值</text>
+<text x="879" y="183" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">同一份短录音</text>
+<rect x="43" y="205" width="1114" height="1" fill="#dae4eb" rx="0"/>
+<text x="43" y="250" font-size="22" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Qwen3-ASR 1.7B</text>
+<rect x="283" y="234" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="283" y="234" width="125.63" height="16" fill="#007c69" rx="3"/>
+<text x="446" y="250" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">10.82%</text>
+<rect x="581" y="234" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="581" y="234" width="141.8" height="16" fill="#007c69" rx="3"/>
+<text x="744" y="250" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">3.099 s</text>
+<rect x="879" y="234" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="879" y="234" width="143.68" height="16" fill="#007c69" rx="3"/>
+<text x="1042" y="250" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">3.806 GiB</text>
+<text x="43" y="308" font-size="22" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Qwen3-ASR 0.6B</text>
+<rect x="283" y="292" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="283" y="292" width="140.06" height="16" fill="#007c69" rx="3"/>
+<text x="446" y="308" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">12.06%</text>
+<rect x="581" y="292" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="581" y="292" width="66.94" height="16" fill="#007c69" rx="3"/>
+<text x="744" y="308" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">1.463 s</text>
+<rect x="879" y="292" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="879" y="292" width="89.01" height="16" fill="#007c69" rx="3"/>
+<text x="1042" y="308" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">2.358 GiB</text>
+<text x="43" y="366" font-size="22" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Cohere 2.15B</text>
+<rect x="283" y="350" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="283" y="350" width="136.77" height="16" fill="#4562b3" rx="3"/>
+<text x="446" y="366" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">11.77%</text>
+<rect x="581" y="350" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="581" y="350" width="77.01" height="16" fill="#4562b3" rx="3"/>
+<text x="744" y="366" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">1.683 s</text>
+<rect x="879" y="350" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="879" y="350" width="96.56" height="16" fill="#4562b3" rx="3"/>
+<text x="1042" y="366" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">2.558 GiB</text>
+</g>
+</svg>

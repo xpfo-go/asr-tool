@@ -137,3 +137,17 @@ tools/dev bench compare --suite mixed --models qwen-1.7b-q8,trial \
 ```
 
 模型名须与登记名一致。音频时长来自实际输入。程序只接收推理参数，参考稿由评分程序读取。通用适配器只评原始文字，会议归属和端到端交付另测。
+
+## 对比推理引擎
+
+例如要检查自己修改的推理引擎有没有引入漏字，可以把原版和修改版分别包装成符合上节协议的程序，指向同一份权重。下面的路径是示例，先预览计划。
+
+```bash
+tools/dev bench compare --suite mixed --models upstream,tuned \
+  --adapter upstream build/upstream-asr build/shared-weights \
+  --adapter tuned build/tuned-asr build/shared-weights --dry-run
+```
+
+两个程序在 JSON 的 `model` 字段中分别返回 `upstream` 和 `tuned`。在 `decoding_settings` 中记录引擎版本、实际设备、精度、语言、分窗和解码参数。确认程序与权重路径可用后，去掉 `--dry-run` 运行。预览只检查计划，不加载程序或权重。
+
+第一轮固定设备和权重，只换引擎构建。第二轮固定引擎，在支持的设备上分别测 CPU 和 GPU。若需转换权重或改变量化，另列结果。外部程序的单次调用包含启动成本，常驻服务的热推理和并发请求延迟需要在服务中单独测量。

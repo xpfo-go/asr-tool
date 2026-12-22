@@ -1,17 +1,117 @@
-# asr-tool
+<h1 align="center">
+  <img src="docs/05-usage/assets/asr-tool.svg" alt="asr-tool · 面向人和 Agent 的本地语音识别" width="100%">
+</h1>
 
-在 Mac 上把录音、视频和口述内容转成文字。打开会议稿，点时间戳就能听到原话。也可以让 Agent 搜索已授权的稿件，找出相关段落和对应的音频。
+<p align="center"><strong>本地语音识别，让人和 Agent 从文字回到原音。</strong></p>
 
-[Skill 安装](#1-安装-skill) · [MCP 接入](#2-让-agent-通过-mcp-调用) · [命令行](#3-本机-cli) · [HTTP](#4-http-服务) · [macOS App](#5-macos-app) · [Benchmark](#benchmark) · [模型对比](#模型对比) · [项目对比](#项目对比) · [文档与贡献](#文档与贡献) · [参考项目与论文](#参考项目与论文) · [Acknowledgements](#acknowledgements) · [English](docs/05-usage/README_en.md)
+<p align="center">
+  <a href="#about">About</a> ·
+  <a href="#平台与硬件">平台与硬件</a> ·
+  <a href="#benchmark">Benchmark</a> ·
+  <a href="#项目对比">项目对比</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#文档与贡献">文档与贡献</a> ·
+  <a href="docs/05-usage/README_en.md">English</a>
+</p>
+
+## About
+
+asr-tool 把录音和视频转成可检索、可回听的稿件。你可以在电脑上直接转写，也可以把授权的录音交给 Codex 或 Claude Code 处理。
+
+会议里说的是“预算增加到三十万”，还是“预算增加了三十万”？让 Agent 找到相关段落，把它返回的 `稿件ID#段落编号` 粘贴到 macOS 文件版（⇧⌘G），点时间戳就能听到那句话。
+
+> 找出这次会议里讨论预算上限的原话。逐条给出段落定位码、时间和原文，金额有分歧的地方单独列出。
+
+- **在 macOS 上听写。** 按住右 Option 说话，文字写入当前输入框。松开后定稿。
+- **从长录音找到原话。** 导入单声道或立体声录音、视频，导出文字、JSON 或字幕。会议模式可标注发言人和重叠发言，复核模式会标出两套识别结果中有分歧的数字、否定词和英文。
+- **人与 Agent 共用一份稿件。** 在命令行提交任务，由 MCP 查询进度、搜索段落、截取获授权的原音。中断后可按任务编号恢复，查稿无需重新识别。
+
+语音识别在运行引擎的设备上完成。各入口共用 Hugging Face 模型缓存，首次使用时下载缺少的权重。使用 Agent 时，客户端会收到所请求的文字或音频。[授权范围和模型生命周期](docs/05-usage/agents.md)
+
+**快速开始**　[Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-http-服务) · [macOS App](#5-macos-app)
+
+## 平台与硬件
+
+三个平台共用文件转写命令。下表依据当前[命令行入口](src/apps/cli/main.cpp)、[构建配置](CMakeLists.txt)和[设备检测](src/adapters/platform/platform.cpp)整理。
+
+| 平台 | 当前入口 | 文件识别与加速 |
+| --- | --- | --- |
+| macOS · Apple Silicon | CLI、Skill、MCP、HTTP、文件转写与听写 App | 默认 Qwen3-ASR + MLX，Whisper 可用 Metal |
+| Windows · x86-64 | 文件 CLI、调用 CLI 的 Skill | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
+| Linux · x86-64 | 文件 CLI、调用 CLI 的 Skill | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
+
+**下一步**是把听写带到 Windows，让 Linux 服务器直接承载 HTTP 和 MCP，并为各平台保留 CPU 转写路径。运行时将根据可用内存、显存和实测延迟，从通过评测的模型和推理引擎中选择组合。资源紧张时优先保留识别，按需跳过大模型校对。
+
+新模型和推理引擎可以先通过 [Benchmark 适配器](docs/04-testing/benchmark/quickstart.md#对比推理引擎)用同一批录音比较。产品侧的[推理适配与自动选择](docs/02-architecture/03-target-architecture.md#推理适配与自动选择)仍在规划中。
+
+## Benchmark
+
+### 文件转写速度与准确率
+
+**46 分 27 秒录音，合计 4 分 31 秒出稿，约 10.3 倍实时速度。** 这是 [RC3.3 文件版](docs/07-research/experiments/01-delivery.md#rc33-单声道交付复现2026-12-21)在 M2 Pro、16 GB 上逐份处理 23 份单声道开发回放的结果，每份运行一次，耗时不含字幕导出。
+
+| 场景 | 数据集 | 份数 | 音频时长 | 出稿耗时 | 原稿错误率 | 最差单份 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 中文演讲 | SpeechIO | 6 | 1,413.35 秒 | 114.63 秒 | **CER 2.29%** | 3.92% |
+| 中英混说 | ASCEND | 11 | 1,163.08 秒 | 119.63 秒 | **CER 10.82%** | 18.22% |
+| 英文朗读 | CoVoST | 6 | 210.48 秒 | 36.33 秒 | **WER 4.50%** | 7.55% |
+
+文件版使用 Qwen3-ASR 1.7B 8-bit、60 秒独立窗口、温度 0，中文和混说用 `zh`，英文用 `auto`。关闭文字纠错、说话人分析和额外复核。388 段正文按序合并并去掉空白后，与识别原稿一致。
+
+字错率（CER）和词错率（WER）按组累计删除、插入和替换次数，再除以原始参考稿的总字数或词数，越低越好。混说只覆盖 3 名说话人，单看其中的英文，839 个参考词的 WER 为 **24.31%**。这些公开片段已用于选型，独立验收仍待完成。
+
+### 模型对比
+
+![Qwen 与 Cohere 的原稿字错率。中文演讲 2.29% 和 3.46%，普通话朗读 7.36% 和 6.31%，中英混说 10.82% 和 11.77%。](docs/04-testing/benchmark/mono-cer.svg)
+
+**为什么文件版默认用 Qwen3-ASR 1.7B？** 在同一批演讲和混说录音上，它比 Cohere 分别少错 59 和 61 个字符。Cohere 在朗读上少错 155 个字符，单独统一整数写法后，差距缩小到 42 个。图中保留原始评分。
+
+两套方案均用 MLX 8-bit。Qwen 固定 60 秒分窗，Cohere 用中文逐字模式，按静音切分，最长 35 秒。图中包含分窗策略带来的差异。[演讲与朗读实验](docs/07-research/experiments/25-scenario-ablation.md) · [混说四模型对照，含 Whisper](docs/07-research/model-selection.md#离线中英混说)
+
+### 解码速度与内存占用
+
+![Qwen 1.7B 换成 0.6B 后，混说 CER 从 10.82% 升至 12.06%，一条短录音的热解码从 3.099 秒缩至 1.463 秒，MLX 分配峰值从 3.806 降至 2.358 GiB。](docs/04-testing/benchmark/mlx-cost.svg)
+
+在 11 份混说录音中，Qwen 0.6B 比 1.7B 多错 **79 个字符**，其中多了 48 次删除。右侧两列只测了其中一条 58.46 秒的录音。每个模型加载一次，首次解码后再跑两次，取耗时中位数。小模型热解码耗时减少 **53%**，MLX 分配峰值降低 **1.45 GiB**。整机内存需求和实时听写延迟需另测。[加载、首次解码与热解码明细](docs/07-research/experiments/25-scenario-ablation.md#小模型能节省多少资源)
+
+### 多人会议的发言人归属
+
+[6 段 AliMeeting 单路远场录音](docs/04-testing/results.md#多人会议)的原稿 CER 为 **14.65%**。固定文字和时间戳，只复核全场发言人编号，分离错误率（DER）从 42.85% 降到 **30.01%**，按人拼接后的字错率（cpCER）从 62.51% 降到 **35.26%**。其中 2 段改善，4 段不变，最差一段 DER 仍有 62.16%。引用多人抢话时的结论前，请回听原音。
+
+### 复现实验
+
+按[评测快速开始](docs/04-testing/benchmark/quickstart.md)准备数据和模型。第一条命令比较混说原稿，第二条在同一条短录音上测热解码。加 `--dry-run` 可先查看运行计划。
+
+```bash
+tools/dev bench compare --suite mixed --quality-only \
+  --models qwen-1.7b-q8,cohere-2b-q8,qwen-0.6b-q8,whisper-turbo
+tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
+  --models qwen-1.7b-q8,qwen-0.6b-q8,cohere-2b-q8 --warm-runs 2
+```
+
+[文件出稿与长录音计时](docs/04-testing/results.md) · [评测方法](docs/04-testing/04-benchmark.md) · [产品验收标准](docs/01-requirements/02-product-goals.md)
+
+## 项目对比
+
+| 你的主要需求 | 可以先看 | 典型用法 |
+| --- | --- | --- |
+| 用本地录音生成会议稿，再和 Agent 核对出处 | **asr-tool** | 按段落定位码回听原音，用 CLI、MCP 或 HTTP 复用同一任务 |
+| 跨平台按键听写 | [Handy](https://github.com/cjpais/Handy) | 按键录音，识别后粘贴到正在使用的应用 |
+| 管理本地音视频和 YouTube 转写 | [Buzz](https://github.com/chidiwilliams/buzz) | 监控文件夹、搜索回放、导出字幕 |
+| 研究中文、方言和英语识别模型 | [FireRedASR](https://github.com/FireRedTeam/FireRedASR) | 比较 AED 与 LLM 两种识别方案 |
+| 在原生程序里嵌入 Whisper | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | 选择硬件后端和量化权重 |
+| 组合跨平台语音处理能力 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | 集成流式识别、语音活动检测和说话人分析 |
 
 ## 快速开始
+
+Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的前两条命令转写文件。下方开发版构建、任务管理、MCP 和 HTTP 示例适用于 macOS。
 
 | 我想做什么 | 选择 | 模型什么时候加载 |
 | --- | --- | --- |
 | 给 Codex 或 Claude Code 一段录音，让它转成文字 | Skill | Agent 调用 CLI 时 |
 | 让 Agent 查稿、回听、提交任务 | 本机 MCP | 提交转写时，查稿无需加载 |
 | 在终端生成文字、JSON 或字幕 | CLI | 每次转写时 |
-| 让脚本或另一台电脑调用 Mac 上的识别能力 | HTTP 服务 | 服务保持运行，转写按需加载 |
+| 让脚本或另一台电脑提交转写任务 | HTTP 服务 | 服务保持运行，转写按需加载 |
 | 手动核对会议稿或随时口述 | macOS App | 文件版按需加载，听写版后台待命 |
 
 ### 1. 安装 Skill
@@ -68,7 +168,9 @@ asr-tool "datasets/会议.m4a"
 asr-tool "datasets/会议.m4a" -o "datasets/会议.srt"
 ```
 
-Apple Silicon 上两条命令默认用 Qwen3-ASR 1.7B 8-bit，分别生成 TXT 和字幕。需要匿名说话人编号时加 `--meeting`，要用 Whisper 时加 `--whisper`。需要保存任务、重试或反复取稿时，用下面的命令，将 `TASK_ID` 换成返回的任务编号。
+两条命令分别生成 TXT 和字幕。Windows 和 Linux 使用 Whisper，Apple Silicon 默认使用 Qwen3-ASR 1.7B 8-bit。
+
+在 macOS 上，生成匿名说话人编号时加 `--meeting`，要用 Whisper 时加 `--whisper`。需要保存任务、重试或反复取稿时，用下面的命令，将 `TASK_ID` 换成返回的任务编号。
 
 ```bash
 asr-tool task run "datasets/会议.m4a" --progress
@@ -77,7 +179,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 中断后用 `asr-tool task list` 找到任务，再用 `asr-tool task resume TASK_ID --progress` 恢复。中文会议需要核对说话人归属或数字分歧时，在录音路径后加 `--meeting --review`。首次准备前用 `asr-tool models plan transcription` 预估空间，运行 `asr-tool doctor` 检查环境。
 
-中文夹英文用 `zh`，英文为主用 `auto`。实时麦克风转写用 `asr-tool --live`，按 Ctrl-C 停止。[CLI 参数和模型准备](docs/05-usage/cli.md)
+中文夹英文用 `-l zh`，英文为主用 `-l auto`。macOS 实时麦克风转写用 `asr-tool --live`，按 Ctrl-C 停止。[CLI 参数和模型准备](docs/05-usage/cli.md)
 
 ### 4. HTTP 服务
 
@@ -107,54 +209,9 @@ tools/dev package
 open "build/releases/v3.2.0/ASR 文件转写.app"
 ```
 
-选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，按住右 Option 说话，松开定稿。[macOS 操作指南](docs/05-usage/macOS.md)
+选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，授权麦克风和辅助功能，按住右 Option 说话，松开定稿。
 
-识别在运行程序的机器上完成，各入口共用模型缓存。首次使用会下载缺少的权重。Agent 客户端会收到你请求的文字或音频。听写的联网纠错默认关闭。[各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
-
-## 工作原理
-
-文件转写使用 Qwen3-ASR 1.7B 8-bit，在 Apple Silicon 上通过 MLX 每次处理 60 秒音频。对齐模型把文字映射回录音时间。会议模式再标注匿名发言人和重叠区域。实时听写走独立流程，边说边显示文字。[项目导览](docs/02-architecture/project.md)介绍各入口如何共用任务、稿件和模型。
-
-## Benchmark
-
-用同一批录音对比模型，或通过 CLI 测完整出稿时间。参见 [3.1.0 评测快速开始](docs/04-testing/benchmark/quickstart.md)，了解数据准备、消融实验和版本回归。
-
-```bash
-tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo --suite mixed
-tools/dev bench run --pipeline transcription --suite mixed
-```
-
-下表来自 [RC3.3 文件版的 23 份单声道开发回放](docs/04-testing/results.md#文件转写)。测试机为 M2 Pro、16 GB。沿用原始参考稿，关闭文字纠错、额外复核和说话人分析。字错率（CER）和词错率（WER）越低越好。
-
-| 数据集 | 场景 | 份数 | 错误率 | 音频总时长 | 出稿总耗时 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| SpeechIO | 普通话演讲 | 6 | CER 2.29% | 1,413.35 秒 | 114.63 秒 |
-| ASCEND | 中英混说 | 11 | CER 10.82% | 1,163.08 秒 | 119.63 秒 |
-| CoVoST | 英文朗读 | 6 | WER 4.50% | 210.48 秒 | 36.33 秒 |
-
-混说中的英文单独计算，WER 为 **24.31%**。在另一次[六段远场会议测试](docs/04-testing/results.md#多人会议)中，文字 CER 为 14.65%，说话人分离错误率（DER）为 30.01%。多人抢话时，建议回听后再引用发言。
-
-3.0.0 沿用了上述文件识别配置。[版本验证记录](docs/04-testing/v3.0.0.md)列出了这次构建、跨入口和非语音测试的结果。以上开发数据已用于选型，独立验收仍待完成。
-
-## 模型对比
-
-从四个开发集各取一份录音，比较两套本地转写方案。各列统一报告 CER，包括英文列。Qwen 固定分窗 60 秒，Nano 按静音位置切分，窗口上限 35 秒。
-
-| 方案 | FLEURS 普通话 | ASCEND 混说 | SpeechIO 演讲 | CoVoST 英文 |
-| --- | ---: | ---: | ---: | ---: |
-| Qwen3-ASR 1.7B 8-bit | 5.52% | 13.62% | 3.11% | 1.14% |
-| Cohere Transcribe 2 Nano 450M | 6.16% | 15.03% | 7.66% | 2.65% |
-
-Qwen 在这四份录音上分别少错 5、10、41、4 个字符，因此保留为文件版默认方案。[对照条件与复现方法](docs/04-testing/results.md#模型对比)
-
-## 项目对比
-
-| 项目 | 主要用途 | 适合的任务 |
-| --- | --- | --- |
-| asr-tool | macOS 应用、命令行和 MCP 服务 | 从录音生成可回听的稿件，让 Agent 定位原话 |
-| [FireRedASR](https://github.com/FireRedTeam/FireRedASR) | 中文、方言和英语识别模型 | 用 Python 或命令行比较 AED 和 LLM 两种识别模型 |
-| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | C/C++ Whisper 推理库与工具 | 在原生应用中嵌入 Whisper，选择硬件后端和量化模型 |
-| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | 跨平台语音处理工具包 | 自行组合流式识别、语音活动检测和说话人分析 |
+听写默认用 Zipformer 实时出字，句末由 Whisper 复核。本机大模型纠错使用 Ollama 和 `gemma3:4b`。文件转写和听写均可独立于 Ollama 运行。[macOS 操作指南](docs/05-usage/macOS.md) · [各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
 
 ## 文档与贡献
 

@@ -1,10 +1,23 @@
-# asr-tool for macOS
+<h1 align="center">
+  <img src="assets/asr-tool.svg" alt="asr-tool · Local speech recognition for people and agents" width="100%">
+</h1>
 
-Transcribe audio and video, dictate into the active text field, and replay the audio behind a transcript. An MCP client can search transcripts and work with recordings you authorize.
+Transcribe audio and video locally. On macOS, dictate into the active text field and replay the audio behind a transcript. An MCP client can search transcripts and work with recordings you authorize.
 
 [中文](../../README.md) · [Documentation](../Index.md) · [Contributing](../09-contributing/CONTRIBUTING.md)
 
+## Platforms and hardware
+
+| Platform | Current entry points | File transcription |
+| --- | --- | --- |
+| macOS on Apple Silicon | CLI, Skills, MCP, HTTP, transcription and dictation apps | Qwen3-ASR via MLX by default, Whisper via Metal |
+| Windows and Linux on x86-64 | File CLI and Skills that invoke it | Whisper with optional NVIDIA CUDA support and CPU fallback when no GPU backend is detected |
+
+The roadmap includes a Windows app, HTTP and MCP hosting on Linux, and a CPU transcription path on every platform. We plan to select a tested model and engine for each task based on available memory, GPU resources and measured latency. Developers can already [compare two inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same recordings.
+
 ## Quick start
+
+On Windows (Git Bash) and Linux, use the public installer in step 1 and the first command in step 3. The development build, saved tasks, MCP, HTTP and desktop examples below target macOS.
 
 ### 1. Codex and Claude Code Skills
 
@@ -42,6 +55,8 @@ The client manages the stdio process. Ask it to list recordings and transcribe o
 
 ```bash
 asr-tool datasets/meeting.m4a -l auto
+
+# Saved tasks on macOS
 asr-tool task run datasets/meeting.m4a --qwen -l auto --progress
 asr-tool task result TASK_ID > datasets/meeting.json
 ```

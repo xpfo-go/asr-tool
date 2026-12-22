@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="296" viewBox="0 0 1280 296" role="img" aria-labelledby="title desc">
+<title id="title">asr-tool</title>
+<desc id="desc">本地语音识别与原音定位。示意声波和回听时间指针。</desc>
+<g font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<defs>
+<linearGradient id="field" x1="0" y1="0" x2="1" y2=".35">
+<stop stop-color="#0c1729"/><stop offset=".72" stop-color="#122d3f"/><stop offset="1" stop-color="#10253a"/>
+</linearGradient>
+<linearGradient id="signal"><stop stop-color="#77f4c1"/><stop offset=".55" stop-color="#32dbc0"/><stop offset=".551" stop-color="#8bcde9"/><stop offset="1" stop-color="#8298ec"/></linearGradient>
+<pattern id="dots" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".95" fill="#45607c" opacity=".47"/></pattern>
+</defs>
+<rect x="0" y="0" width="1280" height="296" fill="url(#field)" rx="22"/>
+<rect x="539" y="0" width="730" height="296" fill="url(#dots)" rx="0"/>
+<rect x="63" y="112.0" width="8" height="20" fill="#5ce8b7" rx="4"/>
+<rect x="76" y="101.5" width="8" height="41" fill="#5ce8b7" rx="4"/>
+<rect x="89" y="87.5" width="8" height="69" fill="#5ce8b7" rx="4"/>
+<rect x="102" y="102.5" width="8" height="39" fill="#5ce8b7" rx="4"/>
+<rect x="115" y="95.0" width="8" height="54" fill="#5ce8b7" rx="4"/>
+<rect x="128" y="109.5" width="8" height="25" fill="#5ce8b7" rx="4"/>
+<text x="160" y="150" font-size="90" font-weight="700" fill="#f6fbff" text-anchor="start" letter-spacing="-3">asr-tool</text>
+<text x="65" y="218" font-size="20" font-weight="500" fill="#a8c4d7" text-anchor="start" letter-spacing="2.6">LOCAL SPEECH   /   OPEN SOURCE</text>
+<rect x="568" y="143" width="652" height="1" fill="#4d6f83" rx="0"/>
+<path d="M570 140.8v4.5 M576 140.3v5.4 M582 139.1v7.8 M588 137.4v11.2 M594 134.0v18.0 M600 132.2v21.7 M606 130.8v24.5 M612 134.6v16.8 M618 136.7v12.7 M624 136.8v12.5 M630 133.3v19.4 M636 136.3v13.5 M642 128.2v29.6 M648 119.7v46.5 M654 107.8v70.4 M660 105.6v74.7 M666 85.9v114.2 M672 86.1v113.9 M678 107.2v71.6 M684 124.7v36.6 M690 118.5v49.0 M696 124.3v37.4 M702 129.0v28.0 M708 120.0v46.0 M714 112.4v61.3 M720 108.3v69.4 M726 126.6v32.8 M732 130.9v24.3 M738 130.3v25.5 M744 138.0v9.9 M750 139.8v6.4 M756 140.6v4.7 M762 140.4v5.3 M768 140.0v5.9 M774 138.7v8.7 M780 133.1v19.8 M786 135.3v15.5 M792 127.5v31.0 M798 134.8v16.3 M804 121.6v42.8 M810 129.9v26.3 M816 125.8v34.5 M822 111.4v63.2 M828 93.4v99.1 M834 98.6v88.8 M840 84.4v117.3 M846 105.7v74.6 M852 77.2v131.6 M858 111.1v63.8 M864 107.1v71.9 M870 100.6v84.7 M876 119.6v46.8 M882 131.0v24.0 M888 122.7v40.5 M894 131.0v23.9 M900 119.1v47.8 M906 118.0v50.0 M912 120.5v45.0 M918 134.7v16.5 M924 136.6v12.9 M930 139.9v6.2 M936 140.5v5.1 M942 140.3v5.4 M948 139.5v7.1 M954 138.5v9.0 M960 135.8v14.3 M966 132.3v21.3 M972 126.0v34.0 M978 132.5v21.0 M984 118.5v49.1 M990 119.4v47.1 M996 126.1v33.9 M1002 125.9v34.1 M1008 131.2v23.6 M1014 124.7v36.6 M1020 123.9v38.2 M1026 115.6v54.7 M1032 79.0v128.0 M1038 103.9v78.3 M1044 79.7v126.6 M1050 84.7v116.5 M1056 109.2v67.7 M1062 108.4v69.1 M1068 115.5v55.1 M1074 116.0v54.0 M1080 116.3v53.3 M1086 115.4v55.3 M1092 127.8v30.5 M1098 115.8v54.5 M1104 132.4v21.2 M1110 136.0v14.0 M1116 137.6v10.7 M1122 137.9v10.3 M1128 139.1v7.7 M1134 139.3v7.4 M1140 139.7v6.6 M1146 137.4v11.2 M1152 132.3v21.4 M1158 135.2v15.6 M1164 131.2v23.6 M1170 130.7v24.5 M1176 135.7v14.7 M1182 137.8v10.4 M1188 139.1v7.7 M1194 140.5v5.0 M1200 140.6v4.7 M1206 140.9v4.3 M1212 140.9v4.2 M1218 140.9v4.2" stroke="url(#signal)" stroke-width="3.8" stroke-linecap="round"/>
+<rect x="570.0" y="220" width="1.6" height="10" fill="#7392a8" rx="0"/>
+<rect x="591.6" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="613.2" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="634.8" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="656.4" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="678.0" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="699.6" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="721.2" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="742.8" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="764.4" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="786.0" y="220" width="1.6" height="10" fill="#7392a8" rx="0"/>
+<rect x="807.6" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="829.2" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="850.8" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="872.4" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="894.0" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="915.6" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="937.2" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="958.8" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="980.4" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1002.0" y="220" width="1.6" height="10" fill="#7392a8" rx="0"/>
+<rect x="1023.6" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1045.2" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1066.8" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1088.4" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1110.0" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1131.6" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1153.2" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1174.8" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1196.4" y="220" width="1.6" height="4" fill="#7392a8" rx="0"/>
+<rect x="1218.0" y="220" width="1.6" height="10" fill="#7392a8" rx="0"/>
+<text x="570" y="255" font-size="16" font-weight="400" fill="#a3bcd1" text-anchor="middle" letter-spacing="1">00:00</text>
+<text x="786" y="255" font-size="16" font-weight="400" fill="#a3bcd1" text-anchor="middle" letter-spacing="1">00:05</text>
+<text x="1002" y="255" font-size="16" font-weight="400" fill="#a3bcd1" text-anchor="middle" letter-spacing="1">00:10</text>
+<text x="1218" y="255" font-size="16" font-weight="400" fill="#a3bcd1" text-anchor="middle" letter-spacing="1">00:15</text>
+<rect x="929" y="61" width="2" height="156" fill="#eef8fe" rx="0"/>
+<path d="M924 60h12v5l-6 5-6-5Z" fill="#eef8fe"/>
+<text x="930" y="47" font-size="18" font-weight="600" fill="#b6ffe4" text-anchor="middle" letter-spacing="1">00:08.3</text>
+</g>
+</svg>
