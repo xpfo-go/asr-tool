@@ -1,0 +1,17 @@
+**
+!CMakeLists.txt
+!src/
+!src/**
+!tools/cmake/
+!tools/cmake/**
+!docs/06-licensing/THIRD_PARTY_NOTICES.txt
+**/build/
+**/.build/
+**/__pycache__/
+**/.DS_Store
+**/*.wav
+**/*.mp4
+**/*.safetensors
+**/*.bin
+**/*.onnx
+**/.env*
