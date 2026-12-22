@@ -4,7 +4,7 @@
 
 ## 第一份稿件
 
-macOS 和 Linux 支持保存任务。Windows 请使用[直接转写](#原生文件转写)。在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.2.1/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.3.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build
@@ -30,7 +30,7 @@ asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 
 | `error_code` | 处理方式 |
 | --- | --- |
-| `qwen_unavailable`、`model_unavailable` | 用 `doctor transcription` 或 `doctor native` 检查对应模型。按提示补齐后恢复 |
+| `qwen_unavailable`、`model_unavailable` | MLX 用 `doctor transcription`，Transformers 用 `models plan portable`，Whisper 用 `doctor native`。补齐后恢复 |
 | `ffmpeg_unavailable` | 检查启动进程是否能找到 `ffmpeg` 和 `ffprobe` |
 | `result_storage_failed` | 检查任务目录权限和剩余空间。恢复后用新 ID 取稿 |
 | `multiple_audio_tracks`、`unsupported_audio_timeline` | 另存需要的单条音轨为 WAV，提交新任务 |
@@ -38,14 +38,14 @@ asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 
 ## 可选的中英混说离线原稿
 
-Apple Silicon 上直接传文件和 `task run` 共用模型选择。省略模型和语言时，使用 Qwen3-ASR 1.7B 8-bit、60 秒分窗、中文提示和时间对齐，默认不分析说话人。
+直接传文件和 `task run` 共用模型选择。Windows 和 Linux 优先使用 Transformers，按窗口回听。Apple Silicon 省略模型和语言时，使用 Qwen3-ASR 1.7B 8-bit、60 秒分窗、中文提示和时间对齐，默认不分析说话人。
 
 | 录音 | 选项 | 何时使用 |
 | --- | --- | --- |
 | 普通话、中文夹英语 | 省略，或 `--qwen -l zh` | 主要用中文交流，夹杂英文缩写或人名 |
 | 英文为主 | `--qwen -l auto` | 大段英文或语言未知 |
 | 英文长段中夹中文 | `--qwen -l zh-en` | 增加双语复核，原稿保留在 `primary_text` |
-| 中文多人会议 | `--qwen-meeting -l zh` | 需要匿名发言人和重叠提示 |
+| Apple Silicon 中文多人会议 | `--qwen-meeting -l zh` | 需要匿名发言人和重叠提示 |
 
 在 `task run` 中核对数字、金额、日期、单位、数量上下限、否定词和英文表达，追加 `--check-facts`。程序会用 Whisper 再听一遍，保留原稿，在分歧处提供回听提示。例如两份稿件分别写了“至少三十台”和“至多三十台”，核听时看 `number` 提示。若已有同一录音的两份 JSON，可直接[比较稿件](macOS.md#离线核听分歧)。
 
@@ -133,7 +133,7 @@ asr-tool mcp --audio datasets/meeting.m4a
 
 直接传文件会在原音旁生成同名 TXT，重名时追加序号，不保存任务。指定 `-o` 时按扩展名选择格式，目标已存在会报错。Qwen 的 JSON 用 `paragraphs` 保存毫秒区间。在 Apple Silicon 上需要原生 `segments` 或默认说话人分析时，使用 `--whisper`。
 
-Apple Silicon 上，传入非空术语 `-p`、自定义模型目录 `-m`（仅直接转写）或其他 Whisper 支持的语言如 `-l ja` 时自动选择 Whisper。显式 Qwen 与这些选项冲突时会报错。Whisper 默认自动识别语言并分析说话人，`--no-speakers` 可关闭分析。其他平台的直接转写仍使用 Whisper。
+传入非空术语 `-p`、自定义模型目录 `-m`（仅直接转写）或其他 Whisper 支持的语言如 `-l ja` 时自动选择 Whisper。显式 Qwen 与这些选项冲突时会报错。Whisper 默认自动识别语言并分析说话人，`--no-speakers` 可关闭分析。Windows 和 Linux 的 Qwen 模型由[可用内存和显存](platforms.md#模型和硬件加速)决定。
 
 ```bash
 mkdir -p build/user-data

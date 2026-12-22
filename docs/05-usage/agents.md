@@ -6,7 +6,7 @@
 
 Skill 告诉 Codex 或 Claude Code 如何调用本机 CLI 转写文件。macOS、Windows 和 Linux 都可以使用。Agent 能读哪些文件，取决于终端和工作区权限。
 
-在 macOS 或 Linux 上启动 MCP 服务后，可以指定允许访问的录音，让 Agent 查进度、搜索原话或回听片段。Windows 客户端可以[连接远程 MCP 服务](http.md#从另一台电脑访问)。MCP 的授权只约束 MCP 工具，Agent 的终端权限由客户端单独管理。
+在 macOS、Windows 或 Linux 上启动 MCP 服务后，可以指定允许访问的录音，让 Agent 查进度、搜索原话或回听片段。其他电脑也可以[连接远程 MCP 服务](http.md#从另一台电脑访问)。MCP 的授权只约束 MCP 工具，Agent 的终端权限由客户端单独管理。
 
 ## 安装和更新 Skill
 
@@ -31,7 +31,7 @@ bash install.sh --cli-only
 
 ## 注册本机 MCP
 
-以下命令适用于 macOS 和 [Linux](platforms.md#linux-服务) 上的 3.2.1 CLI。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
+以下示例使用 Bash。Windows 也可以用 [PowerShell 注册](platforms.md#windows-听写预览)。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
 
 **先确定允许读取的内容**。下面以一份录音为例，录音和文件夹需要已存在。执行前换成实际文件名。注册命令使用绝对路径，切换工作目录后仍可使用。
 
@@ -55,7 +55,7 @@ claude mcp add --scope local --transport stdio asr -- "$asr" mcp --audio "$audio
 claude mcp get asr
 ```
 
-重开会话，请 Agent「调用 list_recordings，告诉我能看到哪些录音，先不转写」。能列出文件说明服务可用。模型会在第一次转写时自动准备。要提前下载默认模型，Apple Silicon 用 `"$asr" models download transcription`，Linux 用 `"$asr" models download native-meeting`。
+重开会话，请 Agent「调用 list_recordings，告诉我能看到哪些录音，先不转写」。能列出文件说明服务可用。模型会在第一次转写时自动准备。要提前下载默认模型，Apple Silicon 用 `"$asr" models download transcription`，Windows 和 Linux 用 `asr-tool models download portable`，需要 Whisper 说话人分析时用 `asr-tool models download native-meeting`。
 
 ## 只读查稿和多文件授权
 
@@ -76,7 +76,7 @@ claude mcp get asr
 ## Agent 如何取稿
 
 1. 已有 JSON 时用 `list_transcripts` 取 `document_id`，再调用 `read_transcript`。查指定内容可传 `query`。
-2. 新录音先调 `list_recordings`。选择对应的 `recording_id`，调用一次 `submit_file_task`。Apple Silicon 上只传 ID 默认生成 Qwen 中文原稿。英文为主加 `"language":"auto"`，匿名说话人加 `"qwen_meeting":true`。指定 `"qwen":false`、单独指定 `"speakers":true` 或提供非空 `prompt` 时使用 Whisper。下面的 ID 以实际列表为准。
+2. 新录音先调 `list_recordings`。选择对应的 `recording_id`，调用一次 `submit_file_task`。三个平台都可以传 `"qwen":true` 生成中文原稿。英文为主加 `"language":"auto"`，Apple Silicon 上的匿名说话人加 `"qwen_meeting":true`。指定 `"qwen":false`、单独指定 `"speakers":true` 或提供非空 `prompt` 时使用 Whisper。下面的 ID 以实际列表为准。
 
 ```json
 {"recording_id":"1"}

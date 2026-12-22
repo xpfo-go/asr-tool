@@ -7,7 +7,7 @@ asr-tool 有两个常见工作流程。已有录音要能保存、检索和回�
 ## 从一段录音到一份稿件
 
 1. 用户从文件版、[命令行](../../src/apps/cli/file_task_command.cpp)或 [MCP](../../src/apps/mcp/file_tasks.py) 提交录音。任务 ID 用来查进度、取消和取稿。重试会生成新 ID。
-2. [任务执行器](../../src/apps/engine/file_task_runner.cpp)读取选项，选择识别流程。Mac 文件版默认由 [Qwen 工作进程](../../src/adapters/recognition/qwen/qwen_task.py)分窗识别和对齐。原生转写通过 [Whisper 适配器](../../src/adapters/recognition/whisper)解码。
+2. [任务执行器](../../src/apps/engine/file_task_runner.cpp)读取选项，选择识别流程。Mac 文件版默认由 [Qwen 工作进程](../../src/adapters/recognition/qwen/qwen_task.py)分窗识别和对齐。Windows 和 Linux 由[设备选择策略](../../src/domains/models/portable.py)选择模型，[Transformers 工作进程](../../src/adapters/recognition/qwen/transformers_task.py)复用相同的分窗和重试逻辑。原生转写通过 [Whisper 适配器](../../src/adapters/recognition/whisper)解码。
 3. 中文会议模式增加[发言人归属](../../src/domains/meetings)。同一场会议用匿名编号，重叠发言可保留提示。跨会议的相同编号可能指向不同的人。
 4. [稿件模块](../../src/domains/transcripts)负责段落、检索和导出。[SQLite 存储](../../src/adapters/persistence/sqlite)保存任务和结果。桌面保存的 JSON 可单独重开，回听时用指纹核对原音。
 

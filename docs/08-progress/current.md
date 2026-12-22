@@ -1,6 +1,19 @@
 # 当前进度
 
-[3.2.1 版本说明](../releases/v3.2.1.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+[3.3.0 版本说明](../releases/v3.3.0.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+
+## 3.3.0
+
+[跨平台转写](../05-usage/platforms.md)增加了 Qwen3-ASR Transformers 适配器。Windows 和 Linux 按可用主存与显存选 0.6B 或 1.7B。Windows 接入共享任务库、MCP 和 HTTP，托盘听写可向标准文本框写入定稿。
+
+| 环境 | 验证结果 |
+| --- | --- |
+| M2 Pro 与同机 Ubuntu 24.04 ARM64 容器 | 两端用 Transformers 在 CPU 上运行 0.6B，同一段 12 秒普通话开发录音的原稿逐字相同。通过 HTTP 和 MCP 分别提交录音，CLI、HTTP 和 MCP 取回的段落一致 |
+| macOS | 0.6B 用 `-l zh-en` 完成 58.46 秒中英混说回放，这段录音没有触发二次识别 |
+| Linux | 72 秒录音在第一窗完成后取消，恢复时只识别剩余 12 秒。Docker 镜像通过令牌校验和只读录音目录检查，限制到 2 GiB 时拒绝加载 Qwen |
+| Windows x86-64 | CLI、托盘程序和任务库测试程序通过 MinGW 交叉编译和链接 |
+
+这组回放检查跨平台行为。README 中的 Mac 识别错误率仍对应原先的 MLX 配置。
 
 ## 3.2.1
 
@@ -59,7 +72,7 @@ Windows 复用已校验的英文流式模型词表。评测工具拆分样本准
 - `tools/dev` 统一构建、检查、评测与打包。验证集和报告在 `datasets/`，Python 环境在 `.venv/`，编译缓存、交付与开发数据在 `build/` 下分开保存。三个目录均由 Git 忽略。原生离线依赖已归入 `build/cache/deps/`，旧实验记录、源码归档与验收材料已在本机单独保存。[新机器复现](../04-testing/development.md)
 - 文件版保留普通单声道主线、立体声输入和会议说话人分析选项。听写使用独立实时路径。Agent 可在授权范围内提交、查询和核听。
 - 任务、转写、会议、稿件、听写、纠错、翻译与模型管理按[业务模块](../02-architecture/04-domain-map.md)组织。已将产品、评测、实验和本机产物分开。
-- [3.2.1 发布验证](../releases/v3.2.1.md#本机验证)记录本次回归，[3.2.0 验证](../releases/v3.2.0.md#本机验证)保留离线回放结果。[收敛记录](../07-research/convergence.md)保留模型和分窗选择依据。
+- [3.3.0 发布验证](../releases/v3.3.0.md#本机验证)记录跨平台回放，[3.2.0 验证](../releases/v3.2.0.md#本机验证)保留离线回放结果。[收敛记录](../07-research/convergence.md)保留模型和分窗选择依据。
 
 ## 当前范围
 

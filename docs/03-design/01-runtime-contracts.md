@@ -43,6 +43,8 @@ asr-tool task retry TASK_ID --progress
 
 运行中的状态可附带 `progress`。`phase` 为 `preparing` 时，正在转换音频、检测语音或初始化模型，`completed` 和 `total` 固定为 0 和 1，桌面只显示阶段名称。说话人分析适配器提供块计数时，`phase` 为 `analyzing_speakers`，两字段分别是已处理块数和分析总块数。原生识别在 `transcribing` 或 `reviewing` 阶段按窗口计数。准备阶段和各阶段的计数按实际观察更新。终态只用 `state` 表示结果。
 
+Windows 和 Linux 按[可用内存和显存](../05-usage/platforms.md#模型和硬件加速)选择 Qwen，资源不足时默认使用 Whisper。显式传 `--qwen` 时，缺少可用的模型或运行环境会返回 `qwen_unavailable`。任务保存所选引擎，重试时重新检查设备和模型，配置变化时重新识别。Transformers 的段落时间以识别窗口为单位。
+
 Apple Silicon 下，直接导出和新建任务共用[模型选择](../../src/domains/transcription/file_options.hpp)。MCP 和 HTTP 未指定模式时将选择交给任务入口。普通文件默认用 Qwen 中文原稿，非空术语、其他语种或自定义 Whisper 模型目录走原生识别。`--whisper` 显式选择原生识别，`--no-speakers` 可关闭其说话人分析。直接导出使用内存任务库，JSON 保留模型输出，TXT 和字幕按段落导出。普通 Whisper 任务默认自动识别。Qwen 文件任务省略语言时默认 `zh`，英文为主或未知语言应显式传 `-l auto`。已知录音语言时也可用 `-l en` 或 `-l zh`。转写诊断写入 stderr。已取消任务退出 130。成功任务可重复取稿，重试会校验原音指纹、沿用选项并产生新 ID。控制器退出后遗留的 `queued` 任务也可显式重试，取得执行锁且原音指纹匹配后，旧任务转为 `cancelled` 并创建关联的新尝试。创建失败时旧任务仍可重试。
 
 Apple Silicon 的 `--qwen` 使用[共享缓存](../05-usage/cli.md#模型)，首次使用按需准备模型。支持 `auto`、`zh`、`en`，关闭说话人，不接受非空提示。重试保留引擎和语言，使用运行时的本地配置。工作进程由 macOS 拒绝网络访问。缺少主模型或必要运行时时返回 `qwen_unavailable`，不自动换引擎。对齐不可用时仍按识别窗口交付原稿，`warnings` 含 `alignment_unavailable`。此模式下 `transcribing` 按已完成及总采样点数计，`reviewing` 按定位窗口数计。原稿 `text`、`windows`、`model`、`settings` 与可选 `playback` 一起保存到任务结果和桌面 JSON。无纠错时可省略 `correction_fallback`。字幕按 `paragraphs` 的近似区间输出。未知归属为 `null`，`overlap: false` 不能证明没有重叠。
@@ -154,7 +156,7 @@ macOS CLI 用 `asr-tool mcp` 启动 stdio，用 `asr-tool serve` 启动 [HTTP �
 先按[构建步骤](../04-testing/development.md)生成 macOS 文件版并准备模型。沿用上面的工作目录和 `uv`，替换 `args`。
 
 ```json
-["run", "--script", "src/agent.py", "--asr", "build/releases/v3.2.1/asr-file", "--audio", "datasets/meeting.wav"]
+["run", "--script", "src/agent.py", "--asr", "build/releases/v3.3.0/asr-file", "--audio", "datasets/meeting.wav"]
 ```
 
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。Qwen 任务省略 `language` 时默认 `zh`，英文为主或未知语言显式传 `"language":"auto"`，其他引擎省略语言时仍自动识别。无需说话人归属时可传 `"speakers":false`。

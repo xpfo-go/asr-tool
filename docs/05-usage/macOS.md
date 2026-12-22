@@ -2,7 +2,7 @@
 
 [文件转写](#文件转写版) · [听写](#使用) · [导出字幕](#导出字幕) · [文字纠错](#文字纠错) · [接入 Agent](#共用本机文件版) · [构建](#构建)
 
-3.2.1 需要 Apple Silicon 和 macOS 15 或更新版本。[从源码打包](../04-testing/development.md)后，在 `build/releases/v3.2.1/` 里选择一个应用。
+3.3.0 需要 Apple Silicon 和 macOS 15 或更新版本。[从源码打包](../04-testing/development.md)后，在 `build/releases/v3.3.0/` 里选择一个应用。
 
 | 想做什么 | 打开哪个应用 | 第一步 |
 | --- | --- | --- |
@@ -68,14 +68,14 @@ python3 src/domains/transcripts/fact_listening.py "已核对的稿件.asr.json" 
 
 下例从仓库根目录试跑，使用开发任务和设置。正式安装时将整个交付目录复制到项目外，替换下文的 `trial` 路径。请让 App、CLI 和 MCP 在同一环境访问任务。见[数据位置和清理](../04-testing/development.md#数据位置和清理)。
 
-下面使用 3.2.1 源码构建的本机包。打开 `build/releases/v3.2.1/ASR 文件转写.app`，命令行和 Agent 使用同目录的 `asr-file`。移动整个目录后请同步修改 Agent 启动命令。选择“中文会议”时，支持的音轨可并行进行识别和声纹分析，内存占用可能增加。[并行处理记录](../04-testing/records/01-2026-12-21.md#2026-12-21-会议并行处理)
+下面使用 3.3.0 源码构建的本机包。打开 `build/releases/v3.3.0/ASR 文件转写.app`，命令行和 Agent 使用同目录的 `asr-file`。移动整个目录后请同步修改 Agent 启动命令。选择“中文会议”时，支持的音轨可并行进行识别和声纹分析，内存占用可能增加。[并行处理记录](../04-testing/records/01-2026-12-21.md#2026-12-21-会议并行处理)
 
 原音不在稿件旁时，点时间戳或回听选区会提示选择原音。通过指纹校验后继续播放。同一原音的已打开窗口可以复用这次选择，每次回听仍校验文件。最后一个相关窗口关闭后清除选择。
 
 在仓库根目录运行。将文件名换成你的录音，准备模型并校验应用后启动任务。用返回的任务编号替换 `TASK_ID` 取稿。
 
 ```bash
-trial="$PWD/build/releases/v3.2.1"
+trial="$PWD/build/releases/v3.3.0"
 "$trial/asr-file" models download transcription
 "$trial/asr-file" verify
 "$trial/asr-file" task run "$PWD/datasets/录音.m4a" --qwen -l zh --progress
@@ -91,7 +91,7 @@ uv run --offline --script "$trial/ASR 文件转写.app/Contents/Resources/asr-re
 "$trial/asr-file" mcp --audio "$PWD/datasets/录音.m4a"
 ```
 
-桌面默认的“中文与混说”对应 Qwen 的 `-l zh`。命令行和 MCP 的 Qwen 文件任务省略语言时也使用 `zh`，英文为主或未知语言请显式选择 `auto`。自动识别可能把混说中的中文发言写成英文，中文提示也可能误译很长的英文段落。按[录音场景选择语言](../../SKILL.md#mac-本地-qwen-文件任务)。
+桌面默认的“中文与混说”对应 Qwen 的 `-l zh`。命令行和 MCP 的 Qwen 文件任务省略语言时也使用 `zh`，英文为主或未知语言请显式选择 `auto`。自动识别可能把混说中的中文发言写成英文，中文提示也可能误译很长的英文段落。按[录音场景选择语言](../../SKILL.md#本地-qwen-文件任务)。
 
 本版内的 MCP 在任务和存稿分页中都能返回 `qwen_language_mode`。它记录识别时选择的设置，无法据此判断实际发言语言。旧稿缺少可识别的设置时可省略该字段。要让 Agent 对照同一份桌面存稿与任务，可同时授权 JSON、任务 ID 和原音。这样也允许提交该录音的新任务。只有两边的 `document_id` 一致，才可共用段落定位码。
 
@@ -108,7 +108,7 @@ uv run --offline --script "$trial/ASR 文件转写.app/Contents/Resources/asr-re
 从项目根目录运行，替换任务 ID、授权录音和听写应用路径。使用与原任务相同的任务目录。下例也授权对所列录音提交新任务，只读任务文字时可省略 `--audio`。
 
 ```bash
-trial="$PWD/build/releases/v3.2.1"
+trial="$PWD/build/releases/v3.3.0"
 ASR_OFFLINE=1 "$trial/asr-file" mcp \
   --task TASK_ID --audio "$PWD/datasets/录音.m4a" \
   --correction-helper "$trial/ASR Dictation.app/Contents/MacOS/ASRDictation"
@@ -136,7 +136,7 @@ uv run --offline --script "$PWD/src/agent.py" "$PWD/build/user-data/transcripts/
 在根目录运行 `tools/dev package`。默认交付目录已存在时，用 `--output` 指定新目录。用公开测试录音执行以下验收。
 
 ```bash
-trial="$PWD/build/releases/v3.2.1"
+trial="$PWD/build/releases/v3.3.0"
 "$trial/asr-file" models download transcription native
 uv run --with mcp==1.26.0 python tests/acceptance/qwen_file_task.py --local-trial \
   --check-facts "$trial/asr-file" "$PWD/datasets/公开普通话短录音.wav"
@@ -262,7 +262,7 @@ Apple Silicon 上可用 Qwen3-ASR 0.6B 8-bit 对短段复核。可提前运行 `
 **本地配置**需有 FFmpeg、ffprobe 和两个独立环境。先准备[MLX 环境和 Qwen3-ASR 1.7B 8-bit](cli.md#可选的中英混说离线原稿)。另在 Python 3.12 环境准备 `torch==2.9.1`、`modelscope==1.30.0`、`setuptools==80.10.2`、`numpy`、`scipy`、`einops`、`rotary-embedding-torch`、`addict`、`simplejson`、`sortedcontainers`、`PyYAML`、`soundfile`。从 [MossFormer2 模型页](https://modelscope.cn/models/damo/speech_mossformer2_separation_temporal_8k)准备[固定版本](../07-research/experiments/10-overlap.md#mossformer2-two-speaker-separation-smoke-test-2026-12-17)的 `pytorch_model.pt` 和 `configuration.json`。在仓库根目录运行。将 `MOSSFORMER_MODEL` 设为模型缓存中的快照目录，`.venv/torch` 换成备好的 PyTorch 环境。
 
 ```bash
-view=$(build/releases/v3.2.1/asr-file models path | python3 -c 'import json,sys; print(json.load(sys.stdin)["view"])')
+view=$(build/releases/v3.3.0/asr-file models path | python3 -c 'import json,sys; print(json.load(sys.stdin)["view"])')
 export ASR_OVERLAP_HOME="$PWD/build/cache/overlap"
 bash tools/setup/setup-overlap.sh "$view/qwen/venv" "$view/qwen/model" .venv/torch "$MOSSFORMER_MODEL"
 ```

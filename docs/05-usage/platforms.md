@@ -1,26 +1,37 @@
-# Linux 服务和 Windows 听写预览
+# Windows 和 Linux
 
-[3.2.1 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.2.1) · [命令行](cli.md) · [Agent 接入](agents.md)
+[3.3.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.3.0) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
 
 ## 各平台支持范围
 
-Windows 和 Linux 的文件转写都用 Whisper。x86-64 发布包提供 CPU 版本，Linux ARM64 需要从源码构建。下面的构建命令都在仓库根目录执行。模型在第一次转写时下载，多个版本共用缓存。
+Windows 和 Linux 与 Mac 共用文件任务、字幕导出、MCP 和 HTTP 接口。x86-64 用户可以下载对应的 ZIP 包，解压后保留同目录的动态库和 `asr-resources`。准备 Python 3.11 或更高版本、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 FFmpeg。Linux ARM64 可从源码构建或[用 Docker 部署](#docker-部署)。
 
-| 功能 | Windows x86-64 | Linux x86-64 和 ARM64 |
-| --- | --- | --- |
-| 转写本地文件、导出字幕 | `asr-tool.exe` | `asr-tool` |
-| Codex 和 Claude Code Skill | 调用本机 CLI | 调用本机 CLI |
-| 保存任务、取消和重试 | 不支持 | `asr-tool task` |
-| 启动本机 MCP 或 HTTP 服务 | 不支持 | `asr-tool mcp` 和 `asr-tool serve` |
-| 桌面应用 | 需单独编译托盘听写原型 | 无 |
+## 模型和硬件加速
 
-想在 Windows 上使用 MCP 或 HTTP，可以让 Mac 或 Linux 主机运行服务，再从 Windows [通过 SSH 隧道连接](http.md#从另一台电脑访问)。录音需要放在服务端并授权，接口不接收客户端的本地路径。
+先看当前机器适合哪个模型，再决定是否提前下载。直接转写时，程序也会自动准备缺少的依赖和权重。
 
-### 模型和硬件加速
+```bash
+asr-tool models plan portable
+asr-tool models download portable
+asr-tool task run datasets/meeting.wav --qwen -l zh --progress
+```
 
-asr-tool 目前通过 [MLX 和 mlx-audio](../../src/modelctl.py) 运行 Qwen3-ASR，支持 Apple Silicon。[Qwen3-ASR 官方](https://github.com/QwenLM/Qwen3-ASR)还提供 Transformers 和 vLLM 后端，3.2.1 的 CLI 尚未接入这两种实现。
+[Transformers 适配器](../../src/adapters/recognition/qwen/transformers_task.py)加载 Qwen 官方的 [0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf) 或 [1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf) 权重。它与 MLX 共用 60 秒分窗、静音跳过、生成超限后拆窗重试和中英混说复核。普通话默认用中文提示，英文为主用 `-l auto`，需要核对中英混说用 `-l zh-en`。
 
-在 NVIDIA 机器上使用 Whisper 时，先安装 CUDA Toolkit。把下面对应平台的 CMake 命令改为 `-DASR_ENABLE_CUDA=ON`，指定新的构建目录，后续编译和运行命令也用这个目录。用 `asr-tool hardware` 检查可用设备，转写时加 `--whisper-device cuda` 指定 GPU。
+下表是[自动选择的内存预算](../../src/domains/models/portable.py)。按从上到下的顺序选择满足条件的一行。主存和单张显卡的显存都取当时的可用量。数字用于决定是否尝试加载，实际峰值还取决于录音、驱动和运行时。
+
+| 设备 | 模型 | 可用主存 | 单卡可用显存 |
+| --- | --- | --- | --- |
+| NVIDIA CUDA | 1.7B | 5 GiB | 6 GiB |
+| NVIDIA CUDA | 0.6B | 3 GiB | 3 GiB |
+| CPU | 1.7B | 12 GiB | — |
+| CPU | 0.6B | 6 GiB | — |
+
+- 默认转写在 Qwen 不满足条件时选 Whisper。明确指定 `--qwen` 后，如果无法加载，命令会报告错误。`--whisper` 直接使用 Whisper，默认分析说话人，`--no-speakers` 关闭分析。
+- 设置 `ASR_QWEN_DEVICE=cpu` 或 `cuda` 固定设备，`ASR_QWEN_SIZE=0.6b` 或 `1.7b` 固定模型。两项默认都是 `auto`。在 Mac 上做 CPU 对照时，另设 `ASR_QWEN_RUNTIME=transformers`。Mac 的会议模式和事实复核仍使用 MLX。
+- NVIDIA 需要能运行 PyTorch CUDA 12.8 的驱动和 `nvidia-smi`。Qwen 的加速由 PyTorch 提供。要给 Whisper 启用 CUDA，安装 CUDA Toolkit，在新的构建目录使用 `-DASR_ENABLE_CUDA=ON`，再用 `asr-tool hardware` 查看设备。
+- `models plan portable` 显示选中的权重大小，不含 Python 环境。模型放在[共享缓存](cli.md#模型)。离线前运行 `models download portable`，中英复核另需 `models download stream`。离线运行时设置 `ASR_OFFLINE=1`。
+- Transformers 输出的段落时间取自识别窗口，回听以整窗为单位。Mac 的词级对齐、`--qwen-meeting` 和 `--review` 依赖 MLX。
 
 ## Linux 服务
 
@@ -28,12 +39,12 @@ Ubuntu 24.04 上安装 [uv](https://docs.astral.sh/uv/getting-started/installati
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake ninja-build libsqlite3-dev libssl-dev openssl python3 python3-venv ffmpeg curl
+sudo apt-get install -y build-essential git cmake ninja-build libsqlite3-dev libssl-dev openssl python3 python3-venv ffmpeg curl
 cmake -S . -B build/cache/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=OFF
 cmake --build build/cache/linux --parallel 4
 export PATH="$PWD/build/cache/linux:$PATH"
 asr-tool hardware
-asr-tool models download native
+asr-tool models plan portable
 asr-tool mcp --help
 ```
 
@@ -45,34 +56,70 @@ export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 asr-tool serve --audio "$audio"
 ```
 
-服务监听本机 8765 端口。另开终端使用相同的令牌，按 [HTTP 调用](http.md#从请求到结果)提交和取稿。也可以直接把 `asr-tool mcp --audio "$audio"` 注册为 [stdio 服务](agents.md#注册本机-mcp)。Linux 使用 Whisper，HTTP 的 `native` 只转文字，`native-meeting` 另做说话人分析。省略模式时默认分析说话人。
+服务监听本机 8765 端口。另开终端使用相同的令牌，按 [HTTP 调用](http.md#从请求到结果)提交和取稿。也可以直接把 `asr-tool mcp --audio "$audio"` 注册为 [stdio 服务](agents.md#注册本机-mcp)。HTTP 用 `qwen` 指定 Qwen 原稿，`native` 指定 Whisper 原稿，`native-meeting` 增加说话人分析。
 
 开发构建的任务保存在 `build/user-data/tasks`。安装后的程序默认使用 XDG 数据目录下的 `asr-tool`，未配置时使用用户目录下的 `.local/share/asr-tool`。设置 `ASR_TASK_DIRECTORY` 可以指定独立的私有目录，权限应为 0700。同一任务库一次执行一项转写。部署容器时让应用用户拥有该目录，并单独挂载共享模型缓存。
 
-### 验证
+## Docker 部署
 
-我们在 Ubuntu 24.04 ARM64 容器里用 CPU 测过任务提交、取消和重试，并通过 CLI、MCP 和 HTTP 读取了同一份稿件。
-
-用一段至少数秒、有清晰语音的开发录音。先按上方命令准备模型和 MCP 环境，再运行以下测试。测试新建临时任务库，在回环地址启动服务，检查无令牌和未授权文件的访问限制，随后取消、重试，并通过 CLI、HTTP 和新建的 MCP 会话比对稿件。
+在仓库根目录构建。容器以普通用户运行，只读挂载录音目录。命名卷分别保存模型缓存、运行环境和任务。镜像不含模型。收件目录中的新录音也会对持有令牌的客户端开放。
 
 ```bash
-ctest --test-dir build/cache/linux --output-on-failure
-python3 tests/integration/server_roundtrip.py "$(command -v asr-tool)" "$audio"
+docker build -f tools/deployment/Dockerfile -t asr-tool:local .
+mkdir -p datasets/inbox
+export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
+docker run --rm --name asr-local -p 127.0.0.1:8765:8765 \
+  -e ASR_HTTP_TOKEN -v "$PWD/datasets/inbox:/inbox:ro" \
+  -v asr-cache:/cache -v asr-data:/data asr-tool:local
+```
+
+使用 NVIDIA Container Toolkit 时，在 `docker run` 的镜像名之前加 `--gpus all`。要单独验证 CPU，加入 `-e ASR_QWEN_DEVICE=cpu`。容器内的 HTTP 服务监听所有网卡，示例只向宿主机回环地址发布端口。请使用可信的容器网络。
+
+在另一终端检查选型，或用同一个令牌[提交录音](http.md#从请求到结果)。
+
+```bash
+docker exec asr-local asr-tool models plan portable
+docker exec asr-local asr-tool task list
 ```
 
 ## Windows 听写预览
 
-Windows 发布包只含命令行程序和运行所需的库与资源。托盘原型使用 X-ASR，和 Mac 的文件转写、听写应用分开开发。
+解压 `asr-tool-windows-x86_64.zip`，双击 `asr_windows_dictation.exe` 启动听写。要使用下方的 Agent 示例，在解压目录打开 PowerShell，先运行 `$asr = (Resolve-Path .\asr-tool.exe).Path`。
 
-在 x64 Windows 上准备 Visual Studio 2022 的 C++ 桌面工具、CMake 和可通过 `python` 启动的 Python 3.11 以上版本。在 PowerShell 中执行以下命令。
+从源码构建时，另需 Visual Studio 2022 的 C++ 桌面工具、Git 和 CMake。在仓库根目录运行以下命令。
 
 ```powershell
 cmake -S . -B build/cache/windows -G "Visual Studio 17 2022" -A x64 -DASR_ENABLE_CUDA=OFF
-cmake --build build/cache/windows --config Release --target asr_tool asr_windows_dictation
-& .\build\cache\windows\Release\asr-tool.exe models download x-asr
-& .\build\cache\windows\Release\asr_windows_dictation.exe
+cmake --build build/cache/windows --config Release
+$bin = (Resolve-Path .\build\cache\windows\Release).Path
+$asr = Join-Path $bin 'asr-tool.exe'
+& $asr models plan portable
+& "$bin\asr_windows_dictation.exe"
 ```
 
-托盘程序加载 X-ASR 后，按 Ctrl + Alt + 空格开始听写，再按一次停止。快捷键冲突时可用窗口按钮。文字在小窗中实时更新，可选中复制。关闭窗口会停止采音并隐藏窗口，右键托盘图标退出进程并释放模型。
+托盘程序启动时加载 X-ASR。把光标放进标准 Windows 文本框，按 Ctrl + Alt + 空格开始听写，再按一次定稿。右键托盘图标可以关闭自动写入。密码框、只读框、已有选区、焦点或光标变化时只保留预览。浏览器和自绘编辑器可从小窗选中复制。关闭小窗会停止采音，退出托盘程序会释放模型。
 
-托盘原型已在 macOS 上交叉编译为 x86-64 程序。
+### PowerShell 接入 Agent
+
+把录音名换成自己的文件。选择一个客户端注册 MCP。要单独启动 HTTP 服务，使用最后两行。
+
+```powershell
+$audio = (Resolve-Path .\datasets\meeting.wav).Path
+& $asr task run $audio --qwen --progress
+codex mcp add asr -- $asr mcp --audio $audio
+claude mcp add --scope local --transport stdio asr -- $asr mcp --audio $audio
+$env:ASR_HTTP_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"
+& $asr serve --audio $audio
+```
+
+开发构建的任务保存在 `build/user-data/tasks`，安装后的任务保存在当前用户的 LocalAppData 下。CLI、MCP 和 HTTP 都可以通过任务 ID 取稿。关闭任务进程会终止它启动的推理进程。
+
+## 复现验证
+
+使用一段有清晰语音的开发录音。先准备 Qwen，再运行 `asr-tool mcp --help` 缓存服务依赖。测试使用临时任务库和本机端口，检查未授权访问、取消、重试、录音指纹和不同入口返回的稿件。
+
+```bash
+asr-tool models download portable
+asr-tool mcp --help
+python3 tests/integration/server_roundtrip.py "$(command -v asr-tool)" datasets/meeting.wav qwen
+```

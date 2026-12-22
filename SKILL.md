@@ -17,25 +17,27 @@ metadata:
 
 ## 使用流程
 
-1. 文件转写使用用户提供的本地音频/视频路径；用户明确要求麦克风实时听写时使用 `--live`。
-2. 普通命令默认在输入文件旁输出 `<输入文件名>.txt`。指定 `-o` 为 `.json`、`.srt` 或 `.vtt` 时自动选择格式，显式 `-f` 优先。Mac 文件任务另按下节取稿。
+1. 文件转写使用用户提供的本地音频/视频路径；macOS 用户明确要求麦克风实时听写时使用 `--live`。
+2. 普通命令默认在输入文件旁输出 `<输入文件名>.txt`。指定 `-o` 为 `.json`、`.srt` 或 `.vtt` 时自动选择格式，显式 `-f` 优先。文件任务按下节取稿。
 3. 若用户指定语言、术语、领域词或字幕格式，映射到对应参数。
    普通命令用简短的 `-p` 提示术语。Qwen 文件任务省略语言时使用中文提示，适合普通话和中文为主混说。英文为主或未知语言显式使用 `auto`，用户要求原文时保留原语言，识别器仍可能把整段话误译。
 4. 执行 `asr-tool`，程序在本机自动选定结果；完成后直接交付输出文件，不增加人工校正或选择候选的使用步骤。
 5. 除非用户明确要求，不要把长转写全文直接贴进回复。
 
-## Mac 本地 Qwen 文件任务
+<a id="mac-本地-qwen-文件任务"></a>
 
-已配置 Qwen 且使用文件任务时，按用户描述选择识别语言。不要根据用户提问的语言猜录音语言。文件版用其目录内的 `asr-file` 代替下表的 `asr-tool`。Qwen 不接收 `-p`。
+## 本地 Qwen 文件任务
+
+macOS、Windows 和 Linux 都支持 Qwen 文件任务。Windows 和 Linux 用 `asr-tool models plan portable` 检查配置。使用文件任务时，按用户描述选择识别语言。不要根据用户提问的语言猜录音语言。文件版用其目录内的 `asr-file` 代替下表的 `asr-tool`。Qwen 不接收 `-p`。
 
 | 录音场景 | `asr-tool task run FILE` 附加参数 | MCP `submit_file_task` 参数，另传授权的 `recording_id` |
 | --- | --- | --- |
 | 普通话或中文为主的中英混说 | `--qwen`（省略语言即 `zh`） | `{"qwen":true,"speakers":false,"language":"zh"}` |
 | 英文为主或语言未知 | `--qwen -l auto` | `{"qwen":true,"speakers":false,"language":"auto"}` |
 | 英文长段夹中文，需要额外核对 | `--qwen -l zh-en` | `{"qwen":true,"speakers":false,"language":"zh-en"}` |
-| 中文会议，需要试用匿名说话人编号 | `--qwen-meeting -l zh` | `{"qwen_meeting":true,"language":"zh"}` |
+| Apple Silicon 中文会议，需要匿名说话人编号 | `--qwen-meeting -l zh` | `{"qwen_meeting":true,"language":"zh"}` |
 
-需要核对中文会议发言人和事实时，用 `task run FILE --meeting --review`，或给 MCP 传 `qwen_meeting=true`、`check_speakers=true`、`check_facts=true`。检查 `warnings`。按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 回听，不能将 `speaker_checks` 的候选人当作确定归属。
+Windows 和 Linux 需要发言人时用 `--whisper`，MCP 传 `"speakers":true`。Apple Silicon 需要核对中文会议发言人和事实时，用 `task run FILE --meeting --review`，或给 MCP 传 `qwen_meeting=true`、`check_speakers=true`、`check_facts=true`。检查 `warnings`。按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 回听，不能将 `speaker_checks` 的候选人当作确定归属。
 
 自动识别可能把中文发言写成英文，强制中文也可能误译长段英文。`zh-en` 需要本地双语复核模型。检查 `warnings` 和复核记录（JSON 的 `language_checks`、MCP 的 `language_replacements`）。MCP 的可选字段 `qwen_language_mode` 仅记录识别设置，不能证明实际说了哪种语言。引用交付段落，保留未核实的疑点。
 
@@ -63,8 +65,9 @@ asr-tool --live --x-asr [-o <JSONL>]
 | `-m, --model-dir <目录>` | 指定包含 `ggml-large-v3*.bin` 的模型目录 |
 | `-f, --format <格式>` | `text`、`json`、`srt`、`vtt` |
 | `-v, --verbose` | 输出详细日志 |
+| `--qwen` | 使用 Qwen3-ASR 生成不含说话人标签的原稿 |
 | `--qwen-meeting` | Apple Silicon 上增加匿名说话人分析 |
-| `--whisper` | Mac 上显式使用 Whisper，提供术语时自动选用 |
+| `--whisper` | 显式使用 Whisper，提供术语时自动选用 |
 | `--no-speakers` | 跳过说话人分析，仅转写 |
 | `--prepare-models` | 预热原生模型。默认首次使用会自动补齐缺失的模型，严格离线时设置 `ASR_OFFLINE=1` |
 | `--live` | 使用 macOS 默认麦克风本地实时转写，输出 JSONL provisional/revision/final 事件 |

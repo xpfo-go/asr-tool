@@ -18,7 +18,7 @@
 
 asr-tool 可以把手机录音、会议录音和视频里的语音转成文字或字幕。你可以在终端处理文件，也可以安装 Skill，让 Codex 或 Claude Code 调用本机的识别程序。
 
-在 macOS 和 Linux 上，命令行、MCP 和 HTTP 可以访问同一份转写任务。比如你在终端转写了一场会议，之后可以让 Agent 搜索“预算”，列出原文和时间戳。查已有的稿件不用再跑一次识别。
+在 macOS、Windows 和 Linux 上，命令行、MCP 和 HTTP 可以访问同一份转写任务。比如你在终端转写了一场会议，之后可以让 Agent 搜索“预算”，列出原文和时间戳。查已有的稿件不用再跑一次识别。
 
 识别在运行 asr-tool 的设备上完成。命令行、桌面应用和服务共用[模型缓存](docs/05-usage/cli.md#模型)，已有的 Hugging Face 权重可以直接复用。首次使用时自动下载缺少的模型。通过 Agent 查询时，客户端会收到请求的文字或音频片段。[Agent 能访问哪些内容](docs/05-usage/agents.md)
 
@@ -33,15 +33,17 @@ asr-tool 可以把手机录音、会议录音和视频里的语音转成文字�
 
 ## 平台与硬件
 
-| 平台 | 默认文件转写 | 桌面应用 | CLI 和 Skill | 本机 MCP 和 HTTP 服务 |
-| --- | --- | --- | --- | --- |
-| macOS · Apple Silicon | Qwen3-ASR 1.7B 8-bit，MLX | [文件转写和听写](#5-macos-app) | 支持 | 支持 |
-| Windows · x86-64 | Whisper，CPU | [托盘听写原型](docs/05-usage/platforms.md#windows-听写预览)，需单独编译 | 支持 | 不支持 |
-| Linux · x86-64、ARM64 | Whisper，CPU | 无 | 支持 | [支持](docs/05-usage/platforms.md#linux-服务) |
+[3.3.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.3.0) · [版本说明](docs/releases/v3.3.0.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
 
-Mac 上可以用 `--whisper` 切换到 Whisper，使用 Metal 加速。Windows 和 Linux 的 x86-64 发布包使用 CPU，NVIDIA 用户可[从源码启用 Whisper 的 CUDA 加速](docs/05-usage/platforms.md)。Linux ARM64 需要从源码构建。
+| 平台 | 文件转写 | 桌面应用 | CLI、Skill、MCP 和 HTTP |
+| --- | --- | --- | --- |
+| macOS · Apple Silicon | Qwen3-ASR 1.7B 8-bit（MLX）、Whisper（Metal） | [文件转写和听写](#5-macos-app) | 支持 |
+| Windows · x86-64 | Qwen3-ASR（Transformers）、Whisper | [托盘听写预览](docs/05-usage/platforms.md#windows-听写预览) | 支持 |
+| Linux · x86-64、ARM64 | Qwen3-ASR（Transformers）、Whisper | 无 | 支持，[Docker 部署](docs/05-usage/platforms.md#docker-部署) |
 
-运行 `asr-tool hardware` 查看 Whisper [可用的设备](src/adapters/platform/platform.cpp)。Qwen3-ASR 目前只接入了 Apple Silicon 上的 MLX 实现。[各平台支持范围](docs/05-usage/platforms.md) · [构建选项](CMakeLists.txt) · [推理引擎对比](docs/04-testing/benchmark/quickstart.md#对比推理引擎)
+Windows 和 Linux 会根据可用内存和显存选择 Qwen3-ASR 1.7B 或 0.6B。优先用 NVIDIA 显卡，也能在 CPU 上运行。资源不足时，默认转写会选 Whisper。运行 `asr-tool models plan portable` 查看 Qwen 的选择，`asr-tool hardware` 查看 Whisper 设备。
+
+三端共用 60 秒分窗、静音跳过和超长输出重试策略。需要标注发言人时，Windows 和 Linux 用 `--whisper`，Mac 还可以用 `--qwen-meeting`。[选型与构建](docs/05-usage/platforms.md) · [推理引擎对比](docs/04-testing/benchmark/quickstart.md#对比推理引擎)
 
 ## 快速开始
 
@@ -49,7 +51,7 @@ Mac 上可以用 `--whisper` 切换到 Whisper，使用 Metal 加速。Windows �
 
 ### 1. 安装 Skill
 
-准备好 Git、Python 3 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。在终端运行安装脚本，选择 Codex 或 Claude Code。脚本会一起安装 CLI。Windows 请使用 Git Bash。
+准备好 Git、Python 3 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。在终端运行安装脚本，选择 Codex 或 Claude Code。脚本会一起安装 CLI。Windows 请使用 Git Bash。Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -65,7 +67,7 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 <details>
 <summary>在 Apple Silicon Mac 上从源码构建</summary>
 
-先安装 Xcode 命令行工具、Git 和 Python 3。在 [3.2.1](docs/releases/v3.2.1.md) 源码根目录运行以下命令。
+先安装 Xcode 命令行工具、Git 和 Python 3。在源码根目录运行以下命令。
 
 ```bash
 brew install cmake ffmpeg uv
@@ -80,7 +82,7 @@ tools/dev skill codex claude
 
 ### 2. 让 Agent 通过 MCP 调用
 
-在 macOS 或 Linux 上安装 CLI、uv 和 FFmpeg。MCP 可以单独使用，无需安装 Skill。首次运行 `asr-tool mcp --help` 时，uv 会安装依赖。
+安装 CLI、uv 和 FFmpeg。Windows 用户可直接使用 [PowerShell 示例](docs/05-usage/platforms.md#windows-听写预览)。MCP 可以单独使用，无需安装 Skill。首次运行 `asr-tool mcp --help` 时，uv 会安装依赖。
 
 ```bash
 mkdir -p datasets/inbox
@@ -114,9 +116,9 @@ asr-tool "datasets/会议.m4a"
 asr-tool "datasets/会议.m4a" -o "datasets/会议.srt"
 ```
 
-中文为主、夹杂英文时可以加 `-l zh`，英文为主时用 `-l auto`。在 Mac 上，用 `--meeting` 标注发言人。运行 `asr-tool --live` 可以实时转写麦克风输入，按 Ctrl-C 停止。
+中文为主、夹杂英文时可以加 `-l zh`，英文为主时用 `-l auto`。需要发言人标签时，三端都可以用 `--whisper`，Mac 还可以用 `--meeting`。在 Mac 上运行 `asr-tool --live` 可以实时转写麦克风输入，按 Ctrl-C 停止。
 
-macOS 和 Linux 还可以保存任务。记下第一条命令返回的任务编号，等转写完成后，替换第二条命令里的 `TASK_ID`。
+三端都可以保存任务。记下第一条命令返回的任务编号，等转写完成后，替换第二条命令里的 `TASK_ID`。
 
 ```bash
 asr-tool task run "datasets/会议.m4a" --progress
@@ -127,7 +129,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. HTTP 服务
 
-在 Mac 或 Linux 主机上启动服务，授权它读取一份录音。服务默认只监听本机，`/v1` 提供 JSON API，`/mcp` 提供 Streamable HTTP MCP。
+在录音所在的电脑上启动服务，授权它读取一份录音。服务默认只监听本机，`/v1` 提供 JSON API，`/mcp` 提供 Streamable HTTP MCP。
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
@@ -150,7 +152,7 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: applicati
 
 ### 5. macOS App
 
-[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.2.1/asr-desktop-macos-arm64.zip)，需要 Apple Silicon 和 macOS 15 或更高版本。解压后有两个应用。
+[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.3.0/asr-desktop-macos-arm64.zip)，需要 Apple Silicon 和 macOS 15 或更高版本。解压后有两个应用。
 
 - `ASR 文件转写.app` 用于导入录音和视频。点击段落时间戳可以回听原音。按 ⇧⌘G 粘贴 Agent 返回的 `稿件ID#段落编号`，可以直接跳到对应段落。
 - `ASR Dictation.app` 在菜单栏运行。授权麦克风和辅助功能后，按住右 Option 说话。听写时 Zipformer 先显示文字，句末再由 Whisper 复核。退出应用会释放听写模型。
@@ -163,7 +165,7 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: applicati
 
 ```bash
 tools/dev package
-open "build/releases/v3.2.1/ASR 文件转写.app"
+open "build/releases/v3.3.0/ASR 文件转写.app"
 ```
 
 ## Benchmark
@@ -243,7 +245,7 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## 参考项目与论文
 
-- [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) 提供文件识别和时间对齐模型。[MLX](https://github.com/ml-explore/mlx) 与 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 支持本机推理。
+- [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) 提供文件识别和时间对齐模型。[Transformers](https://github.com/huggingface/transformers) 和 [PyTorch](https://github.com/pytorch/pytorch) 支持 CPU 与 NVIDIA 显卡推理。[MLX](https://github.com/ml-explore/mlx) 与 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 支持本机推理。
 - [Whisper](https://arxiv.org/abs/2212.04356) 和 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 用于原生转写和交叉核对。[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 支持流式识别和说话人分析。
 - [CB-Whisper](https://aclanthology.org/2024.lrec-main.262/) 和 [CTC 关键词检测](https://arxiv.org/abs/2406.07096) 是术语识别研究的参考。更多论文和实验结论见[研究笔记](docs/07-research/literature.md)。
 

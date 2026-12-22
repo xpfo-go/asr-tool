@@ -2,11 +2,11 @@
 
 [快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [模型与缓存](cli.md#模型)
 
-在 macOS 或 Linux 上运行转写服务，脚本通过 JSON API 调用，Codex 和 Claude Code 通过 Streamable HTTP MCP 调用。服务持有录音授权，任务按需启动推理。适合个人自动化和同一用户的多个客户端。
+在 macOS、Windows 或 Linux 上运行转写服务，脚本通过 JSON API 调用，Codex 和 Claude Code 通过 Streamable HTTP MCP 调用。服务持有录音授权，任务按需启动推理。适合个人自动化和同一用户的多个客户端。
 
 ## 启动
 
-在 Apple Silicon Mac 上按[构建说明](../04-testing/development.md)运行 `tools/dev build`，Linux 按[服务构建说明](platforms.md#linux-服务)设置 PATH 并跳过下面第一行。准备好 uv、FFmpeg 和一份中文录音。下面在同一个终端启动、调用和停止服务，替换示例文件名即可。
+Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。在 Apple Silicon Mac 上按[构建说明](../04-testing/development.md)运行 `tools/dev build`，Linux 按[服务构建说明](platforms.md#linux-服务)设置 PATH 并跳过下面第一行。准备好 uv、FFmpeg 和一份中文录音。下面在同一个终端启动、调用和停止服务，替换示例文件名即可。
 
 ```bash
 export PATH="$(tools/dev path):$PATH"
@@ -74,7 +74,7 @@ asr_request "$base/v1/tasks/$task_id/audio?recording_id=1&paragraph_id=0" -o fir
 
 两个原音接口都要求另行授权录音并通过指纹核对。传 `recording_id` 和稿件中的 `paragraph_id`。可加 `include_context=true` 听上下文，或传从 0 开始的 `fact_index` 听某处事实分歧。
 
-提交请求必填字符串 `recording_id`。两个平台都支持 `native` 和 `native-meeting`。Linux 默认使用 `native-meeting`，Apple Silicon 另支持 `qwen`（默认）和 `qwen-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
+提交请求必填字符串 `recording_id`。三端都支持 `qwen`、`native` 和 `native-meeting`，分别用于 Qwen 原稿、Whisper 原稿和 Whisper 多人会议。省略 `mode` 时沿用本机 CLI 的选型。Apple Silicon 还支持 `qwen-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Apple Silicon 上 Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
 
 同一任务库同时执行一个转写任务。令牌无效返回 401，未开放的接口或未知任务 ID 返回 404，参数格式错误返回 400，任务忙或结果尚未就绪等工具错误返回 409。提交 JSON 上限为 4 KiB。服务重启后，已有任务需用 `--task TASK_ID` 重新授权。
 
