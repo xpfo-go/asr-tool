@@ -231,6 +231,20 @@ if(APPLE)
     target_compile_options(asr_desktop_service PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+if(WIN32)
+    add_executable(asr_windows_dictation WIN32 EXCLUDE_FROM_ALL
+        src/apps/windows/dictation.cpp src/domains/dictation/live.cpp
+        src/domains/models/model_manager.cpp src/adapters/recognition/zipformer/streaming.cpp
+        $<TARGET_OBJECTS:asr_rules>)
+    target_include_directories(asr_windows_dictation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(asr_windows_dictation PRIVATE asr_sherpa winmm shell32 user32)
+    target_compile_options(asr_windows_dictation PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>)
+    add_custom_command(TARGET asr_windows_dictation POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ASR_SHERPA_RUNTIME}
+            "$<TARGET_FILE_DIR:asr_windows_dictation>"
+        COMMAND_EXPAND_LISTS VERBATIM)
+endif()
+
 include(CTest)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)

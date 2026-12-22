@@ -91,7 +91,8 @@ int run_command(const std::vector<std::filesystem::path>& arguments, bool quiet 
         command.append(backslashes * 2, L'\\');
         command += L'"';
     }
-    STARTUPINFOW startup = {sizeof(startup)};
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
     PROCESS_INFORMATION process = {};
     SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
     HANDLE null_file = INVALID_HANDLE_VALUE;
@@ -103,7 +104,7 @@ int run_command(const std::vector<std::filesystem::path>& arguments, bool quiet 
         startup.hStdInput = startup.hStdOutput = startup.hStdError = null_file;
     }
     const BOOL created = CreateProcessW(nullptr, command.data(), nullptr, nullptr,
-        quiet ? TRUE : FALSE, 0, nullptr, nullptr, &startup, &process);
+        quiet ? TRUE : FALSE, GetConsoleWindow() ? 0 : CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
     if (null_file != INVALID_HANDLE_VALUE) CloseHandle(null_file);
     if (!created) return -1;
     const DWORD waited = WaitForSingleObject(process.hProcess, INFINITE);
