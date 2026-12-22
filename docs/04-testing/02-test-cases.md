@@ -83,11 +83,32 @@ macOS 上用已准备模型的候选运行 `uv run --with mcp==1.26.0 python tes
 
 ### REPLAY-01
 
-用候选 `.app` 中的 `asr-engine` 回放 S1，传 `--replay <S1路径> --replay-realtime`。保持同一 helper 进程，等 `ready` 后发送 `START`，一次播完，另一次在约 2.5 秒发送 `STOP`。再等下一次 `ready`，发送 `QUIT`。完整一轮核对关键句及 `run_start → capture_stopped → run_end`，中途停止一轮核对音频未处理到文件末尾，后续会话可开始，进程正常退出。stdout 每一行应通过 JSON 解析，诊断写 stderr。记录等待 `ready` 和结束的耗时。测试用等待上限单独记录，避免把测试预算写成产品延迟指标。此用例覆盖 pipe、回放和本地推理，可搭配桌面 README 的 `--replay` 操作进一步验证 App 消费同一批事件。 [桌面诊断入口](../05-usage/macOS.md#验证)
+用开发版的 `asr_desktop_service` 或同一版本候选 `.app` 中的 `asr-engine` 回放 S1，传 `--replay <S1路径> --replay-realtime`。保持同一 helper 进程，等 `ready` 后发送 `START`，一次播完，另一次在约 2.5 秒发送 `STOP`。再等下一次 `ready`，发送 `QUIT`。完整一轮核对关键句及 `run_start → capture_stopped → run_end`，中途停止一轮核对音频未处理到文件末尾，后续会话可开始，进程正常退出。stdout 每一行应通过 JSON 解析，诊断写 stderr。记录等待 `ready` 和结束的耗时。测试用等待上限单独记录，避免把测试预算写成产品延迟指标。此用例覆盖 pipe、回放和本地推理，可搭配桌面 README 的 `--replay` 操作进一步验证 App 消费同一批事件。 [桌面诊断入口](../05-usage/macOS.md#验证)
 
 ```bash
-python3 tests/acceptance/macos_replay.py "build/releases/v3.0.0/ASR Dictation.app/Contents/MacOS/asr-engine" datasets/jfk.wav
+cmake --build "$(tools/dev path)" --target asr_desktop_service
+python3 tests/acceptance/macos_replay.py "$(tools/dev path)/asr_desktop_service" datasets/jfk.wav
 ```
+
+### 连续听写与焦点回放
+
+先按[开发指南](development.md)构建听写 App，准备评测环境、模型和下列公开开发录音。关闭其他回放，保持桌面解锁，允许测试程序使用辅助功能。焦点测试会短暂打开临时窗口，运行时避免切换应用。以下命令使用 Bash 和已缓存资源。
+
+```bash
+b=$(tools/dev path)
+py=(.venv/lab-*/bin/python)
+short=datasets/cases/fleurs-cmn-17-replay-dev/audio.wav
+mixed=datasets/cases/ascend-spk12-ses1-mixed-dev/audio.wav
+"${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$mixed" --rounds 6
+"${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$mixed" --rounds 2 --realtime
+"${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$short" --rounds 3 --realtime --recover
+python3 -B tests/acceptance/macos_web_input.py
+for mode in default qwen x-asr; do
+  "${py[0]}" -B tests/acceptance/macos_app_dictation.py "$short" --profile "$mode" || exit 1
+done
+```
+
+`--recover` 只中断本次测试服务创建的 Qwen 复核进程。检查本轮保留原稿、下一轮恢复、随后复用和退出释放。App 测试只向自己启动的 AppKit 输入框写入，核对前后缀、选区、光标、剪贴板及退出后的子进程。WebKit 测试补充焦点转移、光标移动和手动编辑。上述测试使用文件回放。麦克风和物理快捷键另按 DCT-01、DCT-02 验收。
 
 ## 真实 macOS 操作
 
