@@ -82,6 +82,43 @@ trial=datasets/reports/bench-... # 800 毫秒
 
 程序核对音频、参考、模型、可执行文件和原始事件，要求两次直接出稿的配置只有静音阈值不同。结果列出忽略空白后文字或标点变化的录音、桌面文本行数，以及按相邻标注间隔计算的 2 秒内断句变化。`gained` 表示从超时转为及时，`lost` 表示从及时转为超时。见[混说和自然对话的对照](../../07-research/experiments/25-scenario-ablation.md)。
 
+也可以让 `base` 和 `trial` 都用 1600 毫秒，第二次只加 `--sentence-endpoints`。同一复算程序会检查两组均使用连续 X-ASR，仅有这一项改变。去掉两次命令中的 `--unpaced` 可测原速延迟。
+
+```bash
+tools/dev bench live --suite mixed --models x-asr --review none --offline --unpaced
+tools/dev bench live --suite mixed --models x-asr --review none --offline --unpaced --sentence-endpoints
+```
+
+## 对比听写纠错
+
+复用上面第一条命令生成的原始事件。把报告目录填入 `base`。在 Mac 上用 Swift 包的正式客户端编译[回放程序](../../../lab/experiments/dictation/correction_replay.swift)，先用 `off` 一次得到纯 ASR 和内置整理两份成绩。以下示例使用 Bash。
+
+```bash
+base=datasets/reports/bench-...
+swift_dir="$(tools/dev path)/swift"
+swift build --package-path src/apps/macos --scratch-path "$swift_dir" -c release
+client="$swift_dir/correction-replay"
+swiftc -O -parse-as-library -I "$swift_dir/release/Modules" \
+  lab/experiments/dictation/correction_replay.swift \
+  "$swift_dir"/release/{DictationCore,CorrectionAdapters,TOMLDecoder}.build/*.swift.o -o "$client"
+
+export ASR_LOCAL_CORRECTION_ENGINE=off
+.venv/lab-*/bin/python -B -m lab.experiments.dictation.correction_scores \
+  "$base/off" --replay "$client" --events "$base/x-asr"
+```
+
+要测大模型，先在回环地址启动并预热[指定服务](../../05-usage/macOS.md#文字纠错)，核对权重和端口。下面以 Ollama 为例。换引擎时改为 `llama.cpp` 或 `mlx-lm`，并给每次运行使用新目录。记录服务版本、实际权重和量化方式，模型别名无法唯一标识权重。
+
+```bash
+export ASR_LOCAL_CORRECTION_ENGINE=ollama
+.venv/lab-*/bin/python -B -m lab.experiments.dictation.correction_scores \
+  "$base/ollama" --replay "$client" --events "$base/x-asr"
+.venv/lab-*/bin/python -B -m lab.experiments.dictation.correction_scores \
+  "$base/off" "$base/ollama" --events "$base/x-asr"
+```
+
+最后一条命令只复算，服务可关闭。`--events` 后可追加同一配置下其他录音的报告目录。程序先核验开发集、原音、参考稿、运行清单和事件指纹，再逐段比对原稿。输出包含每组错误数、请求结果、延迟分位数和相对原稿改善或退步的录音数。`off` 没有发起请求，延迟分位数为 `null`。[五档对照结果](../../07-research/experiments/29-runtime.md)
+
 ## 改变一个或多个参数
 
 修改[实验配置示例](../../../lab/experiments/recognition/window-ablation.toml)，或直接运行下面的命令。模型、窗口和语言取所有组合，第一组为基线。重复多轮时轮换首个模型，串行执行。遇到不支持的选项会在推理前停止。
@@ -137,6 +174,21 @@ tools/dev bench compare --suite mixed --models qwen-1.7b-q8,trial \
 ```
 
 模型名须与登记名一致。音频时长来自实际输入。程序只接收推理参数，参考稿由评分程序读取。通用适配器只评原始文字，会议归属和端到端交付另测。
+
+## 记录听写硬件配置
+
+`tools/dev bench live` 在每个模型回放前后运行 `asr-tool hardware`。`comparison.json` 记录参考稿指纹、设备、内存、错误数和字符总数。`comparison.md` 展示峰值内存和压力变化。设备清单描述 Whisper 的可用后端，流式首轮用 CPU。用[同一组原速回放](../../07-research/experiments/30-hardware.md)核对不同机器上的结果。
+
+## 同一模型对比设备
+
+```bash
+tools/dev bench compare --models whisper-turbo --devices metal,cpu \
+  --suite mixed --case ascend-spk12-ses1-mixed-dev --offline
+```
+
+示例使用本机已有的权重和开发录音。首次准备时去掉 `--offline`。NVIDIA CUDA 构建可将 `metal,cpu` 换成 `cuda,cpu`。先加 `--dry-run` 检查计划，再运行原命令。单设备用 `bench run --model whisper-turbo --devices cpu`。
+
+`--devices` 目前只接受一个 `whisper-turbo` 模型。计划记录硬件快照和设备编号。评测会核对稿件中的选择、Whisper 加载日志和指定设备，缺少证据时停止计分。续跑会检查设备清单，允许可用内存随时间变化。用相反顺序复跑可检查顺序影响。设备切换可能改变候选和复核次数，需同时看 CER、删除数和耗时。[本机对照记录](../../07-research/experiments/28-inference.md)
 
 ## 对比推理引擎
 

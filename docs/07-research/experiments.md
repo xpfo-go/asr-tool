@@ -15,6 +15,9 @@ frozen inputs. The local meeting follow-up and its stage regression are in
 
 ## 分组查阅
 
+- [硬件分档、连续听写与焦点输入](experiments/30-hardware.md)
+- [本机纠错、连续听写与跨平台运行](experiments/29-runtime.md)
+- [推理设备对照与实时识别回放](experiments/28-inference.md)
 - [单声道交付、事实核听与收敛消融](experiments/01-delivery.md)
 - [语言提示、分窗、参考数据与指标](experiments/02-baselines.md)
 - [原生识别候选](experiments/03-native.md)
