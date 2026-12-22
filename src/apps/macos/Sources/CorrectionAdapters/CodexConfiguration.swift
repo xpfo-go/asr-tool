@@ -2,17 +2,19 @@ import Foundation
 import TOMLDecoder
 
 public enum ConfigurationError: LocalizedError {
-    case unavailable, credentials, endpoint
+    case unavailable, credentials, endpoint, localEngine
     public var errorDescription: String? {
         switch self {
         case .unavailable: return "未找到可用的 Codex 服务配置"
         case .credentials: return "Codex 未配置 API Key，继续使用本地识别"
+        case .localEngine: return "请检查本地纠错引擎名称和端口"
         case .endpoint: return "Codex 服务地址需要 HTTPS"
         }
     }
 }
 
 public struct CorrectionConfiguration {
+    public let engine: LocalCorrectionEngine?
     public let endpoint: URL
     public let apiKey: String?
     public let model: String
@@ -29,6 +31,7 @@ public struct CorrectionConfiguration {
         url.path = path
         guard let endpoint = url.url else { throw ConfigurationError.endpoint }
         guard !apiKey.isEmpty, !apiKey.contains("\n"), !apiKey.contains("\r") else { throw ConfigurationError.credentials }
+        engine = nil
         self.endpoint = endpoint
         self.apiKey = apiKey
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "gpt-5.6-luna" : model
@@ -38,11 +41,12 @@ public struct CorrectionConfiguration {
     public static let localModel = "gemma3:4b"
     public var isLocal: Bool { apiKey == nil }
 
-    fileprivate init(ollamaPort: UInt16, model: String) {
-        endpoint = URL(string: "http://127.0.0.1:\(ollamaPort)/v1/chat/completions")!
+    init(engine: LocalCorrectionEngine, port: UInt16, model: String) {
+        self.engine = engine
+        endpoint = URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!
         apiKey = nil
         let selectedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.model = selectedModel.isEmpty ? Self.localModel : selectedModel
+        self.model = selectedModel.isEmpty ? engine.model : selectedModel
         responsesAPI = false
     }
 }
@@ -55,7 +59,7 @@ public enum CorrectionMode: String, CaseIterable {
                               codex: () throws -> CorrectionConfiguration) rethrows -> CorrectionConfiguration? {
         switch self {
         case .off: return nil
-        case .local: return CorrectionConfiguration(ollamaPort: ollamaPort, model: localModel)
+        case .local: return CorrectionConfiguration(engine: .ollama, port: ollamaPort, model: localModel)
         case .codex: return try codex()
         }
     }

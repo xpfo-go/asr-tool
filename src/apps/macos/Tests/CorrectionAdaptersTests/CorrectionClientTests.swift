@@ -83,6 +83,27 @@ final class CorrectionClientTests: XCTestCase {
             XCTFail("HTTP failures must preserve the caller's ASR text")
         } catch CorrectionError.rejected(let status) { XCTAssertEqual(status, 401) }
     }
+    func testExplicitLocalEngineUsesOnlyLoopbackAndItsOwnModel() throws {
+        for (name, model) in [("llama.cpp", "local"), ("mlx-lm", "default_model")] {
+            let config = try XCTUnwrap(CorrectionConfiguration.local(
+                environment: ["ASR_LOCAL_CORRECTION_ENGINE": name], savedOllamaModel: "other"))
+            XCTAssertEqual(config.engine?.rawValue, name)
+            XCTAssertEqual(config.model, model)
+            XCTAssertEqual(config.endpoint.absoluteString, "http://127.0.0.1:8080/v1/chat/completions")
+            XCTAssertNil(config.apiKey)
+        }
+        let config = try XCTUnwrap(CorrectionConfiguration.local(environment: [
+            "ASR_LOCAL_CORRECTION_PORT": "9011", "ASR_LOCAL_CORRECTION_MODEL": "custom"]))
+        XCTAssertEqual(config.engine, .ollama)
+        XCTAssertEqual(config.endpoint.port, 9011)
+        XCTAssertEqual(config.model, "custom")
+        XCTAssertNil(try CorrectionConfiguration.local(environment: ["ASR_LOCAL_CORRECTION_ENGINE": "off"]))
+        XCTAssertThrowsError(try CorrectionConfiguration.local(environment: ["ASR_LOCAL_CORRECTION_ENGINE": "cloud"]))
+        for value in ["0", "-1", "65536", "host:80"] {
+            XCTAssertThrowsError(try CorrectionConfiguration.local(environment: ["ASR_LOCAL_CORRECTION_PORT": value]))
+        }
+    }
+
     func testLocalTruncatedResponseFailsCorrection() async throws {
         let configuration = try XCTUnwrap(CorrectionMode.local.configuration { try self.config() })
         StubTransport.respond = { _ in

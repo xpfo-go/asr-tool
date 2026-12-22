@@ -12,12 +12,9 @@ if !filesOnlyApplication, let path = argument("--check-shortcut") {
             let input = FileHandle.standardInput.readDataToEndOfFile()
             let document = try MeetingDocument(data: input)
             guard document.sourceSHA256 != nil else { throw CorrectionError.invalidResponse }
-            let model = ProcessInfo.processInfo.environment["ASR_LOCAL_CORRECTION_MODEL"]
-                ?? AppStorage.preferences.string(forKey: "localCorrectionModel")
-                ?? CorrectionConfiguration.localModel
-            guard let configuration = try CorrectionMode.local.configuration(localModel: model, codex: {
-                throw ConfigurationError.unavailable
-            }) else { throw ConfigurationError.unavailable }
+            guard let configuration = try CorrectionConfiguration.local(
+                savedOllamaModel: AppStorage.preferences.string(forKey: "localCorrectionModel")
+            ) else { throw ConfigurationError.unavailable }
             let client = CorrectionClient()
             let result = try await document.corrected(using: { paragraphs in
                 try await client.correctMeeting(paragraphs, terms: "", configuration: configuration)

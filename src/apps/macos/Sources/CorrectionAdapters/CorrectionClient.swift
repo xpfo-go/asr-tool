@@ -40,7 +40,7 @@ public final class CorrectionClient {
         let localInstructions = Self.localCleanup + "\n只返回 current 的正文，上文仅供参考。"
         let instructions = configuration.isLocal ? localInstructions : codexInstructions
         let data = try JSONSerialization.data(withJSONObject: ["current": text,
-            "context": context.suffix(3).map { String($0.suffix(700)) }, "terms": String(terms.prefix(1000))])
+            "context": context.suffix(3).map { String($0.suffix(700)) }, "terms": String(terms.prefix(1000))], options: [.sortedKeys])
         let input = String(decoding: data, as: UTF8.self)
         return try await request(instructions: instructions, input: input, configuration: configuration,
             timeout: configuration.isLocal ? 2 : 10)
