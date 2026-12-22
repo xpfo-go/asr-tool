@@ -37,8 +37,8 @@ asr-tool 把录音和视频转成可检索、可回听的稿件。你可以在�
 | 平台 | 当前入口 | 文件识别与加速 |
 | --- | --- | --- |
 | macOS · Apple Silicon | CLI、Skill、MCP、HTTP、文件转写与听写 App | 默认 Qwen3-ASR + MLX，Whisper 可用 Metal |
-| Windows · x86-64 | 文件 CLI、Skill、[托盘听写原型](docs/05-usage/platforms.md#windows-听写预览) | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
-| Linux · x86-64、ARM64 | CLI、Skill、[MCP 和 HTTP 服务](docs/05-usage/platforms.md#linux-服务) | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
+| Windows · x86-64 | 文件 CLI、Skill、[托盘听写原型](docs/05-usage/platforms.md#windows-听写预览) | Whisper 使用 CPU，[从源码构建](docs/05-usage/platforms.md)可启用 CUDA |
+| Linux · x86-64、ARM64 | CLI、Skill、[MCP 和 HTTP 服务](docs/05-usage/platforms.md#linux-服务) | Whisper 使用 CPU，[从源码构建](docs/05-usage/platforms.md)可启用 CUDA |
 
 已在 Ubuntu 24.04 ARM64 容器中用 CPU 验证任务提交、取消、重试和跨入口查稿。Windows 托盘原型可从源码独立构建。运行 `asr-tool hardware` 查看本机可初始化的 Whisper 后端。
 

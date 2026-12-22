@@ -74,9 +74,9 @@ python3 tools/packaging/package-cli.py "$(tools/dev path)" build/releases/v3.2.0
 ditto -c -k --keepParent build/releases/v3.2.0 build/releases/v3.2.0-assets/asr-desktop-macos-arm64.zip
 ```
 
-[GitHub CI](../../.github/workflows/ci-build-all.yml)在 PR、推送到 `main` 或 `release/**`、手动运行时检查文档、安装脚本和评测，构建并测试三平台 CLI 和 macOS 桌面包。Linux 和 Windows 的 PR 构建使用 CPU，其余构建包含 CUDA 插件。打包后从解压目录检查版本、模型清单和 CPU 后端。
+[GitHub CI](../../.github/workflows/ci-build-all.yml) 在 PR、推送到 `main` 和手动运行时只构建测试所需的程序，运行三平台 CTest、macOS Swift 测试、Python 评测测试和集成测试，并检查目录、文档和安装脚本。Linux 和 Windows 使用 CPU，macOS 启用 Metal。Linux 和 macOS 复用编译缓存。构建故障示例见[代码审查与 CI 排障](../09-contributing/code-review.md)。
 
-推送 `v*` 标签才会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签须与 CMake 版本一致，指向已合入 `main` 的提交，并有对应的版本说明，如 [v3.2.0](../releases/v3.2.0.md)。工作流对标签提交重新运行 CI，将同一次构建的压缩包、源码归档、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。重复运行可更新草稿，已公开的版本保持原样。
+推送 `v*` 标签才会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签须与 CMake 版本一致，指向已合入 `main` 的提交，并有对应的版本说明，如 [v3.2.0](../releases/v3.2.0.md)。工作流对标签提交重新运行 CI，打包三平台 CLI 和 macOS 桌面应用。解压 CLI 检查版本、模型清单和 CPU 后端后，将压缩包、源码归档、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。重复运行可更新草稿，已公开的版本保持原样。
 
 ## 验证 Agent 入口
 

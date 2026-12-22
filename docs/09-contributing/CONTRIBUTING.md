@@ -1,6 +1,6 @@
 # 贡献指南
 
-[项目导览](../02-architecture/project.md) · [文档索引](../Index.md) · [构建与评测](../04-testing/development.md)
+[项目导览](../02-architecture/project.md) · [文档索引](../Index.md) · [代码审查与 CI 排障](code-review.md) · [构建与评测](../04-testing/development.md)
 
 欢迎提交可复现的问题、文档修正和代码改动。第一次参与，可以先找一个具体场景，比如「导出的字幕丢了一句」，用最短的公开或合成录音复现。
 

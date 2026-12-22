@@ -2,10 +2,19 @@ name: CI Build (Linux/macOS/Windows)
 
 on:
   workflow_call:
+    inputs:
+      package:
+        type: boolean
+        default: false
   workflow_dispatch:
   push:
-    branches: [main, 'release/**']
+    branches: [main]
   pull_request:
+
+# A tagged release must never be cancelled by a newer branch push.
+concurrency:
+  group: asr-build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -19,8 +28,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -28,7 +37,7 @@ jobs:
       - name: Check layout, documentation, installer and evaluation
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg
           python -m pip install -r lab/requirements.txt
           ASR_LAB_PYTHON="$(command -v python)" tools/dev check
       - name: Test MCP and paragraph audio
@@ -41,6 +50,9 @@ jobs:
     name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      CCACHE_MAXSIZE: 400M
+      ASR_ENABLE_CUDA: 'OFF'
     strategy:
       fail-fast: false
       matrix:
@@ -52,40 +64,36 @@ jobs:
           - os: windows-2022
             platform: windows-x86_64
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev libssl-dev ffmpeg
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev libssl-dev ffmpeg ccache
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
-        run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
-      - name: Install CUDA for release builds
-        if: runner.os != 'macOS' && github.event_name != 'pull_request'
-        uses: Jimver/cuda-toolkit@v0.2.24
-        with:
-          cuda: '12.8.1'
-      - name: Build and test
-        shell: bash
         env:
-          ASR_ENABLE_CUDA: ${{ runner.os != 'macOS' && github.event_name != 'pull_request' && 'ON' || 'OFF' }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          for package in ffmpeg ccache; do
+            brew list "$package" >/dev/null 2>&1 || brew install "$package"
+          done
+      - name: Reuse native compiler cache
+        if: runner.os != 'Windows'
+        uses: actions/cache@v5
+        with:
+          path: build/cache/ccache
+          key: ccache-v1-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: ccache-v1-${{ matrix.platform }}-
+      - name: Build native targets for tests
+        run: python tools/dev build
+      - name: Run native and integration tests
+        shell: bash
         run: |
           build_dir="$(python tools/dev path | tr -d '\r')"
-          if [[ "$ASR_ENABLE_CUDA" == ON ]]; then
-            # Hosted runners have no GPU for native architecture detection.
-            cmake -S . -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DASR_ENABLE_CUDA=ON \
-              -DGGML_CUDA_FA=OFF -DCMAKE_CUDA_ARCHITECTURES='75-real;75-virtual'
-          fi
-          python tools/dev build
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cmake --build "$build_dir" --config Release --target asr_windows_dictation --parallel 4
-          fi
           ctest --test-dir "$build_dir" -C Release --no-tests=error --output-on-failure
       - name: Verify Agent transports with an isolated task store
         if: runner.os != 'Windows'
@@ -94,21 +102,25 @@ jobs:
           cli="$(tools/dev path)/asr-tool"
           "$cli" mcp --help
           python tests/integration/agent_transports.py "$cli"
-      - name: Test and package macOS desktop apps
+      - name: Run macOS desktop tests
         if: runner.os == 'macOS'
+        run: swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release --jobs 4
+      - name: Package macOS desktop apps
+        if: inputs.package && runner.os == 'macOS'
         env:
           ASR_CODESIGN_IDENTITY: '-'
         run: |
-          swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release --jobs 4
           ASR_RUN_TESTS=0 tools/dev package --output build/releases/desktop
           mkdir -p build/ci-artifacts
           ditto -c -k --keepParent build/releases/desktop build/ci-artifacts/asr-desktop-macos-arm64.zip
       - name: Package and smoke-test the installed CLI
+        if: inputs.package
         shell: bash
         run: |
           python tools/packaging/package-cli.py "$(python tools/dev path | tr -d '\r')" build/ci-artifacts
           test -s "build/ci-artifacts/asr-tool-${{ matrix.platform }}.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
+        if: inputs.package
         with:
           name: asr-tool-${{ matrix.platform }}
           path: build/ci-artifacts/*.zip

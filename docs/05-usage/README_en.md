@@ -11,8 +11,8 @@ Transcribe audio and video locally. On macOS, dictate into the active text field
 | Platform | Current entry points | File transcription |
 | --- | --- | --- |
 | macOS on Apple Silicon | CLI, Skills, MCP, HTTP, transcription and dictation apps | Qwen3-ASR via MLX by default, Whisper via Metal |
-| Linux on x86-64 and ARM64 | CLI, Skills, saved tasks, [MCP and HTTP](platforms.md#linux-服务) | Whisper on CPU or CUDA |
-| Windows on x86-64 | CLI, Skills and a [tray dictation prototype](platforms.md#windows-听写预览) | Whisper on CPU or CUDA |
+| Linux on x86-64 and ARM64 | CLI, Skills, saved tasks, [MCP and HTTP](platforms.md#linux-服务) | Whisper on CPU, optional CUDA in [source builds](platforms.md) |
+| Windows on x86-64 | CLI, Skills and a [tray dictation prototype](platforms.md#windows-听写预览) | Whisper on CPU, optional CUDA in [source builds](platforms.md) |
 
 The CPU build passed a CLI, HTTP and MCP round trip on Ubuntu 24.04 ARM64 with CPU inference. The Windows tray prototype is a separate build target. Run `asr-tool hardware` to inspect available Whisper backends. On macOS, `--adaptive` enables mixed-language dictation selection on the [tested 10-core M2 Pro with 16 GB and Metal](../07-research/experiments/30-hardware.md). Other configurations retain the default model pair. Developers can [compare two inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same recordings.
 

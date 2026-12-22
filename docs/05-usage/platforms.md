@@ -2,6 +2,8 @@
 
 以下命令用于 3.2.0 源码，从仓库根目录执行。模型首次使用时按需下载，构建目录不包含权重。
 
+Linux 和 Windows 的 x86-64 预编译包使用 CPU。要为 Whisper 启用 NVIDIA 加速，请安装 CUDA Toolkit，在下方对应平台的 CMake 命令中将 `-DASR_ENABLE_CUDA=OFF` 改为 `-DASR_ENABLE_CUDA=ON`，并使用新的构建目录。运行 `asr-tool hardware` 检查可用设备，用 `--whisper-device cuda` 指定 GPU。Linux ARM64 已实测 CPU 推理。
+
 ## Linux 服务
 
 Ubuntu 24.04 上安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再构建 CPU 版本。需要 Python 3.12、SQLite 3.38 以上和 OpenSSL。
@@ -16,8 +18,6 @@ asr-tool hardware
 asr-tool models download native
 asr-tool mcp --help
 ```
-
-在 NVIDIA 主机上安装 CUDA Toolkit，另建构建目录并设置 `-DASR_ENABLE_CUDA=ON`。检查 `hardware` 返回的设备，再用 `--whisper-device cuda` 固定一次设备做对照。ARM64 的实测范围是 CPU，x86-64 和 CUDA 要在目标机器上复测。
 
 ```bash
 audio="$PWD/datasets/meeting.wav"

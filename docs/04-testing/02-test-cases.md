@@ -169,4 +169,4 @@ swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift
 cmake --build "$(tools/dev path)" --target asr_desktop_service --parallel 4
 ```
 
-上面的 CMake 命令适用于本机 CPU/macOS 回归。Python 先按 CI 安装 `lab/requirements.txt`，Swift 与 helper 两行在 macOS 运行。CUDA、Windows 打包及更多入口见 [CI 配置](../../.github/workflows/ci-build-all.yml) 和 [桌面验证](../05-usage/macOS.md#验证)。
+上面的 CMake 命令适用于本机 CPU/macOS 回归。Python 先按 CI 安装 `lab/requirements.txt`，Swift 与 helper 两行在 macOS 运行。CUDA 需[从源码构建](../05-usage/platforms.md)。发布包检查见[版本发布](development.md#版本发布)，应用签名检查见[桌面验证](../05-usage/macOS.md#验证)。
