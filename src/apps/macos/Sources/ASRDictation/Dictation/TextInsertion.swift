@@ -1,8 +1,23 @@
 import AppKit
+import Carbon.HIToolbox
 import ApplicationServices
 import DictationCore
 
 final class TextInsertion {
+    var secureInput: Bool { IsSecureEventInputEnabled() }
+    private var secureFocus = false
+    private var originalPID: pid_t?
+    private var confirmedFocus = false
+    private var unsupportedFocus = false
+    var canAutoCopy: Bool {
+        guard Self.permitsAutoCopy(reason: detachReason, detached: detached),
+              let originalPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == originalPID,
+              AXIsProcessTrusted(), !secureInput, focused() == nil else { return false }
+        return confirmedFocus && !secureFocus && !unsupportedFocus
+    }
+    static func permitsAutoCopy(reason: String, detached: Bool) -> Bool {
+        !detached && reason == "no_focused_input"
+    }
     private var element: AXUIElement?
     private var anchor: InsertionAnchor?
     private var lastText = ""
@@ -30,7 +45,14 @@ final class TextInsertion {
         return AXUIElementIsAttributeSettable(item, kAXSelectedTextAttribute as CFString, &writable) == .success && writable.boolValue
     }
     private func textInput(in focused: AXUIElement) -> AXUIElement? {
+        if value(focused, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
+            secureFocus = true
+            return nil
+        }
         if isTextInput(focused) { return focused }
+        if [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(value(focused, kAXRoleAttribute) as? String ?? "") {
+            unsupportedFocus = true
+        }
         guard [kAXGroupRole, kAXScrollAreaRole].contains(value(focused, kAXRoleAttribute) as? String ?? "") else { return nil }
         // Some apps focus a composer container instead of its editable child.
         var pending: [(AXUIElement, Int)] = [(focused, 0)]
@@ -41,7 +63,7 @@ final class TextInsertion {
             guard !visited.contains(where: { CFEqual($0, item) }) else { continue }
             visited.append(item)
             guard value(item, "AXHidden") as? Bool != true, value(item, kAXEnabledAttribute) as? Bool != false else { continue }
-            if value(item, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole { return nil }
+            if value(item, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole { secureFocus = true; return nil }
             if isTextInput(item) {
                 candidates.append(item)
                 continue
@@ -52,9 +74,12 @@ final class TextInsertion {
         }
         let active = candidates.filter { value($0, kAXFocusedAttribute) as? Bool == true }
         if active.count == 1 { return active[0] }
+        if candidates.count > 1 { unsupportedFocus = true }
         return candidates.count == 1 ? candidates[0] : nil
     }
     private func focused() -> AXUIElement? {
+        confirmedFocus = false
+        if secureInput { secureFocus = true; return nil }
         let system = AXUIElementCreateSystemWide()
         let application: AXUIElement?
         if let current = value(system, kAXFocusedApplicationAttribute), CFGetTypeID(current) == AXUIElementGetTypeID() {
@@ -64,7 +89,10 @@ final class TextInsertion {
         }
         for source in [application, system].compactMap({ $0 }) {
             if let result = value(source, kAXFocusedUIElementAttribute), CFGetTypeID(result) == AXUIElementGetTypeID() {
-                if let input = textInput(in: result as! AXUIElement) { return input }
+                let item = result as! AXUIElement
+                if value(item, kAXRoleAttribute) != nil { confirmedFocus = true }
+                if let input = textInput(in: item) { return input }
+                if secureFocus || unsupportedFocus { return nil }
             }
         }
         return nil
@@ -128,8 +156,17 @@ final class TextInsertion {
         transaction = UUID(); isUpdating = false
         completedUpdates = 0
         element = nil; anchor = nil; lastText = ""; desiredText = ""; detached = false; detachReason = ""; destination = "悬浮听写"
+        originalPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        secureFocus = false
+        unsupportedFocus = false
+        guard !secureInput else { detachReason = "secure_input"; return }
         guard AXIsProcessTrusted() else { detachReason = "accessibility_denied"; return }
-        guard let item = focused() else { detachReason = "no_focused_input"; return }
+        guard let item = focused() else {
+            if secureFocus { detachReason = "secure_input" }
+            else if unsupportedFocus { detachReason = "input_not_writable" }
+            else { detachReason = confirmedFocus ? "no_focused_input" : "input_unavailable" }
+            return
+        }
         let role = value(item, kAXRoleAttribute) as? String
         guard [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(role ?? ""),
               value(item, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { detachReason = "not_text_input"; return }
@@ -146,6 +183,7 @@ final class TextInsertion {
         destination = "输入到 " + (NSRunningApplication(processIdentifier: pid)?.localizedName ?? "当前应用")
     }
     func detach(reason: String = "") {
+        if reason == "secure_input" { detachReason = reason }
         if element != nil { destination = "已转为悬浮听写"; detached = true; detachReason = reason }
         element = nil; anchor = nil
         transaction = UUID()
@@ -153,8 +191,27 @@ final class TextInsertion {
         isUpdating = false
         if wasUpdating { DispatchQueue.main.async { [weak self] in self?.onSettled?() } }
     }
+    var caretFrame: NSRect? {
+        guard let item = element, let selection = selection(item),
+              let range = selectionValue(selection) else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(item, kAXBoundsForRangeParameterizedAttribute as CFString,
+            range, &value) == .success, let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(value as! AXValue, .cgRect, &rect), rect.height > 0,
+              let screen = NSScreen.screens.first else { return nil }
+        rect.origin.y = screen.frame.maxY - rect.maxY
+        return rect
+    }
+    private func selectionValue(_ selection: NSRange) -> AXValue? {
+        var range = CFRange(location: NSMaxRange(selection), length: 0)
+        return AXValueCreate(.cfRange, &range)
+    }
     func checkFocus() {
-        guard let item = element else { return }
+        guard let item = element else {
+            if detachReason == "no_focused_input" { detachReason = "focus_changed" }
+            return
+        }
         if let current = focused(), CFEqual(current, item) { return }
         detach(reason: "focus_changed")
     }

@@ -1,12 +1,22 @@
 import AppKit
 import DictationCore
-import IOKit.hidsystem
 
 final class GlobalShortcut {
     var isRecording: () -> Bool = { false }
     var action: ((ShortcutAction) -> Void)?
     var userEdited: (() -> Void)?
     var rightOptionChanged: ((Bool) -> Void)?
+    var key: HoldKey = .rightOption {
+        didSet { resetGesture() }
+    }
+    var suspended = false {
+        didSet { if suspended { resetGesture() } }
+    }
+    private func resetGesture() {
+        timer?.invalidate()
+        gesture = ShortcutGesture()
+        down = false
+    }
     private var global: Any?
     private var local: Any?
     private var timer: Timer?
@@ -24,9 +34,7 @@ final class GlobalShortcut {
         let allowed = Self.authorized
         if global != nil, local != nil, authorization == allowed { return }
         authorization = allowed
-        timer?.invalidate()
-        gesture = ShortcutGesture()
-        down = false
+        resetGesture()
         if let global { NSEvent.removeMonitor(global) }
         if let local { NSEvent.removeMonitor(local) }
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
@@ -34,17 +42,17 @@ final class GlobalShortcut {
         local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in self?.handle(event); return event }
     }
     func handle(_ event: NSEvent) {
-        if DictationKeyboard.isOwnEvent(event) { return }
-        if event.type == .flagsChanged, event.keyCode == 61 {
+        if suspended || DictationKeyboard.isOwnEvent(event) { return }
+        if event.type == .flagsChanged, event.keyCode == key.rawValue {
             // A queued event must use its own state, not the keyboard's later state.
-            let pressed = event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0
-            rightOptionChanged?(pressed)
+            let pressed = key.pressed(event.modifierFlags)
+            if key == .rightOption { rightOptionChanged?(pressed) }
             if pressed, !down {
                 down = true
                 gesture.press(at: event.timestamp, recording: isRecording())
-                if !event.modifierFlags.intersection([.command, .control, .shift]).isEmpty ||
-                    event.modifierFlags.rawValue & UInt(NX_DEVICELALTKEYMASK) != 0 {
+                if !key.alone(event.modifierFlags) {
                     action?(gesture.otherKey())
+                    return
                 }
                 timer?.invalidate()
                 timer = Timer(timeInterval: 0.16, repeats: false) { [weak self] _ in

@@ -93,7 +93,8 @@ final class EngineService {
     }
 
     func launch(terms: String, replay: String? = nil, realtime: Bool = false,
-                mode: DictationMode = .whisper, boostQuiet: Bool = false, continuousSpeech: Bool = false) {
+                mode: DictationMode = .whisper, boostQuiet: Bool = false, continuousSpeech: Bool = false,
+                adaptive: Bool = false) {
         shutdown()
         let token = UUID()
         generation = token
@@ -111,9 +112,13 @@ final class EngineService {
         process.executableURL = executable
         process.arguments = ["-p", mode == .xAsr ? "" : terms] + (replay.map { ["--replay", $0] } ?? [])
         if replay != nil, realtime { process.arguments?.append("--replay-realtime") }
+        if adaptive && mode == .whisper && !boostQuiet { process.arguments?.append("--adaptive") }
         if mode.usesQwen { process.arguments?.append("--qwen-review") }
         if mode == .english { process.arguments?.append("--english-dictation") }
-        if mode == .xAsr { process.arguments?.append("--x-asr") }
+        if mode == .xAsr {
+            process.arguments?.append("--x-asr")
+            if CommandLine.arguments.contains("--sentence-endpoints") { process.arguments?.append("--sentence-endpoints") }
+        }
         if mode == .bilingual && continuousSpeech { process.arguments?.append("--continuous-speech") }
         if boostQuiet { process.arguments?.append("--boost-quiet") }
         process.standardInput = input

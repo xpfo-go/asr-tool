@@ -29,15 +29,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let microphoneIndicator = MicrophoneIndicator()
     private var settings: SettingsWindow?
     private var statusItem: NSStatusItem!
+    private let statusDot = StatusDot(frame: NSRect(x: 0, y: 0, width: 6, height: 6))
     private var transcript = Transcript()
     private var sessionID = UUID()
+    private var cleanup = DictationCleanup(hotwords: [])
+    private var streamSpellings = DictationCleanup(hotwords: [])
+    private var deliveredText: String { streamSpellings.restoringSpellings(in: transcript.text) }
     private var configuration: CorrectionConfiguration?
     private var requests: [UInt64: Task<Void, Never>] = [:]
     private var generations: [UInt64: Int] = [:]
     private var engineStarted = false
     private var localFinished = false
-    private var networkFailed = false
-    private var finishTimer: Timer?
+    private var correctionFallback = false
     private var stopTimer: Timer?
     private let clock = ContinuousClock()
     private var correctionBudget = DictationCorrectionBudget()
@@ -45,7 +48,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var timing = DictationTiming()
     private var lastResult = ""
     private var reviewWindow: DictationReviewWindow?
-    private let reviewLast = NSMenuItem(title: "核对最近听写…", action: #selector(showReview), keyEquivalent: "")
     private var finishingInsertion = false
     private var inputInterrupted = false
     private var captureInterrupted = false
@@ -68,30 +70,35 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var qwenReview: Bool { reviewMode.usesQwen }
     private var continuousSpeech = CommandLine.arguments.contains("--continuous-speech")
         && DictationMode.selected(CommandLine.arguments) == .bilingual
-    private var xAsrItem: NSMenuItem?
-    private var bilingualItem: NSMenuItem?
-    private var englishItem: NSMenuItem?
-    private var continuousItem: NSMenuItem?
-    private var boostQuiet = CommandLine.arguments.contains("--boost-quiet")
+    private let preferences = DictationPreferences(storage: AppStorage.preferences)
+    private lazy var dictationMenu = DictationMenu(preferences: preferences)
+    private let boostQuiet = CommandLine.arguments.contains("--boost-quiet")
     private let replay = argument("--replay")
+    private var rawReplay: Bool { replay != nil && CommandLine.arguments.contains("--replay-raw") }
     private let replayOutput = argument("--replay-output")
     private var replayShortcut: Bool { replay != nil && CommandLine.arguments.contains("--replay-shortcut") }
-    private var terms: String { AppStorage.preferences.string(forKey: "terminology") ?? "" }
+    private var terms: String {
+        let words = preferences.words
+        return words.error == nil ? words.prompt : ""
+    }
     private var recording: Bool { state == .starting || state == .listening }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        AppStorage.preferences.register(defaults: ["correctionMode": "off", "correctionModel": "gpt-5.6-luna", "showInMenuBar": true])
+        if !filesOnly {
+            shortcut.key = preferences.key
+            if replay == nil, reviewMode == .whisper { reviewMode = preferences.mode }
+        }
         installApplicationMenu()
         installStatusItem()
         panel.stop = { [weak self] in
             if let job = self?.fileJob { job.cancel() } else { self?.stop() }
         }
         panel.copy = { [weak self] in self?.copyResult() }
-        if !filesOnly { configureDictation() }
         if !filesOnly, let destination = argument("--ui-preview") {
             preview(destination)
             return
         }
+        if !filesOnly { configureDictation() }
         if let file = argument("--file-replay") {
             let draft: FileTranscription.DraftLanguage?
             if CommandLine.arguments.contains("--qwen-meeting") { draft = .chineseMeeting }
@@ -125,14 +132,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         launchEngine()
         if replay != nil {
-            if replayShortcut { showSettings(); return }
+            if replayShortcut { return }
             if let pid = argument("--replay-target-pid").flatMap(Int32.init) {
                 let target = AXUIElementCreateApplication(pid)
                 AXUIElementSetAttributeValue(target, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.start() }
             } else { start() }
         }
-        else { showSettings(); settings?.requestInitialAuthorization() }
     }
     private func configureDictation() {
         shortcut.isRecording = { [weak self] in self?.recording ?? false }
@@ -181,7 +187,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 return true
             }
             if engineProblem != nil, modelPreparation == nil { launchEngine() }
-            showSettings()
+            if !dictationMenu.isShown { toggleMenu() }
         }
         else if fileJob != nil { panel.show() }
         else { render() }
@@ -194,12 +200,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
+        shortcut.suspended = true
+        correctionExpiry?.cancel()
+        insertion.detach(reason: "quit")
+        NSStatusBar.system.removeStatusItem(statusItem)
         engine.shutdown(immediately: true)
         requests.values.forEach { $0.cancel() }
         if modelPreparation?.isRunning == true { modelPreparation?.terminate() }
         fileJob?.cancel()
     }
-    @objc private func toggle() { if recording { stop() } else { start() } }
     private var appTitle: String { filesOnly ? "ASR 文件转写" : "ASR 听写" }
     private func installStatusItem() {
         let positionKey = "NSStatusItem Preferred Position ASRDictation"
@@ -214,50 +223,71 @@ final class AppController: NSObject, NSApplicationDelegate {
         icon?.isTemplate = true
         statusItem.button?.image = icon
         statusItem.button?.toolTip = appTitle
+        statusItem.isVisible = true
+        if !filesOnly {
+            if let button = statusItem.button {
+                statusDot.wantsLayer = true
+                statusDot.layer?.cornerRadius = 3
+                statusDot.isHidden = true
+                statusDot.setAccessibilityElement(false)
+                statusDot.frame.origin = NSPoint(x: button.bounds.maxX - 8, y: button.isFlipped ? 2 : button.bounds.maxY - 8)
+                button.addSubview(statusDot)
+            }
+            statusItem.button?.target = self
+            statusItem.button?.action = #selector(toggleMenu)
+            dictationMenu.action = { [weak self] command in self?.handleMenu(command) }
+            dictationMenu.visibility = { [weak self] visible in
+                guard let self else { return }
+                if visible && self.recording { self.stop() }
+                self.shortcut.suspended = visible
+            }
+            return
+        }
         let menu = NSMenu()
-        if !filesOnly { addDictationItems(to: menu) }
-        menu.addItem(withTitle: filesOnly ? "转写录音…" : "转写录音（Whisper 与术语表）…", action: #selector(openRecording), keyEquivalent: "")
+        menu.addItem(withTitle: "转写录音…", action: #selector(openRecording), keyEquivalent: "")
         retryFile.isHidden = true
         menu.addItem(retryFile)
-        if !filesOnly && FileTranscription.qwenMeetingAvailable {
-            menu.addItem(withTitle: "中文会议原稿（区分说话人，试用）…", action: #selector(openMeetingDraft), keyEquivalent: "")
-        }
-        if !filesOnly && FileTranscription.qwenAvailable {
-            menu.addItem(withTitle: "中文与混说原稿（不分说话人）…", action: #selector(openChineseDraft), keyEquivalent: "")
-            menu.addItem(withTitle: "英文为主原稿（不分说话人）…", action: #selector(openEnglishDraft), keyEquivalent: "")
-        }
         menu.addItem(withTitle: "打开会议稿…", action: #selector(openMeeting), keyEquivalent: "")
         menu.addItem(withTitle: "复制最近文字", action: #selector(copyResult), keyEquivalent: "")
-        reviewLast.isHidden = true
-        menu.addItem(reviewLast)
         menu.addItem(.separator())
-        if !filesOnly { menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",") }
         menu.addItem(withTitle: "模型管理…", action: #selector(showModels), keyEquivalent: "")
         menu.addItem(withTitle: "退出", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items { item.target = self }
         statusItem.menu = menu
-        statusItem.isVisible = filesOnly || AppStorage.preferences.bool(forKey: "showInMenuBar")
     }
-    private func addDictationItems(to menu: NSMenu) {
-        menu.addItem(withTitle: "开始／结束听写", action: #selector(toggle), keyEquivalent: "")
-        let quietItem = menu.addItem(withTitle: "低音量听写增强（试用）", action: #selector(toggleQuiet(_:)), keyEquivalent: "")
-        quietItem.state = boostQuiet ? .on : .off
-        quietItem.toolTip = "适用于持续音量偏低的麦克风，也可能放大背景噪声。仅本次运行生效。"
-        if reviewMode == .xAsr || EngineService.xAsrInstalled {
-            xAsrItem = menu.addItem(withTitle: "中英混说原稿听写（试用）", action: #selector(toggleReview(_:)), keyEquivalent: "")
-            xAsrItem?.toolTip = "X-ASR 直接出稿，首字较慢。跳过术语和二次识别，文字纠错仍按设置执行。"
+    @objc private func toggleMenu() {
+        guard !filesOnly, let button = statusItem.button else { return }
+        refreshPermissions()
+        updateSettings()
+        dictationMenu.show(from: button)
+    }
+    private func handleMenu(_ command: DictationMenu.Action) {
+        let canConfigure = state == .idle && fileJob == nil && modelPreparation == nil
+        switch command {
+        case .quit: quit()
+        case .stop: stop()
+        case .authorize: showSettings()
+        case .review: showReview()
+        case .copy: copyResult()
+        case .key(let key):
+            guard canConfigure else { return }
+            preferences.key = key
+            shortcut.key = key
+        case .words(let words):
+            guard canConfigure, preferences.save(words), engineTerms != terms else { return }
+            // X-ASR applies spelling after joining text and never consumes an acoustic prompt.
+            if reviewMode == .xAsr { engineTerms = terms }
+            else { launchEngine() }
+        case .language(let mode):
+            guard canConfigure, reviewMode != mode else { return }
+            preferences.mode = mode
+            reviewMode = mode
+            continuousSpeech = false
+            launchEngine()
+        case .retry:
+            guard canConfigure else { return }
+            launchEngine()
         }
-        if qwenReview || EngineService.qwenReviewInstalled {
-            let reviewItem = menu.addItem(withTitle: "中文与混说听写复核（试用）", action: #selector(toggleReview(_:)), keyEquivalent: "")
-            bilingualItem = reviewItem
-            reviewItem.toolTip = "本次运行使用本地 Qwen 复核，适合中文和中英混说。"
-            let item = menu.addItem(withTitle: "中文连续听写（试用）", action: #selector(toggleContinuous(_:)), keyEquivalent: "")
-            item.toolTip = "长段讲话时保留上下文，英文可能漏词或重复。仅本次运行生效。"
-            continuousItem = item
-            englishItem = menu.addItem(withTitle: "纯英文听写（试用）", action: #selector(toggleReview(_:)), keyEquivalent: "")
-            englishItem?.toolTip = "使用英文流式模型和本地 Qwen 英文复核。可能丢失中文。再点一次恢复默认。"
-        }
-        updateReviewMenu()
     }
     private func installApplicationMenu() {
         let menu = NSMenu()
@@ -267,7 +297,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             appMenu.addItem(withTitle: "转写录音…", action: #selector(openRecording), keyEquivalent: "o").target = self
             appMenu.addItem(withTitle: "打开会议稿…", action: #selector(openMeeting), keyEquivalent: "").target = self
         } else {
-            appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+            appMenu.addItem(withTitle: "权限与模型…", action: #selector(showSettings), keyEquivalent: ",").target = self
         }
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "隐藏 " + appTitle, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -305,6 +335,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             shortcut.install()
         }
         microphoneAuthorization = microphone
+        if state != .idle, replay == nil, !inputInterrupted, insertion.secureInput {
+            interruptInput(reason: "secure_input")
+        }
         if changed { updateSettings() }
         if settings?.window.isVisible == true { settings?.refresh() }
     }
@@ -317,40 +350,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         if state == .idle, fileJob == nil, modelPreparation == nil, engineProblem == nil, !engine.running { launchEngine() }
         updateSettings()
     }
-    @objc private func toggleQuiet(_ sender: NSMenuItem) {
-        guard state == .idle, fileJob == nil, modelPreparation == nil else { return }
-        boostQuiet.toggle()
-        sender.state = boostQuiet ? .on : .off
-        launchEngine()
-    }
-    private func updateReviewMenu() {
-        xAsrItem?.state = reviewMode == .xAsr ? .on : .off
-        bilingualItem?.state = reviewMode == .bilingual ? .on : .off
-        englishItem?.state = reviewMode == .english ? .on : .off
-        continuousItem?.isHidden = reviewMode != .bilingual
-        continuousItem?.state = continuousSpeech ? .on : .off
-    }
-    @objc private func toggleReview(_ sender: NSMenuItem) {
-        guard state == .idle, fileJob == nil, modelPreparation == nil else { return }
-        let choice: DictationMode = sender === xAsrItem ? .xAsr : sender === englishItem ? .english : .bilingual
-        reviewMode = reviewMode == choice ? .whisper : choice
-        continuousSpeech = false
-        updateReviewMenu()
-        launchEngine()
-    }
-    @objc private func toggleContinuous(_ sender: NSMenuItem) {
-        guard reviewMode == .bilingual, state == .idle, fileJob == nil, modelPreparation == nil else { return }
-        continuousSpeech.toggle()
-        sender.state = continuousSpeech ? .on : .off
-        launchEngine()
-    }
     private func launchEngine() {
         guard !filesOnly else { return }
+        panel.window.orderOut(nil)
         engineProblem = nil
         engineTerms = terms
         let paced = replayShortcut || CommandLine.arguments.contains("--replay-realtime")
         engine.launch(terms: engineTerms, replay: replay, realtime: paced, mode: reviewMode,
-                      boostQuiet: boostQuiet, continuousSpeech: continuousSpeech)
+                      boostQuiet: boostQuiet, continuousSpeech: continuousSpeech,
+                      adaptive: CommandLine.arguments.contains("--adaptive"))
         updateSettings()
     }
     private func updateSettings() {
@@ -366,7 +374,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             switch state {
             case .idle:
                 if !engine.ready { status = "正在准备本地识别…" }
-                else if !keyboardAuthorized { status = "后台听写需要辅助功能授权" }
+                else if !keyboardAuthorized || !accessibilityTrusted { status = "后台听写需要辅助功能授权" }
                 else if microphoneAuthorization != .authorized { status = "听写需要麦克风授权" }
                 else { status = "已就绪 · 后台待命" }
             case .starting: status = "正在开始听写…"
@@ -376,6 +384,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         settings?.update(status: status, canPrepareModels: state == .idle && fileJob == nil
                          && modelPreparation == nil && replay == nil)
+        let current: MenuStatus
+        if modelPreparation != nil || (state == .starting && !engineStarted) { current = .loading }
+        else if recording { current = .listening }
+        else if state == .finishing { current = .finishing }
+        else if engineProblem != nil { current = .failed }
+        else if !engine.ready { current = .loading }
+        else if replay == nil && (!accessibilityTrusted || !keyboardAuthorized || microphoneAuthorization != .authorized) {
+            current = .permission
+        } else { current = .ready }
+        if current != dictationMenu.status || statusItem.button?.toolTip == appTitle {
+            dictationMenu.status = current
+            statusItem.button?.image = NSImage(systemSymbolName: current.symbol, accessibilityDescription: current.label)
+            statusItem.button?.image?.isTemplate = true
+            statusItem.button?.image?.size = NSSize(width: 18, height: 18)
+            statusDot.isHidden = ![.listening, .permission, .failed].contains(current)
+            statusDot.layer?.backgroundColor = (current == .listening ? NSColor.systemRed : .systemOrange).cgColor
+        }
+        dictationMenu.language = reviewMode
+        dictationMenu.hasText = !lastResult.isEmpty
+        dictationMenu.differences = state == .idle ? transcript.differences.count : 0
         statusItem.button?.toolTip = "ASR 听写 · " + status
     }
     private func start() {
@@ -388,22 +416,38 @@ final class AppController: NSObject, NSApplicationDelegate {
         captureInterrupted = false
         reviewWindow?.close()
         reviewWindow = nil
-        reviewLast.isHidden = true
         transcript = Transcript(protectAudioReview: qwenReview || boostQuiet, collectDifferences: qwenReview)
         requests.removeAll(); generations.removeAll()
-        localFinished = false; engineStarted = false; networkFailed = false
+        localFinished = false; engineStarted = false; correctionFallback = false
         correctionBudget = DictationCorrectionBudget()
         timing = DictationTiming()
-        configuration = try? CorrectionMode.selected().resolve()
+        configuration = rawReplay ? nil : preferences.correction
+        cleanup = DictationCleanup(hotwords: Hotwords(engineTerms).words)
+        streamSpellings = DictationCleanup(hotwords: [])
         replayStats = ["qwen_review": qwenReview ? 1 : 0, "boost_quiet": boostQuiet ? 1 : 0,
                        "continuous_speech": continuousSpeech || reviewMode == .xAsr ? 1 : 0,
                        "x_asr": reviewMode == .xAsr ? 1 : 0,
                        "english_dictation": reviewMode == .english ? 1 : 0,
+            "hotwords": reviewMode == .xAsr ? 0 : Hotwords(terms).words.count,
             "cloud_configured": configuration?.isLocal == false ? 1 : 0,
             "local_correction_configured": configuration?.isLocal == true ? 1 : 0, "requests": 0, "corrections": 0, "failures": 0,
             "panel_shown": 0]
-        if replay == nil { insertion.begin() }
-        else if let pid = argument("--replay-target-pid").flatMap(Int32.init) { insertion.begin(expectedPID: pid) }
+        if replay == nil {
+            insertion.begin()
+            if insertion.detachReason == "secure_input" {
+                state = .idle
+                panel.window.orderOut(nil)
+                microphoneIndicator.hide()
+                return
+            }
+        }
+        else if let pid = argument("--replay-target-pid").flatMap(Int32.init) {
+            insertion.begin(expectedPID: pid)
+            guard insertion.isAttached else {
+                failed("回放目标不可写或已失去焦点")
+                return
+            }
+        }
         else { insertion.detach() }
         replayStats["input_attached"] = insertion.destination.hasPrefix("输入到") ? 1 : 0
         render()
@@ -438,6 +482,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func stop() {
         guard recording else { return }
         if !engineStarted {
+            if replay != nil, replayOutput != nil {
+                failed("回放在引擎就绪前被中断")
+                return
+            }
             state = .idle
             transcript.seal()
             insertion.detach()
@@ -464,7 +512,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         generations.removeAll()
         insertion.detach(reason: reason)
         microphoneIndicator.hide()
-        statusItem.button?.contentTintColor = nil
         scheduleStopTimeout()
         updateSettings()
     }
@@ -494,19 +541,22 @@ final class AppController: NSObject, NSApplicationDelegate {
         if event.type == "ready" { engineProblem = nil; beginWhenReady(); updateSettings(); return }
         if event.type == "error" {
             if state == .idle, reviewMode == .whisper {
-                engineProblem = "本地引擎启动失败，请检查模型或点“联网准备模型”"
+                engineProblem = "本地引擎启动失败，请检查网络和模型缓存后重试"
                 updateSettings()
                 return
             }
             if reviewMode == .xAsr {
-                failed("请检查 X-ASR 模型和麦克风权限，或关闭中英混说原稿听写后重试")
+                failed("请检查 X-ASR 模型和麦克风权限")
                 return
             }
-            failed(qwenReview ? "听写失败，请检查本地 Qwen 模型和麦克风权限，或关闭试用复核"
+            failed(qwenReview ? "听写失败，请检查权限或切换到自动识别"
                               : "本地引擎启动失败，请检查模型和麦克风权限")
             return
         }
         guard state != .idle else { return }
+        if replay == nil, !inputInterrupted, insertion.secureInput {
+            interruptInput(reason: "secure_input")
+        }
         if replay != nil, event.type == "final", let reason = event.reason,
            ["review_deadline", "review_failed", "review_queue_full", "correction_rejected", "local_audio_review", "streaming_final"].contains(reason) {
             replayStats["final_" + reason, default: 0] += 1
@@ -515,6 +565,19 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         if event.type == "run_start" {
+            if event.profile == "x-asr" || reviewMode == .xAsr {
+                replayStats["x_asr"] = 1
+                replayStats["continuous_speech"] = 1
+                replayStats["hotwords"] = 0
+                replayStats["display_terms"] = rawReplay ? 0 : Hotwords(engineTerms).words.count
+                if !rawReplay { streamSpellings = cleanup }
+                // No acoustic bias or per-fragment spelling edits for X-ASR.
+                cleanup = DictationCleanup(hotwords: [])
+                if ProcessInfo.processInfo.environment["ASR_LOCAL_CORRECTION_ENGINE"] == nil {
+                    configuration = nil
+                    replayStats["local_correction_configured"] = 0
+                }
+            }
             timing.startedAt = clock.now
             if state == .starting { state = .listening }
             else if !engine.stop() { suspendAfterInterruption(reason: "control_failed") }
@@ -531,18 +594,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             state = .finishing
             stopTimer?.invalidate()
             if requests.isEmpty { finishSession(); return }
-            if configuration?.isLocal == true {
-                if !correctionBudget.allowsCorrection(at: clock.now) { expireLocalCorrection() }
-                return
-            }
-            let token = sessionID
-            finishTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.sessionID == token, self.state == .finishing else { return }
-                    self.finishSession()
-                }
-            }
-        } else if let task = transcript.receive(event, correctionEnabled: configuration != nil) {
+            if !correctionBudget.allowsCorrection(at: clock.now) { expireLocalCorrection() }
+            return
+        } else if let task = transcript.receive(event, correctionEnabled: !rawReplay) {
             submit(task)
         }
         render()
@@ -562,7 +616,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func expireLocalCorrection() {
         guard state == .finishing, !requests.isEmpty else { return }
-        networkFailed = true
+        correctionFallback = true
         replayStats["correction_budget_expired", default: 0] += 1
         requests.values.forEach { $0.cancel() }
         requests.removeAll()
@@ -571,20 +625,24 @@ final class AppController: NSObject, NSApplicationDelegate {
         else { render() }
     }
     private func submit(_ task: CorrectionTask) {
+        let local = cleanup.apply(to: task.text)
+        if local != task.text, transcript.correct(task, with: local, cleanup: true) {
+            replayStats["builtin_corrections", default: 0] += 1
+        }
         guard let config = configuration else { return }
         guard correctionBudget.allowsCorrection(at: clock.now) else {
-            networkFailed = true
+            correctionFallback = true
             return
         }
         requests[task.id]?.cancel()
         requests.removeValue(forKey: task.id)
-        guard requests.count < 4 else { networkFailed = true; return }
-        let token = sessionID, terminology = terms
+        guard requests.count < 4 else { correctionFallback = true; return }
+        let token = sessionID, terminology = engineTerms
         generations[task.id] = task.generation
         replayStats["requests", default: 0] += 1
         requests[task.id] = Task { @MainActor [weak self] in
             do {
-                let corrected = try await CorrectionClient().correct(text: task.text, context: task.context,
+                let corrected = try await CorrectionClient().correct(text: local, context: task.context,
                     terms: terminology, configuration: config)
                 guard !Task.isCancelled, let self, self.sessionID == token,
                       self.generations[task.id] == task.generation else { return }
@@ -592,11 +650,16 @@ final class AppController: NSObject, NSApplicationDelegate {
                     self.expireLocalCorrection()
                     return
                 }
-                if self.transcript.correct(task, with: corrected, cleanup: config.isLocal) { self.replayStats["corrections", default: 0] += 1 }
+                let candidate = self.cleanup.apply(to: corrected)
+                if self.cleanup.preservesTerms(in: local, candidate: candidate),
+                   self.streamSpellings.preservesTerms(in: local, candidate: candidate),
+                   self.transcript.correct(task, with: candidate, cleanup: true) {
+                    self.replayStats["corrections", default: 0] += 1
+                }
             } catch {
                 guard !Task.isCancelled, let self, self.sessionID == token,
                       self.generations[task.id] == task.generation else { return }
-                self.networkFailed = true
+                self.correctionFallback = true
                 self.replayStats["failures", default: 0] += 1
             }
             guard let self, self.sessionID == token, self.generations[task.id] == task.generation else { return }
@@ -624,48 +687,34 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private func render() {
         guard !captureInterrupted else { return }
-        let title: String
-        switch state {
-        case .idle: title = "已复制"
-        case .starting: title = engine.ready ? "正在启动麦克风" : "正在准备本地识别"
-        case .listening: title = "正在聆听"
-        case .finishing: title = requests.isEmpty ? "正在完成转写" : "正在整理文字"
-        }
-        let text = transcript.text
+        let text = deliveredText
         if timing.firstRenderAt == nil, !text.isEmpty { timing.firstRenderAt = clock.now }
         insertion.update(text)
-        if insertion.detached, ["user_input", "caret_changed", "document_changed", "focus_changed"].contains(insertion.detachReason) {
+        if insertion.detached, ["secure_input", "user_input", "caret_changed", "document_changed", "focus_changed"].contains(insertion.detachReason) {
             interruptInput(reason: insertion.detachReason)
         }
         if inputInterrupted {
             panel.window.orderOut(nil)
             microphoneIndicator.hide()
-            statusItem.button?.contentTintColor = nil
             updateSettings()
             return
         }
-        let correction: String
-        if networkFailed { correction = "纠错不可用，保留本地文字" }
-        else if let configuration { correction = configuration.isLocal ? "本机纠错" : "联网纠错" }
-        else { correction = "本地识别" }
+        panel.window.orderOut(nil)
         if insertion.isAttached {
-            panel.window.orderOut(nil)
             if state == .listening {
-                microphoneIndicator.show()
+                microphoneIndicator.show(near: insertion.caretFrame)
                 replayStats["microphone_indicator_shown"] = 1
             } else { microphoneIndicator.hide() }
         } else {
-            microphoneIndicator.hide()
             replayStats["panel_shown"] = 1
-            panel.show()
-            panel.update(text: text, status: title, detail: insertion.destination + " · " + correction, active: recording)
+            let waiting = state == .starting && !engine.ready
+            microphoneIndicator.show(text: waiting ? "正在准备模型…" : text, active: state == .listening)
         }
-        statusItem.button?.contentTintColor = recording ? .systemRed : nil
         updateSettings()
     }
     private func finishSession() {
         guard state != .idle else { return }
-        finishTimer?.invalidate(); stopTimer?.invalidate()
+        stopTimer?.invalidate()
         correctionExpiry?.cancel()
         correctionExpiry = nil
         requests.values.forEach { $0.cancel() }; requests.removeAll(); generations.removeAll()
@@ -675,25 +724,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         let usedInput = insertion.isAttached || inputInterrupted
         microphoneIndicator.hide()
         transcript.seal()
-        lastResult = inputInterrupted ? "" : transcript.text
+        lastResult = inputInterrupted ? "" : deliveredText
         let count = inputInterrupted ? 0 : transcript.differences.count
-        reviewLast.isHidden = count == 0
-        reviewLast.title = "核对最近听写（\(count) 段）…"
         replayStats["review_differences"] = count
         replayStats["input_updated"] = insertion.hasInserted ? 1 : 0
+        let canAutoCopy = !usedInput && replay == nil && !lastResult.isEmpty && insertion.canAutoCopy
         insertion.detach()
         state = .idle
         updateSettings()
-        statusItem.button?.contentTintColor = nil
-        if replay == nil, !usedInput, !lastResult.isEmpty { copyResult() }
+        let autoCopy = canAutoCopy && copyToPasteboard()
         if !usedInput {
-            let detail = networkFailed ? "已保留本地识别结果" : "\(lastResult.count) 字"
-            let emptyStatus = count > 0 ? "正文为空，请从菜单栏核对候选" : "未识别到语音"
-            panel.update(text: lastResult, status: lastResult.isEmpty ? emptyStatus : replay == nil ? "已复制" : "回放完成",
-                detail: count == 0 ? detail : detail + " · 菜单栏可核对 \(count) 段", active: false)
+            let emptyStatus = count > 0 ? "请从菜单核对候选" : "未识别到语音"
+            let message = lastResult.isEmpty ? emptyStatus : autoCopy ? "已复制文字" : "请从菜单复制"
+            if replay == nil { microphoneIndicator.show(active: false, message: message, success: autoCopy) }
+            else { microphoneIndicator.show(text: lastResult, active: false) }
+        } else if inputInterrupted && insertion.detachReason != "secure_input" {
+            microphoneIndicator.show(active: false, message: "已停止自动写入")
         }
-        replayStats["panel_visible"] = panel.window.isVisible ? 1 : 0
-        replayStats["microphone_indicator_visible"] = microphoneIndicator.window.isVisible ? 1 : 0
+        replayStats["panel_visible"] = !usedInput && microphoneIndicator.window.isVisible ? 1 : 0
+        replayStats["microphone_indicator_visible"] = usedInput && !inputInterrupted && microphoneIndicator.window.isVisible ? 1 : 0
+        replayStats["correction_fallback"] = correctionFallback ? 1 : 0
         var diagnostics = replayStats.mapValues { $0 as Any }
         diagnostics["input_detach_reason"] = insertion.detachReason
         diagnostics["input_write_count"] = insertion.completedUpdates
@@ -708,7 +758,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let data = try? JSONSerialization.data(withJSONObject: diagnostics, options: .sortedKeys) {
                 try? data.write(to: URL(fileURLWithPath: replayOutput + ".diagnostics.json"))
             }
-            snapshot(panel.window, to: replayOutput + ".png")
+            snapshot(microphoneIndicator.window, to: replayOutput + ".png")
             if replay != nil, CommandLine.arguments.contains("--replay-show-differences"), count > 0 {
                 showReview()
                 if let window = reviewWindow?.window { snapshot(window, to: replayOutput + ".review.png") }
@@ -722,18 +772,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         let interrupted = state != .idle
         if interrupted {
             // A broken stream must never auto-copy or reinsert a partial result.
-            finishTimer?.invalidate()
             stopTimer?.invalidate()
             correctionExpiry?.cancel()
             requests.values.forEach { $0.cancel() }
             requests.removeAll()
             generations.removeAll()
             transcript.seal(discardDifferences: true)
-            lastResult = inputInterrupted ? "" : transcript.text
+            lastResult = inputInterrupted ? "" : deliveredText
             finishingInsertion = false
             state = .idle
             insertion.detach(reason: "engine_failed")
-            statusItem.button?.contentTintColor = nil
         }
         engineProblem = message
         updateSettings()
@@ -749,33 +797,28 @@ final class AppController: NSObject, NSApplicationDelegate {
                      detail: partial ? message : "", active: false)
     }
     @objc private func showReview() {
-        guard state == .idle, !reviewLast.isHidden else { return }
+        guard state == .idle, !transcript.differences.isEmpty else { return }
         if reviewWindow == nil { reviewWindow = DictationReviewWindow(transcript.differences) }
         reviewWindow?.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    @objc private func copyResult() {
-        let text = state == .idle ? lastResult : transcript.text
-        guard !text.isEmpty else { return }
+    @objc private func copyResult() { _ = copyToPasteboard() }
+    private func copyToPasteboard() -> Bool {
+        let text = state == .idle ? lastResult : deliveredText
+        guard !text.isEmpty else { return false }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        return NSPasteboard.general.setString(text, forType: .string)
     }
     @objc private func showSettings() {
         if settings == nil {
             settings = SettingsWindow()
             settings?.closed = { [weak self] in self?.enterBackground() }
             settings?.prepareModels = { [weak self] in self?.prepareModels() }
-            settings?.menuBarChanged = { [weak self] visible in
-                guard let self else { return }
-                if visible {
-                    AppStorage.preferences.set(0, forKey: "NSStatusItem Preferred Position ASRDictation")
-                }
-                self.statusItem.isVisible = visible
-            }
         }
         NSApp.setActivationPolicy(.regular)
         updateSettings()
         settings?.show()
+        settings?.requestInitialAuthorization()
     }
     private func prepareModels() {
         guard !filesOnly, replay == nil, state == .idle, fileJob == nil, modelPreparation == nil else { return }
@@ -806,9 +849,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         } catch { failed("无法准备本地模型") }
     }
     @objc private func openRecording() { startFileTranscription() }
-    @objc private func openMeetingDraft() { startFileTranscription(draftLanguage: .chineseMeeting) }
-    @objc private func openChineseDraft() { startFileTranscription(draftLanguage: .chinese) }
-    @objc private func openEnglishDraft() { startFileTranscription(draftLanguage: .automatic) }
     @objc private func openMeeting() {
         guard state == .idle, fileJob == nil else { return }
         let picker = NSOpenPanel()
@@ -904,8 +944,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             else if self.filesOnly { self.updateSettings() }
             else { self.launchEngine() }
         }
-        let config = !filesOnly && previousID == nil && draftLanguage == nil ? try? CorrectionMode.selected().resolve() : nil
-        job.start(file: file, terms: terms, configuration: config, draftLanguage: draftLanguage,
+        job.start(file: file, terms: terms, configuration: nil, draftLanguage: draftLanguage,
                   checkFacts: checkFacts, retrying: previousID)
         updateSettings()
     }
@@ -917,28 +956,34 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let appearance = argument("--preview-appearance") {
             NSApp.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
         }
-        panel.show()
-        panel.update(text: "明天下午三点开会。\n请带上库存报表，我们一起确认项目进度。", status: "正在聆听",
-                     detail: "输入到 文本编辑 · 联网纠错", active: true)
-        let settings = SettingsWindow()
-        self.settings = settings
-        settings.window.makeKeyAndOrderFront(nil)
-        let delay = Double(argument("--preview-delay") ?? "0.5") ?? 0.5
-        print("Preview window: \(settings.window.windowNumber)")
-        fflush(stdout)
+        let delay = Double(argument("--preview-delay") ?? "0.35") ?? 0.35
+        let indicator = microphoneIndicator
+        indicator.show()
+        dictationMenu.status = .ready
+        dictationMenu.hasText = true
+        guard let button = statusItem.button else { quit(); return }
+        dictationMenu.show(from: button)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            self.microphoneIndicator.show()
-            snapshot(self.microphoneIndicator.window, to: path + "-microphone.png")
-            self.microphoneIndicator.hide()
-            snapshot(self.panel.window, to: path + "-listening.png")
-            snapshot(settings.window, to: path + "-settings.png")
-            self.panel.update(text: "明天下午三点开会。\n请带上库存报表，我们一起确认项目进度。", status: "已复制", detail: "37 字", active: false)
-            snapshot(self.panel.window, to: path + "-copied.png")
-            self.panel.update(text: "", status: "正在聆听", detail: "", active: true)
-            snapshot(self.panel.window, to: path + "-compact.png")
-            self.panel.update(text: String(repeating: "请确认库存报表中的物料编码与项目进度。", count: 20), status: "正在聆听", detail: "", active: true)
-            snapshot(self.panel.window, to: path + "-long.png")
-            self.quit()
+            snapshot(indicator.window, to: path + "-microphone.png")
+            indicator.show(text: "明天下午三点，一起过下方案")
+            snapshot(indicator.window, to: path + "-listening.png")
+            indicator.show(active: false, message: "已复制文字", success: true)
+            snapshot(indicator.window, to: path + "-copied.png")
+            indicator.show(text: "")
+            snapshot(indicator.window, to: path + "-compact.png")
+            indicator.show(text: String(repeating: "请确认库存报表中的物料编码与项目进度。", count: 20))
+            snapshot(indicator.window, to: path + "-long.png")
+            indicator.hide()
+            self.previewMenu(path, pages: [(.main, "menu"), (.hotwords, "hotwords"), (.shortcut, "shortcut"), (.language, "language")])
+        }
+    }
+    private func previewMenu(_ path: String, pages: [(DictationMenu.Page, String)]) {
+        guard let (page, name) = pages.first else { quit(); return }
+        dictationMenu.open(page)
+        if page == .hotwords { dictationMenu.draft = "OpenPencil\n赛轮\nClaude Code" }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if let window = self.dictationMenu.window { snapshot(window, to: path + "-" + name + ".png") }
+            self.previewMenu(path, pages: Array(pages.dropFirst()))
         }
     }
 }

@@ -2,6 +2,7 @@ import Foundation
 
 public struct ASREvent: Decodable {
     public let type: String
+    public let profile: String?
     public let utterance_count: UInt64?
     public let status: String?
     public let utterance_id: UInt64?
