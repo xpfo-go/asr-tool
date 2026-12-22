@@ -189,7 +189,21 @@ bool task_output_written(const std::string& id) {
     return false;
 }
 
-std::vector<std::string> worker_arguments(const FileTask& task, const std::filesystem::path& target) {
+// Retries on the same lineage run under one worker lease. Independent
+// submissions of the same recording must never share private partial text.
+std::filesystem::path resume_path(FileTaskStore& store, const std::filesystem::path& directory, FileTask task) {
+    while (task.previous_id) {
+        auto parent = store.find(*task.previous_id);
+        if (!parent || parent->attempt != task.attempt - 1 ||
+            parent->request.source_sha256 != task.request.source_sha256) return {};
+        task = std::move(*parent);
+    }
+    if (task.id.size() != 32 || task.id.find_first_not_of("0123456789abcdef") != std::string::npos) return {};
+    return directory / ("resume-" + task.id + ".json");
+}
+
+std::vector<std::string> worker_arguments(const FileTask& task, const std::filesystem::path& target,
+                                          const std::filesystem::path& checkpoint) {
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
     std::string executable(size, '\0');
@@ -223,6 +237,10 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
                 python.string(), "-E", "-s", "-B", worker.string(), task.request.source_path,
                 "-m", (root / "model").string(), "-o", target.string(), "--language",
                 task.request.language == "zh" ? "Chinese" : task.request.language == "en" ? "English" : "auto"};
+        if (!checkpoint.empty() && std::filesystem::is_regular_file(root / "asr/window_resume.py")) {
+            args.emplace_back("--checkpoint");
+            args.push_back(checkpoint.string());
+        }
         if (task.check_facts) {
             args.emplace_back("--fact-worker");
             args.push_back(executable);
@@ -343,13 +361,17 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
             TemporaryDirectory staging(directory);
             store.remember_staging(id, staging.path().filename().string());
             const auto target = staging.path() / "transcript.json";
-            auto args = worker_arguments(task, target);
+            const auto checkpoint = task.qwen && !direct ? resume_path(store, directory, task) : std::filesystem::path{};
+            auto args = worker_arguments(task, target, checkpoint);
             const auto status = args.empty() ? 3 :
                 wait_for_worker(start_transcriber(std::move(args), lease), store, id, cancelled,
                 stream_progress ? staging.path() : std::filesystem::path{});
             if (cancelled() || status == 130) store.cancel(id);
             if (status == 0 && store.find(id).value().state == FileTaskState::Running) {
                 publish_draft(store, id, target);
+                if (!checkpoint.empty() && store.find(id)->state == FileTaskState::Succeeded &&
+                    unlink(checkpoint.c_str()) != 0 && errno != ENOENT)
+                    std::cerr << "[WARN] Could not remove completed task checkpoint\n";
             } else if (status != 0) {
                 store.fail(id, task.qwen && status == 3 ? "qwen_unavailable" :
                                task.qwen && status == 5 ? "multiple_audio_tracks" :
@@ -435,6 +457,37 @@ int run_file_task(const std::string& operation, const std::string& argument, con
     const bool run = operation == "run";
     const auto directory = task_directory();
     FileTaskStore store(directory / "tasks.sqlite3");
+    auto current = [&](const std::string& id) {
+        auto task = store.find(id);
+        if (!task) throw std::runtime_error("Unknown task ID");
+        if (task->state == FileTaskState::Running && !worker_is_active(directory / "worker.lock")) {
+            // Refresh after probing the lease in case publication won the race.
+            task = store.find(id);
+            if (task->state == FileTaskState::Running) {
+                if (operation == "cancel") store.fail(id, "interrupted");
+                task->state = FileTaskState::Failed;
+                task->error_code = "interrupted";
+            }
+        }
+        return *task;
+    };
+    if (operation == "list") {
+        for (const auto& id : store.recent()) {
+            const auto task = current(id);
+            print_status(task, read_task_progress(store, directory, task));
+        }
+        return std::cout.flush() ? 0 : 4;
+    }
+    if (operation == "discard-progress") {
+        WorkerLease lease(directory / "worker.lock");
+        const auto task = store.find(argument);
+        if (!task) throw std::runtime_error("Unknown task ID");
+        const auto path = resume_path(store, directory, *task);
+        if (path.empty()) throw std::runtime_error("Invalid task lineage");
+        if (unlink(path.c_str()) != 0 && errno != ENOENT)
+            throw std::system_error(errno, std::generic_category(), "Remove retry progress");
+        return 0;
+    }
     if (run || operation == "retry") {
         WorkerLease lease(directory / "worker.lock");
         clean_staging(store, directory);
@@ -458,18 +511,7 @@ int run_file_task(const std::string& operation, const std::string& argument, con
         if (!retry) throw std::runtime_error("The task is not terminal or the original recording has changed");
         return execute(store, directory, *retry, lease, cancelled, stream_progress, false);
     }
-    auto task = store.find(argument);
-    if (!task) throw std::runtime_error("Unknown task ID");
-    if ((operation == "status" || operation == "cancel") && task->state == FileTaskState::Running &&
-        !worker_is_active(directory / "worker.lock")) {
-        // A task ID is never reused. Refresh after probing the lease in case the worker finished.
-        task = store.find(argument);
-        if (task->state == FileTaskState::Running) {
-            if (operation == "cancel") store.fail(argument, "interrupted");
-            task->state = FileTaskState::Failed;
-            task->error_code = "interrupted";
-        }
-    }
+    const auto task = current(argument);
     if (operation == "result") {
         if (result_format != OutputFormat::Json) {
             const auto transcript = store.subtitle_result(argument);
@@ -484,7 +526,7 @@ int run_file_task(const std::string& operation, const std::string& argument, con
         store.cancel(argument);
         print_status(store.find(argument).value());
     } else {
-        print_status(*task, read_task_progress(store, directory, *task));
+        print_status(task, read_task_progress(store, directory, task));
     }
     return task_output_written(argument) ? 0 : 4;
 }

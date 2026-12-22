@@ -65,7 +65,10 @@ int process_pcm(std::string_view length, bool bilingual) {
 
 int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                           const CancellationCheck& cancelled) {
-    const std::string operation = argc >= 3 ? argv[2] : "";
+    std::string operation = argc >= 3 ? argv[2] : "";
+    if (operation == "resume") operation = "retry";
+    if (operation == "list" && argc == 3)
+        return run_file_task(operation, "", {}, false, OutputFormat::Json, fingerprint, cancelled);
     if (operation == "_speaker-vectors" && argc == 4) {
         const std::string_view arg(argv[3]);
         size_t count = 0;
@@ -108,10 +111,11 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
         valid = argc == 4;
     }
     if ((!run && operation != "retry" && operation != "status" &&
-         operation != "cancel" && operation != "result") || !valid) {
+         operation != "cancel" && operation != "discard-progress" && operation != "result") || !valid) {
         std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--progress]\n"
-                     "       asr-tool task {status|cancel} TASK_ID\n"
-                     "       asr-tool task retry TASK_ID [--progress]\n"
+                     "       asr-tool task list (20 latest tasks, JSON Lines)\n"
+                     "       asr-tool task {status|cancel|discard-progress} TASK_ID\n"
+                     "       asr-tool task {retry|resume} TASK_ID [--progress]\n"
                      "       asr-tool task result TASK_ID [-f json|srt|vtt]\n"
                      "       Apple Silicon defaults to Qwen (zh). Prompts and other languages use Whisper.\n"
                      "       --whisper: native recognition with speakers by default. Use --no-speakers for text only.\n"

@@ -85,7 +85,7 @@ def vocabulary(prompt):
 
 def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evaluate, *,
                    pause_aware=False, language=None, longest_pause=False, hotwords=None, progress=None,
-                   on_window=None):
+                   on_window=None, checkpoint=None):
     import numpy as np
 
     options = {"hotwords": hotwords} if hotwords else {}
@@ -99,6 +99,14 @@ def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evalua
         if samples.ndim != 1 or not np.isfinite(samples).all():
             raise ValueError("Expected finite mono audio")
     begin = 0
+    if checkpoint:
+        windows = checkpoint.restore(audio, sample_rate, window_samples)
+        for window in windows:
+            if on_window:
+                on_window(window)
+            begin += window["samples"]
+        if progress and begin:
+            progress("transcribing", begin, len(audio))
     while begin < len(audio):
         end = min(begin + window_samples, len(audio))
         if (pause_aware or longest_pause) and end < len(audio):
@@ -142,6 +150,8 @@ def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evalua
             "retried": end != initial_end,
             "result": {"text": text, "lang": sorted(set(languages))},
         })
+        if checkpoint:
+            checkpoint.save(windows, pcm, len(audio))
         if on_window:
             on_window(windows[-1])
         begin = end
@@ -327,6 +337,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
                         help="Experimental cut at the longest quiet interval in the final eight seconds.")
     parser.add_argument("--max-tokens", type=int, choices=(640, MAX_TOKENS), default=MAX_TOKENS,
                         help="Per-attempt generation limit. Exhausted attempts are discarded and split.")
+    if progress and not benchmark:
+        parser.add_argument("--checkpoint", type=Path, help=argparse.SUPPRESS)
     if benchmark:
         parser.add_argument("--warm-runs", type=int, default=0)
         parser.add_argument("-p", "--prompt", default="", help="Comma-separated development vocabulary")
@@ -423,6 +435,12 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     if speaker_worker and args.align_model and isinstance(audio, PCMWindows):
         from speaker_draft import background_analysis
         speaker_result = resources.enter_context(background_analysis(speaker_worker, audio.cpu_view()))
+    checkpoint = None
+    if getattr(args, "checkpoint", None) and fixed_windows:
+        from window_resume import WindowResume
+        identity = [original_hash, model_id, args.language, args.window_seconds, args.max_tokens,
+                    SAMPLE_RATE, fingerprint(Path(__file__)), Path(sys.prefix).resolve().name]
+        checkpoint = WindowResume(args.checkpoint, identity, args.output.parent)
     transcription_started = time.monotonic()
     if progress:
         progress("transcribing", 0, len(audio))
@@ -431,7 +449,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
 
         def decode(samples, **options):
             return decode_windows(model, samples, SAMPLE_RATE, args.window_seconds, args.max_tokens,
-                                  mx.eval, **options)
+                                  mx.eval, checkpoint=checkpoint if samples is audio else None, **options)
 
         windows, checks, primary_text = review(bilingual_worker, audio, decode, progress,
                                                align=bool(args.align_model))
@@ -439,7 +457,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         windows = decode_windows(model, audio, SAMPLE_RATE, args.window_seconds, args.max_tokens, mx.eval,
                                  pause_aware=args.pause_aware, longest_pause=args.longest_pause,
                                  language=None if args.language == "auto" else args.language, hotwords=terms,
-                                 progress=progress)
+                                 progress=progress, checkpoint=checkpoint)
     elapsed_seconds = time.monotonic() - transcription_started
 
     output = {
@@ -464,6 +482,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         "speakers_available": False,
         "timing": "approximate",
     }
+    if checkpoint and checkpoint.reused:
+        output["settings"]["resumed_windows"] = checkpoint.reused
     if benchmark:
         warm = []
         for _ in range(args.warm_runs):

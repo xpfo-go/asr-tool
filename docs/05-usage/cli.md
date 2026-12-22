@@ -20,7 +20,11 @@ asr-tool task result TASK_ID > build/user-data/meeting.asr.json
 asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 ```
 
-已经出稿但导出失败时，换到可写位置重新取稿。要取消运行中的任务，用 `asr-tool task cancel TASK_ID`。取消或失败后，`asr-tool task retry TASK_ID --progress` 会核对原音，从头运行并返回新的任务 ID。
+已经出稿但导出失败时，换到可写位置重新取稿。要取消运行中的任务，用 `asr-tool task cancel TASK_ID`。忘记 ID 时用 `asr-tool task list` 查看最近 20 次任务，最新的排在前面。
+
+取消、异常退出或失败后运行 `asr-tool task resume TASK_ID --progress`（与 `retry` 相同）。程序核对原音，返回新的任务 ID。Qwen 文件任务复用同一任务已保存且校验通过的首轮识别窗口，JSON 的 `settings.resumed_windows` 记录复用数量。原音变更时拒绝重试，进度损坏或解码配置变化时从头识别。时间对齐、说话人分析及复核会重跑。Whisper 仍从头识别。
+
+进度包含部分原稿，保存在本机私有任务目录。成功交付后自动移除。放弃恢复时可在没有任务执行时运行 `asr-tool task discard-progress TASK_ID`，清除这组重试共享的进度，保留原音和已交付的稿件。直接导出不保存进度。
 
 ## 可选的中英混说离线原稿
 

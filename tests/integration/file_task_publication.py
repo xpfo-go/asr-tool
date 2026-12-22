@@ -57,12 +57,17 @@ print("staging complete", file=sys.stderr)
         old = events[0]["id"]
         assert events[-1] == dict(id=old, attempt=1, state="failed", error_code="result_storage_failed"), events
         assert json.loads(run("status", old).stdout) == events[-1]
+        assert json.loads(run("list").stdout) == events[-1]
+        progress = tasks / f"resume-{old}.json"
+        progress.write_text("test")
+        assert run("discard-progress", old).returncode == 0 and not progress.exists()
         for fmt in ("json", "srt", "vtt"):
             missing = run("result", old, "-f", fmt)
             assert missing.returncode == 4 and not missing.stdout
-        retried = run("retry", old)
+        retried = run("resume", old)
         assert retried.returncode == 0, retried.stderr
         final = json.loads(retried.stdout.splitlines()[-1])
+        assert list(map(json.loads, run("list").stdout.splitlines())) == [final, events[-1]]
         assert final["state"] == "succeeded" and final["previous_id"] == old and final["id"] != old
         assert json.loads(run("result", final["id"]).stdout)["paragraphs"][0]["text"] == "a" * (int(size) * 1024)
         with sqlite3.connect(tasks / "tasks.sqlite3") as db:

@@ -173,6 +173,13 @@ std::vector<std::string> FileTaskStore::queued() {
     return ids;
 }
 
+std::vector<std::string> FileTaskStore::recent() {
+    Statement query(impl_->connection.get(), "SELECT id FROM file_tasks ORDER BY rowid DESC LIMIT 20", {});
+    std::vector<std::string> ids;
+    while (query.row()) ids.push_back(query.text(0));
+    return ids;
+}
+
 bool FileTaskStore::start(const std::string& id, const std::string& effective_settings_json) {
     return impl_->execute(R"sql(
         UPDATE file_tasks SET state = 'running', effective_settings_json = ?2

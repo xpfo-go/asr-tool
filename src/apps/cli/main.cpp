@@ -327,7 +327,8 @@ int main(int argc, char* argv[]) try {
     const bool pcm_child = subcommand == "_speaker-turns" || subcommand == "_bilingual-preview";
     if (argc >= 2 && std::string_view(argv[1]) == "task" &&
         (subcommand == "run" || subcommand == "status" || subcommand == "cancel" ||
-         subcommand == "result" || subcommand == "retry" || pcm_child ||
+         subcommand == "result" || subcommand == "retry" || subcommand == "resume" ||
+         subcommand == "list" || subcommand == "discard-progress" || pcm_child ||
          !std::filesystem::is_regular_file(argv[1]))) {
         // Only the task controller polls this flag. The PCM child must exit
         // immediately on group cancellation, including while inside inference.
