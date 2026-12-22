@@ -4,9 +4,9 @@
 
 ## 选择 Skill 还是 MCP
 
-**Skill** 让 Agent 知道该用哪条命令。适合临时转写用户指定的音视频，权限取决于 Agent 的终端和工作区设置。
+Skill 告诉 Codex 或 Claude Code 如何调用本机 CLI 转写文件。macOS、Windows 和 Linux 都可以使用。Agent 能读哪些文件，取决于终端和工作区权限。
 
-**MCP** 提供可枚举的工具。适合限定可用录音、按任务查进度、查找原话和回听。客户端只需登记一次。若 Agent 同时有终端权限，MCP 的文件授权只约束 MCP 工具。
+在 macOS 或 Linux 上启动 MCP 服务后，可以指定允许访问的录音，让 Agent 查进度、搜索原话或回听片段。Windows 客户端可以[连接远程 MCP 服务](http.md#从另一台电脑访问)。MCP 的授权只约束 MCP 工具，Agent 的终端权限由客户端单独管理。
 
 ## 安装和更新 Skill
 
