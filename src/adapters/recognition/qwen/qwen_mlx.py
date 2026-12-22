@@ -112,6 +112,50 @@ def vocabulary(prompt):
     return terms
 
 
+def _decode_chunk(model, audio, begin, end, sample_rate, max_tokens, *, evaluate, language, options):
+    import numpy as np
+
+    initial_end = end
+    while True:
+        budget = min(max_tokens, max(MIN_TOKEN_BUDGET, TOKENS_PER_SECOND * (end - begin) // sample_rate))
+        chunk = audio[begin:end]
+        # A forced language can elicit text from exact digital silence.
+        # Keep the interval, including silent halves of split retries.
+        pcm = np.asarray(chunk)
+        if pcm.ndim == 1 and not pcm.any():
+            text, languages, generated = "", [], 0
+            break
+        result = model.generate(chunk, language=language, temperature=0.0,
+                                verbose=False, max_tokens=budget, **options)
+        evaluate(result.text)
+        try:
+            validate_generation(result, budget)
+            text, languages, generated = result.text, result.language, result.generation_tokens
+            break
+        except IncompleteGeneration:
+            print(f"retry {begin}:{end} tokens={result.generation_tokens} segments={len(result.segments)}",
+                  file=sys.stderr, flush=True)
+            if end - begin < MIN_RETRY_SECONDS * sample_rate:
+                raise
+            end = (begin + end) // 2
+    # MLX can omit the language tag on both speech and silent tails.
+    # Keep the original text, never infer language from adjacent windows.
+    if languages is None or languages == [None]:
+        languages = []
+    if any(tag in text for tag in ("<asr_text>", "<|im_start|>", "<|im_end|>", "\ufffd")):
+        raise ValueError("Invalid MLX transcript metadata")
+    if not isinstance(languages, list) or not all(isinstance(x, str) and x for x in languages):
+        raise ValueError("Invalid MLX language metadata")
+    return pcm, end, {
+        "start": begin / sample_rate,
+        "end": end / sample_rate,
+        "samples": end - begin,
+        "generation_tokens": generated, "token_budget": budget,
+        "retried": end != initial_end,
+        "result": {"text": text, "lang": sorted(set(languages))},
+    }
+
+
 def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evaluate, *,
                    pause_aware=False, language=None, longest_pause=False, hotwords=None, progress=None,
                    on_window=None, checkpoint=None):
@@ -140,45 +184,9 @@ def decode_windows(model, audio, sample_rate, window_seconds, max_tokens, evalua
         end = min(begin + window_samples, len(audio))
         if (pause_aware or longest_pause) and end < len(audio):
             end = quiet_end(samples, begin, end, sample_rate, longest=longest_pause)
-        initial_end = end
-        while True:
-            budget = min(max_tokens, max(MIN_TOKEN_BUDGET, TOKENS_PER_SECOND * (end - begin) // sample_rate))
-            chunk = audio[begin:end]
-            # A forced language can elicit text from exact digital silence.
-            # Keep the interval, including silent halves of split retries.
-            pcm = np.asarray(chunk)
-            if pcm.ndim == 1 and not pcm.any():
-                text, languages, generated = "", [], 0
-                break
-            result = model.generate(chunk, language=language, temperature=0.0,
-                                    verbose=False, max_tokens=budget, **options)
-            evaluate(result.text)
-            try:
-                validate_generation(result, budget)
-                text, languages, generated = result.text, result.language, result.generation_tokens
-                break
-            except IncompleteGeneration:
-                print(f"retry {begin}:{end} tokens={result.generation_tokens} segments={len(result.segments)}",
-                      file=sys.stderr, flush=True)
-                if end - begin < MIN_RETRY_SECONDS * sample_rate:
-                    raise
-                end = (begin + end) // 2
-        # MLX can omit the language tag on both speech and silent tails.
-        # Keep the original text, never infer language from adjacent windows.
-        if languages is None or languages == [None]:
-            languages = []
-        if any(tag in text for tag in ("<asr_text>", "<|im_start|>", "<|im_end|>", "\ufffd")):
-            raise ValueError("Invalid MLX transcript metadata")
-        if not isinstance(languages, list) or not all(isinstance(x, str) and x for x in languages):
-            raise ValueError("Invalid MLX language metadata")
-        windows.append({
-            "start": begin / sample_rate,
-            "end": end / sample_rate,
-            "samples": end - begin,
-            "generation_tokens": generated, "token_budget": budget,
-            "retried": end != initial_end,
-            "result": {"text": text, "lang": sorted(set(languages))},
-        })
+        pcm, end, window = _decode_chunk(model, audio, begin, end, sample_rate, max_tokens,
+                                         evaluate=evaluate, language=language, options=options)
+        windows.append(window)
         if checkpoint:
             checkpoint.save(windows, pcm, len(audio))
         if on_window:
@@ -348,7 +356,7 @@ def main(*, benchmark=False, progress=None, speaker_worker=None, bilingual_worke
         _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_worker)
 
 
-def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_worker):
+def _parse_request(benchmark, progress, speaker_worker, bilingual_worker):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", type=Path)
     parser.add_argument("-m", "--model-dir", type=Path, required=True)
@@ -398,40 +406,38 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     model_id = MODEL_IDS[digest]
     if bilingual_worker and (model_id != LARGE_ID or args.language != "auto" or speaker_worker):
         parser.exit(3, "Bilingual review requires a 1.7B auto draft without speakers\n")
-    original_hash = None if benchmark else fingerprint(args.audio)
-    offset = 0
-    if not benchmark:
-        if __package__:
-            from src.domains.transcripts.paragraph_audio import audio_start_ms, probe_command, truncated_gapless_mp3
-        else:
-            from paragraph_audio import audio_start_ms, probe_command, truncated_gapless_mp3
+    return parser, args, terms, digest
+
+
+def _probe_recording(parser, args, progress):
+    if __package__:
+        from src.domains.transcripts.paragraph_audio import audio_start_ms, probe_command
+    else:
+        from paragraph_audio import audio_start_ms, probe_command
+    try:
+        probe = subprocess.run(probe_command(args.audio.resolve()), check=True, capture_output=True, timeout=15)
+        metadata = json.loads(probe.stdout)
+        if len(metadata["streams"]) > 1:
+            parser.exit(5, "Multiple audio tracks. Export the desired track separately.\n")
+        offset = audio_start_ms(metadata)
+    except FileNotFoundError:
+        parser.exit(2 if not progress else 7, "Missing ffprobe\n")
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, OverflowError):
+        parser.exit(6, "Cannot verify audio timeline. Export the audio as a WAV file.\n")
+    if metadata["format"]["format_name"] == "caf":
         try:
-            probe = subprocess.run(probe_command(args.audio.resolve()), check=True, capture_output=True, timeout=15)
-            metadata = json.loads(probe.stdout)
-            if len(metadata["streams"]) > 1:
-                parser.exit(5, "Multiple audio tracks. Export the desired track separately.\n")
-            offset = audio_start_ms(metadata)
-        except FileNotFoundError:
-            parser.exit(2 if not progress else 7, "Missing ffprobe\n")
-        except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, OverflowError):
-            parser.exit(6, "Cannot verify audio timeline. Export the audio as a WAV file.\n")
-        if metadata["format"]["format_name"] == "caf":
-            try:
-                check_caf_data(args.audio)
-            except (OSError, ValueError):
-                parser.exit(8, "Cannot read the complete CAF recording. Check the original file.\n")
+            check_caf_data(args.audio)
+        except (OSError, ValueError):
+            parser.exit(8, "Cannot read the complete CAF recording. Check the original file.\n")
+    return metadata, offset
 
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    import mlx.core as mx
-    from mlx_audio.stt.utils import load_audio
 
+def _load_input(resources, parser, args, metadata, fixed_windows, array):
     audio = None
-    fixed_windows = not (args.pause_aware or args.longest_pause)
-    if (not benchmark and "mp4" in metadata["format"]["format_name"].split(",")
+    if (metadata is not None and "mp4" in metadata["format"]["format_name"].split(",")
             and metadata["streams"][0].get("codec_name") in ("aac", "alac")):
         try:
-            decoded = resources.enter_context(decoded_windows(args.audio, mx.array, metadata["streams"][0]))
+            decoded = resources.enter_context(decoded_windows(args.audio, array, metadata["streams"][0]))
         except FileNotFoundError:
             parser.exit(7, "Missing ffmpeg\n")
         except (OSError, subprocess.CalledProcessError, KeyError, ValueError, ZeroDivisionError):
@@ -440,18 +446,16 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
 
     if audio is None:
         try:
-            pcm = resources.enter_context(windowed_audio(args.audio, mx.array))
+            pcm = resources.enter_context(windowed_audio(args.audio, array))
         except (EOFError, OSError, ValueError, wave.Error):
             parser.exit(8, "Cannot read the complete PCM recording. Check the original WAV file.\n")
         if fixed_windows:
             audio = pcm
+    return audio
 
-    runtime = QwenRuntime(args.model_dir, digest, bounded_cache=bool(progress))
-    model_load_seconds = runtime.load_seconds
 
-    if audio is None:
-        audio = load_audio(str(args.audio), sr=SAMPLE_RATE)
-    if not benchmark and metadata["format"]["format_name"] == "flac":
+def _validate_audio(parser, metadata, audio):
+    if metadata is not None and metadata["format"]["format_name"] == "flac":
         try:
             check_flac_duration(metadata["streams"][0], len(audio))
         except (TypeError, ValueError):
@@ -459,18 +463,18 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     if not len(audio) or audio.ndim != 1:
         parser.error("Expected non-empty mono audio")
     duration = len(audio) / SAMPLE_RATE
-    if not benchmark and truncated_gapless_mp3(metadata, duration):
-        parser.exit(8, "Decoded MP3 is shorter than its gapless track. Check the original recording.\n")
-    speaker_result = None
-    if speaker_worker and args.align_model and isinstance(audio, PCMWindows):
-        from speaker_draft import background_analysis
-        speaker_result = resources.enter_context(background_analysis(speaker_worker, audio.cpu_view()))
-    checkpoint = None
-    if getattr(args, "checkpoint", None) and fixed_windows:
-        from window_resume import WindowResume
-        identity = [original_hash, model_id, args.language, args.window_seconds, args.max_tokens,
-                    SAMPLE_RATE, fingerprint(Path(__file__)), Path(sys.prefix).resolve().name]
-        checkpoint = WindowResume(args.checkpoint, identity, args.output.parent)
+    if metadata is not None:
+        if __package__:
+            from src.domains.transcripts.paragraph_audio import truncated_gapless_mp3
+        else:
+            from paragraph_audio import truncated_gapless_mp3
+        if truncated_gapless_mp3(metadata, duration):
+            parser.exit(8, "Decoded MP3 is shorter than its gapless track. Check the original recording.\n")
+    return duration
+
+
+def _decode_draft(runtime, args, audio, terms, checkpoint, *, progress, bilingual_worker):
+    checks = primary_text = None
     transcription_started = time.monotonic()
     if progress:
         progress("transcribing", 0, len(audio))
@@ -489,8 +493,11 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
                                  language=None if args.language == "auto" else args.language, hotwords=terms,
                                  progress=progress, checkpoint=checkpoint)
     elapsed_seconds = time.monotonic() - transcription_started
+    return windows, checks, primary_text, elapsed_seconds
 
-    output = {
+
+def _draft_output(args, runtime, windows, duration, model_id, elapsed_seconds):
+    return {
         "duration": duration,
         "model": model_id,
         "settings": {
@@ -499,7 +506,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
             "requested_backend": "auto",
             "selected_backend": runtime.backend,
             "selection_reason": "mlx_default_device",
-            "model_load_seconds": model_load_seconds,
+            "model_load_seconds": runtime.load_seconds,
             "elapsed_seconds": elapsed_seconds,
             "language": args.language,
             "window_policy": ("longest_nonoverlapping" if args.longest_pause else
@@ -516,29 +523,23 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         "speakers_available": False,
         "timing": "approximate",
     }
-    if checkpoint and checkpoint.reused:
-        output["settings"]["resumed_windows"] = checkpoint.reused
-    if benchmark:
-        warm = []
-        for _ in range(args.warm_runs):
-            start = time.monotonic()
-            replay = runtime.decode(audio, args.window_seconds, args.max_tokens,
-                                    pause_aware=args.pause_aware, longest_pause=args.longest_pause,
-                                    language=None if args.language == "auto" else args.language, hotwords=terms)
-            warm.append(time.monotonic() - start)
-            if transcript(replay) != output["text"]:
-                raise ValueError("Text changed on warm replay")
-        output["settings"].update(warm_seconds=warm, mlx_peak_bytes=mx.get_peak_memory())
-    if bilingual_worker:
-        output["settings"]["language"] = "zh-en"
-        output["primary_text"] = primary_text
-        output["language_checks"] = checks
-        if any("error" in check for check in checks):
-            output["warnings"] = ["language_check_unavailable"]
-    if terms:
-        output["settings"]["vocabulary_sha256"] = hashlib.sha256(", ".join(terms).encode()).hexdigest()
-    if args.align_model or fact_worker:
-        runtime.release()
+
+
+def _warm_replay(runtime, args, audio, terms, output):
+    warm = []
+    for _ in range(args.warm_runs):
+        start = time.monotonic()
+        replay = runtime.decode(audio, args.window_seconds, args.max_tokens,
+                                pause_aware=args.pause_aware, longest_pause=args.longest_pause,
+                                language=None if args.language == "auto" else args.language, hotwords=terms)
+        warm.append(time.monotonic() - start)
+        if transcript(replay) != output["text"]:
+            raise ValueError("Text changed on warm replay")
+    output["settings"].update(warm_seconds=warm, mlx_peak_bytes=runtime.mx.get_peak_memory())
+
+
+def _add_playback(output, args, audio, progress, *, bilingual_worker, benchmark):
+    windows = output["windows"]
     if args.align_model:
         try:
             from forced_qwen import alignment_index, load_aligner
@@ -558,60 +559,57 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     if progress and not benchmark and output.get("playback", {}).get("status") != "available":
         output.setdefault("warnings", []).append("alignment_unavailable")
         output.setdefault("playback", {"status": "unavailable", "error": "MissingAligner"})
-    if progress:
-        output["decoding_settings"] = output["settings"]
-    if original_hash is not None:
-        if args.format == "json":
-            attach_archive(output, args.audio, original_hash)
-            missing_overlap = getattr(args, "missing_overlap", False)
-            if missing_overlap:
-                output.setdefault("warnings", []).append("overlap_review_unavailable")
-            if speaker_worker:
-                from speaker_draft import analyze_draft
-                mx.clear_cache()
-                try:
-                    if output.get("playback", {}).get("status") != "available":
-                        raise ValueError("Missing word timing")
-                    analyze_draft(output, speaker_worker, audio, progress, pending=speaker_result,
-                                  enable_hints=not missing_overlap)
-                except (OSError, RuntimeError, ValueError, OverflowError, TypeError, KeyError, IndexError) as exc:
-                    # Never discard a usable raw draft on analysis failure.
-                    output.setdefault("warnings", []).append("speaker_analysis_unavailable")
-                    print(f"Speaker analysis unavailable ({type(exc).__name__})", file=sys.stderr)
-                if fingerprint(args.audio) != original_hash:
-                    raise ValueError("Recording changed during speaker analysis")
-            if getattr(args, "missing_speakers", False):
-                output.setdefault("warnings", []).append("speaker_analysis_unavailable")
-            if getattr(args, "missing_facts", False):
-                output.setdefault("warnings", []).append("fact_review_unavailable")
-            if getattr(args, "check_speakers", False):
-                try:
-                    if missing_overlap or not output.get("speakers_available"):
-                        raise ValueError("Missing speaker check prerequisites")
-                    from speaker_checks import review_draft
-                    mx.clear_cache()
-                    review_draft(output, audio, Path(__file__).resolve().parents[1] / "overlap-model", progress)
-                except Exception as exc:
-                    output.setdefault("warnings", []).append("speaker_check_unavailable")
-                    print(f"Speaker check unavailable ({type(exc).__name__})", file=sys.stderr)
-                if fingerprint(args.audio) != original_hash:
-                    raise ValueError("Recording changed during speaker review")
-            if fact_worker:
-                from fact_review import review as check_facts
-                try:
-                    check_facts(output, fact_worker, args.audio, args.output, progress)
-                except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError) as exc:
-                    output.setdefault("warnings", []).append("fact_review_unavailable")
-                    print(f"Fact review unavailable ({type(exc).__name__})", file=sys.stderr)
-                if fingerprint(args.audio) != original_hash:
-                    raise ValueError("Recording changed during fact review")
-            if offset:
-                try:
-                    present_on_video_clock(output, offset, metadata["streams"][0])
-                except (KeyError, TypeError, ValueError, OverflowError):
-                    parser.exit(6, "Audio does not match the video timeline. Export as WAV.\n")
-        elif fingerprint(args.audio) != original_hash:
-            raise ValueError("Recording changed during recognition")
+
+
+def _review_archive(output, args, audio, original_hash, progress, *, speaker_worker, speaker_result, fact_worker):
+    import mlx.core as mx
+
+    attach_archive(output, args.audio, original_hash)
+    missing_overlap = getattr(args, "missing_overlap", False)
+    if missing_overlap:
+        output.setdefault("warnings", []).append("overlap_review_unavailable")
+    if speaker_worker:
+        from speaker_draft import analyze_draft
+        mx.clear_cache()
+        try:
+            if output.get("playback", {}).get("status") != "available":
+                raise ValueError("Missing word timing")
+            analyze_draft(output, speaker_worker, audio, progress, pending=speaker_result,
+                          enable_hints=not missing_overlap)
+        except (OSError, RuntimeError, ValueError, OverflowError, TypeError, KeyError, IndexError) as exc:
+            # Never discard a usable raw draft on analysis failure.
+            output.setdefault("warnings", []).append("speaker_analysis_unavailable")
+            print(f"Speaker analysis unavailable ({type(exc).__name__})", file=sys.stderr)
+        if fingerprint(args.audio) != original_hash:
+            raise ValueError("Recording changed during speaker analysis")
+    if getattr(args, "missing_speakers", False):
+        output.setdefault("warnings", []).append("speaker_analysis_unavailable")
+    if getattr(args, "missing_facts", False):
+        output.setdefault("warnings", []).append("fact_review_unavailable")
+    if getattr(args, "check_speakers", False):
+        try:
+            if missing_overlap or not output.get("speakers_available"):
+                raise ValueError("Missing speaker check prerequisites")
+            from speaker_checks import review_draft
+            mx.clear_cache()
+            review_draft(output, audio, Path(__file__).resolve().parents[1] / "overlap-model", progress)
+        except Exception as exc:
+            output.setdefault("warnings", []).append("speaker_check_unavailable")
+            print(f"Speaker check unavailable ({type(exc).__name__})", file=sys.stderr)
+        if fingerprint(args.audio) != original_hash:
+            raise ValueError("Recording changed during speaker review")
+    if fact_worker:
+        from fact_review import review as check_facts
+        try:
+            check_facts(output, fact_worker, args.audio, args.output, progress)
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError) as exc:
+            output.setdefault("warnings", []).append("fact_review_unavailable")
+            print(f"Fact review unavailable ({type(exc).__name__})", file=sys.stderr)
+        if fingerprint(args.audio) != original_hash:
+            raise ValueError("Recording changed during fact review")
+
+
+def _store_draft(parser, args, output, progress):
     content = output["text"] if args.format == "txt" else json.dumps(output, ensure_ascii=False, indent=2)
     try:
         publish(args.output, content + "\n")
@@ -619,8 +617,73 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         if progress is None:
             raise
         parser.exit(9, f"Cannot store transcript. Check available space and write access ({error.strerror}).\n")
+
+
+def _open_checkpoint(args, original_hash, model_id):
+    if not getattr(args, "checkpoint", None) or args.pause_aware or args.longest_pause:
+        return None
+    from window_resume import WindowResume
+    identity = [original_hash, model_id, args.language, args.window_seconds, args.max_tokens,
+                SAMPLE_RATE, fingerprint(Path(__file__)), Path(sys.prefix).resolve().name]
+    return WindowResume(args.checkpoint, identity, args.output.parent)
+
+
+def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_worker):
+    parser, args, terms, digest = _parse_request(benchmark, progress, speaker_worker, bilingual_worker)
+    model_id = MODEL_IDS[digest]
+    original_hash = None if benchmark else fingerprint(args.audio)
+    metadata, offset = (None, 0) if benchmark else _probe_recording(parser, args, progress)
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    import mlx.core as mx
+    from mlx_audio.stt.utils import load_audio
+
+    fixed_windows = not (args.pause_aware or args.longest_pause)
+    audio = _load_input(resources, parser, args, metadata, fixed_windows, mx.array)
+    runtime = QwenRuntime(args.model_dir, digest, bounded_cache=bool(progress))
+    if audio is None:
+        audio = load_audio(str(args.audio), sr=SAMPLE_RATE)
+    duration = _validate_audio(parser, metadata, audio)
+    speaker_result = None
+    if speaker_worker and args.align_model and isinstance(audio, PCMWindows):
+        from speaker_draft import background_analysis
+        speaker_result = resources.enter_context(background_analysis(speaker_worker, audio.cpu_view()))
+    checkpoint = _open_checkpoint(args, original_hash, model_id)
+
+    windows, checks, primary_text, elapsed_seconds = _decode_draft(
+        runtime, args, audio, terms, checkpoint, progress=progress, bilingual_worker=bilingual_worker)
+    output = _draft_output(args, runtime, windows, duration, model_id, elapsed_seconds)
+    if checkpoint and checkpoint.reused:
+        output["settings"]["resumed_windows"] = checkpoint.reused
+    if benchmark:
+        _warm_replay(runtime, args, audio, terms, output)
+    if bilingual_worker:
+        output["settings"]["language"] = "zh-en"
+        output["primary_text"] = primary_text
+        output["language_checks"] = checks
+        if any("error" in check for check in checks):
+            output["warnings"] = ["language_check_unavailable"]
+    if terms:
+        output["settings"]["vocabulary_sha256"] = hashlib.sha256(", ".join(terms).encode()).hexdigest()
+    if args.align_model or fact_worker:
+        runtime.release()
+    _add_playback(output, args, audio, progress, bilingual_worker=bilingual_worker, benchmark=benchmark)
+    if progress:
+        output["decoding_settings"] = output["settings"]
+    if original_hash is not None:
+        if args.format == "json":
+            _review_archive(output, args, audio, original_hash, progress, speaker_worker=speaker_worker,
+                            speaker_result=speaker_result, fact_worker=fact_worker)
+            if offset:
+                try:
+                    present_on_video_clock(output, offset, metadata["streams"][0])
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    parser.exit(6, "Audio does not match the video timeline. Export as WAV.\n")
+        elif fingerprint(args.audio) != original_hash:
+            raise ValueError("Recording changed during recognition")
+    _store_draft(parser, args, output, progress)
     print(
-        f"mlx_model_load_seconds={model_load_seconds:.3f} "
+        f"mlx_model_load_seconds={runtime.load_seconds:.3f} "
         f"mlx_inference_seconds={elapsed_seconds:.3f} "
         f"mlx_peak_memory_bytes={mx.get_peak_memory()}",
         file=sys.stderr,

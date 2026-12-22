@@ -139,7 +139,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", type=Path)
     parser.add_argument("--primary", required=True, type=Path, help="1.7B 8-bit directory")
-    parser.add_argument("--backup", type=Path, help="Optional 0.6B 8-bit directory. Otherwise reuse 1.7B with a Chinese hint.")
+    parser.add_argument("--backup", type=Path,
+        help="Optional 0.6B 8-bit directory. Otherwise reuse 1.7B with a Chinese hint.")
     parser.add_argument("-o", "--output", type=Path, required=True)
     args = parser.parse_args()
     if os.path.lexists(args.output):

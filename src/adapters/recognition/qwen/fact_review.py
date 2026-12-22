@@ -362,6 +362,59 @@ def supported_anchor(words, block):
             and (calendar_key(token) is not None or token in CURRENCIES))
 
 
+def _primary_context(groups, pos, hints, a, b):
+    group = groups[pos]
+    left, owners, times = [], [], []
+    for p in group:
+        words = tokens(p["text"])
+        left.extend(words)
+        owners.extend([p["id"]] * len(words))
+        if hints:
+            times.extend(hints.get(p["id"], [None] * len(words)))
+    # Include short neighbouring spans as alignment anchors only. Each
+    # difference belongs to the group containing its first primary token.
+    own_start = 0
+    if pos and a - groups[pos-1][-1]["end_ms"] <= 1500:
+        prev = groups[pos-1][-1]
+        prefix = tokens(prev["text"])[-16:]
+        own_start = len(prefix)
+        left[:0] = prefix
+        owners[:0] = [prev["id"]] * own_start
+        if hints and own_start:
+            times[:0] = hints.get(prev["id"], [None] * own_start)[-own_start:]
+    own_end = len(left)
+    if pos+1 < len(groups) and groups[pos+1][0]["start_ms"] - b <= 1500:
+        neighbour = groups[pos+1][0]
+        suffix = tokens(neighbour["text"])[:16]
+        left.extend(suffix)
+        if hints:
+            times.extend(hints.get(neighbour["id"], [None] * len(suffix))[:len(suffix)])
+    return left, owners, times, own_start, own_end
+
+
+def _difference_clip(times, owner, gap, bounds, start_ms, limit_ms):
+    i, j = gap
+    own_start, own_end = bounds
+    # Include a neighbouring word on both sides, especially for a
+    # missing primary word where i == j. Keep cross-cut context.
+    spans = times[i-1:j+1]
+    # A borrowed context word may come from an unaligned window.
+    # Keep playback for a fully timed replacement in this group.
+    # An omission has no span of its own and needs both anchors.
+    if i < j:
+        if i == own_start and times[i-1] is None:
+            spans = spans[1:]
+        if j == own_end and times[j] is None:
+            spans = spans[:-1]
+    if spans and None not in spans:
+        a_ms = max(start_ms, spans[0][0] - 2000)
+        b_ms = min(limit_ms, spans[-1][1] + 2000)
+        if (0 < b_ms - a_ms <= 20000 and a_ms < owner["end_ms"]
+                and b_ms > owner["start_ms"]):
+            return dict(start_ms=a_ms, end_ms=b_ms)
+    return None
+
+
 def compare(paragraphs, other, *, hints=None, start_ms=0, limit_ms=0):
     """Bound alignment to nearby audio. Ignore unanchored tails and silence."""
     secondary = sorted((p["start_ms"], p["end_ms"], tokens(p["text"])) for p in other)
@@ -375,31 +428,8 @@ def compare(paragraphs, other, *, hints=None, start_ms=0, limit_ms=0):
     for pos, group in enumerate(groups):
         a = group[0]["start_ms"]
         b = max(p["end_ms"] for p in group)
-        left, owners, right, intervals, times = [], [], [], [], []
-        for p in group:
-            words = tokens(p["text"])
-            left.extend(words)
-            owners.extend([p["id"]] * len(words))
-            if hints:
-                times.extend(hints.get(p["id"], [None] * len(words)))
-        # Include short neighbouring spans as alignment anchors only. Each
-        # difference belongs to the group containing its first primary token.
-        own_start = 0
-        if pos and a - groups[pos-1][-1]["end_ms"] <= 1500:
-            prev = groups[pos-1][-1]
-            prefix = tokens(prev["text"])[-16:]
-            own_start = len(prefix)
-            left[:0] = prefix
-            owners[:0] = [prev["id"]] * own_start
-            if hints and own_start:
-                times[:0] = hints.get(prev["id"], [None] * own_start)[-own_start:]
-        own_end = len(left)
-        if pos+1 < len(groups) and groups[pos+1][0]["start_ms"] - b <= 1500:
-            neighbour = groups[pos+1][0]
-            suffix = tokens(neighbour["text"])[:16]
-            left.extend(suffix)
-            if hints:
-                times.extend(hints.get(neighbour["id"], [None] * len(suffix))[:len(suffix)])
+        left, owners, times, own_start, own_end = _primary_context(groups, pos, hints, a, b)
+        right, intervals = [], []
         for start, end, words in secondary[max(0, bisect_left(starts, a-5000)-1):bisect_left(starts, b+5000)]:
             if end > a-5000:
                 right.extend(words)
@@ -440,23 +470,9 @@ def compare(paragraphs, other, *, hints=None, start_ms=0, limit_ms=0):
                 check.update(primary=excerpt(left, i, j, preserve_tokens=True),
                              alternate=excerpt(right, k, m, preserve_tokens=True))
             if hints:
-                # Include a neighbouring word on both sides, especially for a
-                # missing primary word where i == j. Keep cross-cut context.
-                spans = times[i-1:j+1]
-                # A borrowed context word may come from an unaligned window.
-                # Keep playback for a fully timed replacement in this group.
-                # An omission has no span of its own and needs both anchors.
-                if i < j:
-                    if i == own_start and times[i-1] is None:
-                        spans = spans[1:]
-                    if j == own_end and times[j] is None:
-                        spans = spans[:-1]
-                if spans and None not in spans:
-                    a_ms = max(start_ms, spans[0][0] - 2000)
-                    b_ms = min(limit_ms, spans[-1][1] + 2000)
-                    if (0 < b_ms - a_ms <= 20000 and a_ms < owner["end_ms"]
-                            and b_ms > owner["start_ms"]):
-                        check["clip"] = dict(start_ms=a_ms, end_ms=b_ms)
+                clip = _difference_clip(times, owner, (i, j), (own_start, own_end), start_ms, limit_ms)
+                if clip:
+                    check["clip"] = clip
             yield owners[i], check
 
 

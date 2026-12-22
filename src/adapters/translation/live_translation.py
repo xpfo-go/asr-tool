@@ -176,6 +176,39 @@ class LiveTranslation:
         self.pending.clear()
         self.changed.notify_all()
 
+    def _handle_response(self, response):
+        """Apply one message while holding the worker condition."""
+        if not isinstance(response, tuple) or not response:
+            self._worker_failed()
+            return False
+        kind = response[0]
+        if kind == 'ready' and len(response) == 1 and not self.ready:
+            self.ready = True
+            self._send_next()
+        elif (kind in ('result', 'error') and len(response) == 3 and
+              isinstance(response[2], str) and response[2] and self.active and
+              response[1] == self.active[0]):
+            _, event = self.active
+            self.active = None
+            self.last_duration = time.monotonic() - self.dispatched_at
+            if event is not None and self._current(event):
+                if time.monotonic() - event['_received_at'] >= self.request_timeout:
+                    self._error(event, 'translation_timeout')
+                elif kind == 'result':
+                    if event['type'] != 'final':
+                        self.translations[event['utterance_id']] = (event['text'], response[2])
+                        while len(self.translations) > self.pending_limit:
+                            self.translations.popitem(last=False)
+                    self._publish(event, response[2])
+                else:
+                    self._error(event, response[2])
+            self._send_next()
+            self.changed.notify_all()
+        else:
+            self._worker_failed()
+            return False
+        return True
+
     def _read_worker(self):
         connection = self.connection
         try:
@@ -222,34 +255,7 @@ class LiveTranslation:
                 with self.changed:
                     if self.closed or connection is not self.connection:
                         return
-                    if not isinstance(response, tuple) or not response:
-                        self._worker_failed()
-                        return
-                    kind = response[0]
-                    if kind == 'ready' and len(response) == 1 and not self.ready:
-                        self.ready = True
-                        self._send_next()
-                    elif (kind in ('result', 'error') and len(response) == 3 and
-                          isinstance(response[2], str) and response[2] and self.active and
-                          response[1] == self.active[0]):
-                        _, event = self.active
-                        self.active = None
-                        self.last_duration = time.monotonic() - self.dispatched_at
-                        if event is not None and self._current(event):
-                            if time.monotonic() - event['_received_at'] >= self.request_timeout:
-                                self._error(event, 'translation_timeout')
-                            elif kind == 'result':
-                                if event['type'] != 'final':
-                                    self.translations[event['utterance_id']] = (event['text'], response[2])
-                                    while len(self.translations) > self.pending_limit:
-                                        self.translations.popitem(last=False)
-                                self._publish(event, response[2])
-                            else:
-                                self._error(event, response[2])
-                        self._send_next()
-                        self.changed.notify_all()
-                    else:
-                        self._worker_failed()
+                    if not self._handle_response(response):
                         return
         except (EOFError, OSError):
             with self.changed:
@@ -471,6 +477,22 @@ def read_source(line):
     return event
 
 
+def _read_source_events(translator):
+    end = {'type': 'run_end', 'status': 'failed', 'error': 'source_interrupted'}
+    for line in sys.stdin.buffer:
+        try:
+            event = read_source(line)
+        except (ValueError, RecursionError):
+            if line.endswith(b'\n'):
+                end['error'] = 'source_invalid_event'
+            break
+        if event.get('type') == 'run_end':
+            end = event
+            break
+        translator.accept(event)
+    return end
+
+
 def main():
     parser = argparse.ArgumentParser(description='Add experimental local translation candidates to live ASR JSONL')
     parser.add_argument('--direction', choices=('en-zh', 'zh-en', 'both'), required=True)
@@ -517,18 +539,7 @@ def main():
 
         previous_sigterm = signal.signal(signal.SIGTERM, terminate)
         try:
-            end = {'type': 'run_end', 'status': 'failed', 'error': 'source_interrupted'}
-            for line in sys.stdin.buffer:
-                try:
-                    event = read_source(line)
-                except (ValueError, RecursionError):
-                    if line.endswith(b'\n'):
-                        end['error'] = 'source_invalid_event'
-                    break
-                if event.get('type') == 'run_end':
-                    end = event
-                    break
-                translator.accept(event)
+            end = _read_source_events(translator)
         finally:
             translator.close()
             signal.signal(signal.SIGTERM, previous_sigterm)

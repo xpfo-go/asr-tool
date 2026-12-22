@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import wave
 
 from draft_archive import fingerprint, letters
