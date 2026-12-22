@@ -14,10 +14,11 @@ import psutil
 from macos_web_input import ROOT
 
 
-def replay(work, app, audio, profile):
+def replay(work, app, audio, profile, action):
     snapshot = work / "field.json"
     output = work / "result.txt"
-    fixture = subprocess.Popen([work / "GroupedInputFixture", snapshot])
+    driver = work / "GroupedInputFixture"
+    fixture = subprocess.Popen([driver, snapshot, "--" + action, app.resolve()])
     try:
         for _ in range(100):
             if fixture.poll() is not None:
@@ -34,9 +35,12 @@ def replay(work, app, audio, profile):
                "--replay-output", output]
         if profile != "default":
             cmd.append("--qwen-review" if profile == "qwen" else "--x-asr")
+        if action != "complete":
+            cmd.append("--replay-realtime")
         with subprocess.Popen(cmd, env=env) as proc:
             root = psutil.Process(proc.pid)
             models = {}
+            requested = None
             deadline = time.monotonic() + 75
             try:
                 while proc.poll() is None:
@@ -52,12 +56,27 @@ def replay(work, app, audio, profile):
                                     models[worker] = "reviewer"
                     except psutil.NoSuchProcess:
                         pass
+                    if action in ("quit", "crash") and requested is None:
+                        current = json.loads(snapshot.read_text())
+                        if current["text"] != initial["text"] and current["pid"] == fixture.pid:
+                            assert current["front"], "Test editor lost focus before interruption"
+                            requested = time.monotonic()
+                            deadline = requested + 10
+                            if action == "quit":
+                                if proc.poll() is not None or not root.is_running():
+                                    raise RuntimeError("App exited before the quit request")
+                                signal = work / "request"
+                                signal.write_text(str(proc.pid))
+                                signal.replace(str(snapshot) + ".quit")
+                            else:
+                                helper, = [p for p in root.children() if models.get(p) == "helper"]
+                                helper.kill()
                     time.sleep(.05)
             finally:
                 if proc.poll() is None:
                     proc.kill()
             exited = time.monotonic()
-            if proc.returncode:
+            if proc.returncode != (1 if action == "crash" else 0):
                 raise RuntimeError(f"App exited with {proc.returncode}")
             if "helper" not in models.values() or (profile == "qwen" and "reviewer" not in models.values()):
                 raise AssertionError("Expected model processes were not observed")
@@ -68,18 +87,41 @@ def replay(work, app, audio, profile):
             release = time.monotonic() - exited
         time.sleep(.15)
         final = json.loads(snapshot.read_text())
+        if action == "quit":
+            # Let AppKit finish the quit request without forcing either app to the front.
+            until = time.monotonic() + 1
+            while (not final["front"] or not final["requestedQuit"]) and time.monotonic() < until:
+                time.sleep(.05)
+                final = json.loads(snapshot.read_text())
+            assert final["requestedQuit"], "App did not receive a quit request from the fixture"
+        assert final["pid"] == fixture.pid
+        assert not final["inactiveWrite"], "Editor reported a text change without foreground focus"
+        assert final["front"], "Test editor lost foreground focus"
+        assert final["clipboardChanges"] == initial["clipboardChanges"]
+        if action in ("quit", "crash"):
+            assert requested is not None and not output.exists()
+            assert final["text"].startswith("前缀🙂 ") and final["text"].endswith(" 后缀")
+            assert final["text"] != initial["text"]
+            print(json.dumps(dict(profile=profile, action=action, exit_seconds=round(exited - requested, 3),
+                                  observed_seconds_after_exit=round(release, 3))))
+            return
         stats = json.loads(Path(str(output) + ".diagnostics.json").read_text())
         text = output.read_text()
         assert stats["audio_source"] == "replay" and stats["process_id"] == proc.pid
-        assert stats["input_attached"] == stats["input_updated"] == 1 and stats["panel_shown"] == 0
+        assert stats["input_attached"] == 1 and stats["panel_shown"] == 0
+        if action == "takeover":
+            assert final["text"] == "前缀🙂 自己改写 后缀" and final["selection"] == 5 and not final["length"]
+            assert stats["input_interrupted"] and stats["input_detach_reason"] == "document_changed"
+            assert not text and not stats["requests"]
+            print(json.dumps(dict(profile=profile, action=action, reason=stats["input_detach_reason"])))
+            return
+        assert stats["input_updated"] == 1
         if profile == "x-asr":
             assert stats["x_asr"] and stats["final_streaming_final"] > 0
         else:
             assert not stats["x_asr"] and bool(stats["qwen_review"]) == (profile == "qwen")
             assert stats.get("final_local_audio_review", 0) + stats.get("final_correction_rejected", 0) > 0
         assert stats["requests"] == 0 and stats["input_write_count"] > 0
-        assert final["pid"] == fixture.pid and final["front"]
-        assert final["clipboardChanges"] == initial["clipboardChanges"]
         assert text.strip() and final["text"] == initial["text"].replace("[填入]", text)
         assert final["length"] == 0 and final["selection"] == 5 + len(text.encode("utf-16-le")) // 2
         print(json.dumps(dict(profile=profile, writes=stats["input_write_count"], models=len(models),
@@ -97,6 +139,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", type=Path)
     parser.add_argument("--profile", choices=("default", "qwen", "x-asr"), default="default")
+    parser.add_argument("--action", choices=("complete", "takeover", "quit", "crash"), default="complete",
+                        help="After first input, edit the draft, request normal app exit, or kill its helper")
     args = parser.parse_args()
     with wave.open(str(args.audio)) as wav:
         if wav.getparams()[:3] != (1, 2, 16000) or wav.getnframes() > 16000 * 60:
@@ -106,4 +150,5 @@ if __name__ == "__main__":
         folder = Path(directory)
         subprocess.run(["swiftc", ROOT / "Tests/Fixtures/GroupedInputFixture.swift",
                         "-o", folder / "GroupedInputFixture"], check=True)
-        replay(folder, build / "ASR Dictation.app/Contents/MacOS/ASRDictation", args.audio.resolve(), args.profile)
+        replay(folder, build / "ASR Dictation.app/Contents/MacOS/ASRDictation", args.audio.resolve(),
+               args.profile, args.action)

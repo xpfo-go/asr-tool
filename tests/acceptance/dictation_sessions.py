@@ -45,12 +45,13 @@ def check_events(events, ready, duration):
     return finals
 
 
-async def exercise(binary, audio, rounds, realtime, recover):
+async def exercise(binary, audio, rounds, realtime, recover, default):
     with wave.open(str(audio)) as wav:
         if wav.getparams()[:3] != (1, 2, 16000):
             raise ValueError("Use 16 kHz mono PCM16")
         duration = wav.getnframes() / 16000
-    options = ["--qwen-review"] if recover else ["--x-asr"]
+    options = ["--qwen-review"] if recover else [] if default else ["--x-asr"]
+    expected = "bilingual" if recover else "dictation" if default else "x-asr"
     if realtime:
         options.append("--replay-realtime")
     proc = await asyncio.create_subprocess_exec(
@@ -62,7 +63,7 @@ async def exercise(binary, audio, rounds, realtime, recover):
     try:
         for i in range(rounds):
             ready, = await receive(proc, "ready", 90)
-            if ready["profile"] != ("bilingual" if recover else "x-asr"):
+            if ready["profile"] != expected:
                 raise AssertionError("Unexpected profile")
             if recover:
                 worker = reviewer(helper)
@@ -78,10 +79,12 @@ async def exercise(binary, audio, rounds, realtime, recover):
                     raise AssertionError("Healthy reviewer restarted")
             started = time.monotonic()
             await send(proc, "START")
-            events = await receive(proc, "run_end", duration * 2 + 60)
-            elapsed = time.monotonic() - started
-            if realtime and elapsed < duration - .05:
+            events = await receive(proc, "capture_stopped", duration * 2 + 60)
+            stopped = time.monotonic()
+            if realtime and stopped - started < duration - .05:
                 raise AssertionError("Replay finished before the last audio packet")
+            events += await receive(proc, "run_end", 30)
+            finished = time.monotonic()
             finals = check_events(events, ready, duration)
             reasons = Counter(e["reason"] for e in finals.values())
             if recover:
@@ -99,7 +102,8 @@ async def exercise(binary, audio, rounds, realtime, recover):
                 if previous is not None and text != previous:
                     raise AssertionError("Output changed across identical sessions")
                 previous = text
-            print(json.dumps(dict(round=i+1, seconds=round(elapsed, 3), finals=len(finals),
+            print(json.dumps(dict(round=i+1, seconds=round(finished - started, 3),
+                                  drain_seconds=round(finished - stopped, 3), finals=len(finals),
                                   rss=helper.memory_info().rss, reasons=reasons)), flush=True)
         await receive(proc, "ready", 90)
         started = time.monotonic()
@@ -121,7 +125,9 @@ if __name__ == "__main__":
     parser.add_argument("audio", type=Path)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--realtime", action="store_true")
-    parser.add_argument("--recover", action="store_true", help="Interrupt and recover a dedicated Qwen child")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--recover", action="store_true", help="Interrupt and recover a dedicated Qwen child")
+    mode.add_argument("--default", action="store_true", help="Run Zipformer and Whisper instead of X-ASR")
     args = parser.parse_args()
     if args.rounds < 2:
         parser.error("Use at least two sessions")
