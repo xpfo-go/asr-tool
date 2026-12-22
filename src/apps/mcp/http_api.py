@@ -44,6 +44,69 @@ class BearerAuth:
         await self.app(scope, receive, send)
 
 
+def _submission_handler(call, tasks):
+    async def submit(request):
+        if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+            return JSONResponse({"error": "Expected application/json"}, 415)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 4096:
+                return JSONResponse({"error": "Submission too large"}, 413)
+            raw.extend(chunk)
+        try:
+            submission = Submission.model_validate_json(raw)
+        except ValidationError:
+            message = "Expected recording_id and optional mode, language, check_facts, check_speakers"
+            return JSONResponse({"error": message}, 400)
+        if submission.recording_id not in tasks.recordings:
+            return JSONResponse({"error": "Unknown recording_id"}, 404)
+        return await call("submit_file_task", dict(submission.arguments(),
+                          request_id=request.headers.get("idempotency-key")), 202)
+    return submit
+
+
+def _endpoint(call, tasks, tool, *, paged=False):
+    async def handle(request):
+        arguments = dict(request.path_params)
+        if "task_id" in arguments and arguments["task_id"] not in tasks.task_ids:
+            return JSONResponse({"error": "Unknown task_id"}, 404)
+        if tool == "retry_file_task":
+            arguments["request_id"] = request.headers.get("idempotency-key")
+            return await call(tool, arguments, 202)
+        if tool == "read_file_task_subtitles":
+            fmt = request.query_params.get("format", "srt")
+            if (fmt not in ("vtt", "srt") or set(request.query_params) - {"format"}
+                    or len(request.query_params.multi_items()) > 1):
+                return JSONResponse({"error": "Expected srt or vtt"}, 400)
+            arguments["format"] = fmt
+        if tool in {"read_file_task_audio", "read_transcript_audio"}:
+            query = request.query_params
+            context = query.get("include_context", "false")
+            try:
+                if (not query.get("recording_id") or len(query) != len(query.multi_items())
+                        or set(query) - {"recording_id", "paragraph_id", "include_context", "fact_index"}):
+                    raise ValueError
+                paragraph = int(query["paragraph_id"])
+                fact = int(query["fact_index"]) if "fact_index" in query else None
+                if (paragraph < 0 or context not in ("true", "false")
+                        or (fact is not None and (fact < 0 or context == "true"))):
+                    raise ValueError
+                arguments.update(recording_id=query["recording_id"], paragraph_id=paragraph,
+                                 include_context=context == "true", fact_index=fact)
+            except (KeyError, ValueError):
+                return JSONResponse({"error": "Invalid recording, paragraph or context options"}, 400)
+        if paged:
+            try:
+                start = int(request.query_params.get("start", "0"))
+                if start < 0:
+                    raise ValueError
+            except ValueError:
+                return JSONResponse({"error": "Expected nonnegative start"}, 400)
+            arguments.update(start=start, query=request.query_params.get("query"))
+        return await call(tool, arguments)
+    return handle
+
+
 def create_app(server, tasks, token, has_recordings, has_documents):
     # The server owns the workers. A stateless MCP request ends before its ASR task does.
     mcp_app = server.streamable_http_app()
@@ -69,63 +132,8 @@ def create_app(server, tasks, token, has_recordings, has_documents):
             return JSONResponse({"error": str(error)}, 409, headers=headers)
         return JSONResponse(result, status, headers=headers)
 
-    async def submit(request):
-        if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
-            return JSONResponse({"error": "Expected application/json"}, 415)
-        raw = bytearray()
-        async for chunk in request.stream():
-            if len(raw) + len(chunk) > 4096:
-                return JSONResponse({"error": "Submission too large"}, 413)
-            raw.extend(chunk)
-        try:
-            submission = Submission.model_validate_json(raw)
-        except ValidationError:
-            return JSONResponse({"error": "Expected recording_id and optional mode, language, check_facts, check_speakers"}, 400)
-        if submission.recording_id not in tasks.recordings:
-            return JSONResponse({"error": "Unknown recording_id"}, 404)
-        return await call("submit_file_task", dict(submission.arguments(),
-                          request_id=request.headers.get("idempotency-key")), 202)
-
     def endpoint(tool, *, paged=False):
-        async def handle(request):
-            arguments = dict(request.path_params)
-            if "task_id" in arguments and arguments["task_id"] not in tasks.task_ids:
-                return JSONResponse({"error": "Unknown task_id"}, 404)
-            if tool == "retry_file_task":
-                arguments["request_id"] = request.headers.get("idempotency-key")
-                return await call(tool, arguments, 202)
-            if tool == "read_file_task_subtitles":
-                fmt = request.query_params.get("format", "srt")
-                if (fmt not in ("vtt", "srt") or set(request.query_params) - {"format"}
-                        or len(request.query_params.multi_items()) > 1):
-                    return JSONResponse({"error": "Expected srt or vtt"}, 400)
-                arguments["format"] = fmt
-            if tool in {"read_file_task_audio", "read_transcript_audio"}:
-                query = request.query_params
-                context = query.get("include_context", "false")
-                try:
-                    if (not query.get("recording_id") or len(query) != len(query.multi_items())
-                            or set(query) - {"recording_id", "paragraph_id", "include_context", "fact_index"}):
-                        raise ValueError
-                    paragraph = int(query["paragraph_id"])
-                    fact = int(query["fact_index"]) if "fact_index" in query else None
-                    if (paragraph < 0 or context not in ("true", "false")
-                            or (fact is not None and (fact < 0 or context == "true"))):
-                        raise ValueError
-                    arguments.update(recording_id=query["recording_id"], paragraph_id=paragraph,
-                                     include_context=context == "true", fact_index=fact)
-                except (KeyError, ValueError):
-                    return JSONResponse({"error": "Invalid recording, paragraph or context options"}, 400)
-            if paged:
-                try:
-                    start = int(request.query_params.get("start", "0"))
-                    if start < 0:
-                        raise ValueError
-                except ValueError:
-                    return JSONResponse({"error": "Expected nonnegative start"}, 400)
-                arguments.update(start=start, query=request.query_params.get("query"))
-            return await call(tool, arguments)
-        return handle
+        return _endpoint(call, tasks, tool, paged=paged)
 
     routes = [
         Route("/v1/transcripts", endpoint("list_transcripts")),
@@ -137,7 +145,7 @@ def create_app(server, tasks, token, has_recordings, has_documents):
         routes.append(Route("/v1/transcripts/{document_id}/audio", endpoint("read_transcript_audio")))
     if tasks:
         if tasks.accepts_recordings:
-            routes.append(Route("/v1/tasks", submit, methods=["POST"]))
+            routes.append(Route("/v1/tasks", _submission_handler(call, tasks), methods=["POST"]))
             routes.append(Route("/v1/tasks/{task_id}/audio", endpoint("read_file_task_audio")))
         routes.extend([
             Route("/v1/tasks/{task_id}", endpoint("file_task_status")),

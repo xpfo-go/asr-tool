@@ -7,7 +7,6 @@ import math
 import os
 from pathlib import Path
 import plistlib
-import sys
 from typing import Annotated, Literal
 from xml.parsers.expat import ExpatError
 
@@ -318,68 +317,117 @@ def transcript_page(document_id: str, transcript: IndexedTranscript, start: int,
                           next_paragraph=following[0].id if following else None)
 
 
+def _add_submission_tool(server, tasks, write_local):
+    @server.tool(annotations=write_local)
+    async def submit_file_task(
+        recording_id: str, *, speakers: bool | None = None, prompt: str = "", language: str | None = None,
+        qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False,
+        check_speakers: bool = False, request_id: str | None = None
+    ) -> TaskStatus:
+        """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
+        Reuse request_id for the same submission after a lost response in this session.
+        Apple Silicon defaults to Qwen. Linux supports native Whisper only.
+        Use qwen_meeting=true for Qwen speaker labels.
+        A prompt, speakers=true alone or qwen=false selects Whisper (speakers on by default).
+        Explicit Qwen modes require an empty prompt and support auto/zh/en.
+        If a Qwen task omits language, it defaults to zh for Mandarin-led office recordings.
+        Pass language=auto explicitly for English-led or unknown speech. Auto can translate Mandarin
+        in mixed audio. Avoid zh for long English turns.
+        With qwen only, zh-en checks English windows for lost Mandarin (slower, experimental).
+        Optional check_facts adds a second local ASR for number, unit, limit, negation and
+        Chinese/English phrase disagreements.
+        Optional check_speakers adds a full MOSS review for Chinese Qwen meetings only.
+        Treat speaker_checks as unverified listening cues. Check warnings for skipped stages.
+        Review flagged paragraphs against audio. Neither version is verified.
+        Check speakers_available and verify uncertain claims against paragraph audio.
+        """
+        path = tasks.recording(recording_id)
+        options = ["-p", prompt] if prompt else []
+        if qwen_meeting:
+            if qwen or speakers is False or prompt or language not in (None, "auto", "en", "zh"):
+                raise ToolError("Qwen meeting requires speakers, no prompt and auto, zh or en.")
+            options.append("--qwen-meeting")
+        elif qwen:
+            if speakers or prompt or language not in (None, "auto", "en", "zh", "zh-en"):
+                raise ToolError("Qwen requires no speakers, an empty prompt and auto, zh, en or zh-en.")
+            options.append("--qwen")
+        elif qwen is False or speakers is True:
+            options.append("--whisper")
+        if check_facts:
+            if "--whisper" in options or prompt:
+                raise ToolError("check_facts requires a Qwen file task.")
+            options.append("--check-facts")
+        if check_speakers:
+            if not qwen_meeting or language not in (None, "zh"):
+                raise ToolError("check_speakers requires qwen_meeting with language zh.")
+            options.append("--check-speakers")
+        if speakers is False:
+            options.append("--no-speakers")
+        if language is not None:
+            options.extend(["-l", language])
+        return await tasks.start("run", str(path), *options, request_id=request_id)
+
+
+def _add_task_audio(server, tasks, read_only, playback):
+    @server.tool(annotations=read_only, structured_output=False)
+    async def read_file_task_audio(task_id: str, recording_id: str, paragraph_id: int,
+                                   include_context: bool = False, fact_index: int | None = None) -> list[AudioContent]:
+        """Read verified paragraph audio. Optionally include up to 1.5 s on each side
+        for listening only. Or pass a zero-based fact_index within this paragraph's
+        fact_checks when the item has a clip. It already includes context and may
+        contain other voices. Omit fact_index to hear the entire paragraph.
+        """
+        recording = tasks.recording(recording_id)
+        transcript = await tasks.call("result", task_id)
+        return [await playback.read(transcript, recording, paragraph_id, include_context, fact_index)]
+
+
+def _add_correction_tool(server, tasks, read_only, correction_helper):
+    @server.tool(annotations=read_only)
+    async def correct_file_task(task_id: str) -> CorrectedTranscript:
+        """Return a separate draft with optional local text correction. Use read_file_task for the raw result."""
+        raw = await tasks.call("result", task_id)
+        try:
+            original = Transcript.model_validate_json(raw)
+        except ValidationError as error:
+            raise ToolError("The native task result is not a readable transcript.") from error
+        if original.source is None:
+            raise ToolError("Missing recording fingerprint. Use read_file_task for the original.")
+        process = await asyncio.create_subprocess_exec(
+            correction_helper, "--correct-transcript", stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            output, _ = await asyncio.wait_for(process.communicate(raw), timeout=120)
+        except asyncio.TimeoutError as error:
+            raise ToolError("Local correction timed out. The original is available via read_file_task.") from error
+        finally:
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
+                await process.wait()
+        if process.returncode:
+            raise ToolError("Local correction failed. The original is available via read_file_task.")
+        try:
+            draft = Transcript.model_validate_json(output)
+        except ValidationError as error:
+            raise ToolError("Invalid correction. Use read_file_task for the original.") from error
+        # The helper may edit text, never the source, attribution, playback or review evidence.
+        editable = {"correction_fallback": True, "paragraphs": {"__all__": {"text"}}}
+        if original.model_dump(exclude=editable) != draft.model_dump(exclude=editable):
+            raise ToolError("Correction changed transcript metadata. Use read_file_task for the original.")
+        changed = [p.id for p, q in zip(original.paragraphs, draft.paragraphs, strict=True)
+                   if p.text != q.text]
+        return CorrectedTranscript(**draft.model_dump(), original_document_id=hashlib.sha256(raw).hexdigest(),
+                                   changed_paragraph_ids=changed)
+
+
 def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations,
                    correction_helper: Path | None, playback: ParagraphPlayback):
     write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
     if tasks.accepts_recordings:
-        @server.tool(annotations=write_local)
-        async def submit_file_task(
-            recording_id: str, speakers: bool | None = None, prompt: str = "", language: str | None = None,
-            qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False,
-            check_speakers: bool = False, request_id: str | None = None
-        ) -> TaskStatus:
-            """Pass just recording_id for a Mandarin-led draft without speakers on Apple Silicon.
-            Reuse request_id for the same submission after a lost response in this session.
-            Apple Silicon defaults to Qwen. Linux supports native Whisper only. Use qwen_meeting=true for Qwen speaker labels.
-            A prompt, speakers=true alone or qwen=false selects Whisper (speakers on by default).
-            Explicit Qwen modes require an empty prompt and support auto/zh/en.
-            If a Qwen task omits language, it defaults to zh for Mandarin-led office recordings.
-            Pass language=auto explicitly for English-led or unknown speech. Auto can translate Mandarin
-            in mixed audio. Avoid zh for long English turns.
-            With qwen only, zh-en checks English windows for lost Mandarin (slower, experimental).
-            Optional check_facts adds a second local ASR for number, unit, limit, negation and Chinese/English phrase disagreements.
-            Optional check_speakers adds a full MOSS review for Chinese Qwen meetings only.
-            Treat speaker_checks as unverified listening cues. Check warnings for skipped stages.
-            Review flagged paragraphs against audio. Neither version is verified.
-            Check speakers_available and verify uncertain claims against paragraph audio.
-            """
-            path = tasks.recording(recording_id)
-            options = ["-p", prompt] if prompt else []
-            if qwen_meeting:
-                if qwen or speakers is False or prompt or language not in (None, "auto", "en", "zh"):
-                    raise ToolError("Qwen meeting requires speakers, no prompt and auto, zh or en.")
-                options.append("--qwen-meeting")
-            elif qwen:
-                if speakers or prompt or language not in (None, "auto", "en", "zh", "zh-en"):
-                    raise ToolError("Qwen requires no speakers, an empty prompt and auto, zh, en or zh-en.")
-                options.append("--qwen")
-            elif qwen is False or speakers is True:
-                options.append("--whisper")
-            if check_facts:
-                if "--whisper" in options or prompt:
-                    raise ToolError("check_facts requires a Qwen file task.")
-                options.append("--check-facts")
-            if check_speakers:
-                if not qwen_meeting or language not in (None, "zh"):
-                    raise ToolError("check_speakers requires qwen_meeting with language zh.")
-                options.append("--check-speakers")
-            if speakers is False:
-                options.append("--no-speakers")
-            if language is not None:
-                options.extend(["-l", language])
-            return await tasks.start("run", str(path), *options, request_id=request_id)
-
-        @server.tool(annotations=read_only, structured_output=False)
-        async def read_file_task_audio(task_id: str, recording_id: str, paragraph_id: int,
-                                       include_context: bool = False, fact_index: int | None = None) -> list[AudioContent]:
-            """Read verified paragraph audio. Optionally include up to 1.5 s on each side
-            for listening only. Or pass a zero-based fact_index within this paragraph's
-            fact_checks when the item has a clip. It already includes context and may
-            contain other voices. Omit fact_index to hear the entire paragraph.
-            """
-            recording = tasks.recording(recording_id)
-            transcript = await tasks.call("result", task_id)
-            return [await playback.read(transcript, recording, paragraph_id, include_context, fact_index)]
+        _add_submission_tool(server, tasks, write_local)
+        _add_task_audio(server, tasks, read_only, playback)
 
     @server.tool(annotations=read_only)
     async def file_task_status(task_id: str) -> TaskStatus:
@@ -410,7 +458,8 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         a possible match from ID minus one. Check both clips. Never infer shared attribution.
         Keep query and pass next_paragraph as start for more hits. No hit cannot rule out speech.
         Pass a flagged ID as start or use read_file_task_audio. Alternatives are unverified.
-        language_replacements shows previous automatic text for whole windows on this page. Cite only delivered paragraphs.
+        language_replacements shows previous automatic text for whole windows on this page.
+        Cite only delivered paragraphs.
         speaker_hint and speaker_checks are listening cues only. Never use candidates as attribution.
         """
         nonlocal last_document
@@ -430,46 +479,10 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
         return SubtitleDocument(format=format, content=raw.decode("utf-8"))
 
     if correction_helper:
-        @server.tool(annotations=read_only)
-        async def correct_file_task(task_id: str) -> CorrectedTranscript:
-            """Return a separate draft with optional local text correction. Use read_file_task for the raw result."""
-            raw = await tasks.call("result", task_id)
-            try:
-                original = Transcript.model_validate_json(raw)
-            except ValidationError as error:
-                raise ToolError("The native task result is not a readable transcript.") from error
-            if original.source is None:
-                raise ToolError("Missing recording fingerprint. Use read_file_task for the original.")
-            process = await asyncio.create_subprocess_exec(
-                correction_helper, "--correct-transcript", stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            )
-            try:
-                output, _ = await asyncio.wait_for(process.communicate(raw), timeout=120)
-            except asyncio.TimeoutError as error:
-                raise ToolError("Local correction timed out. The original is available via read_file_task.") from error
-            finally:
-                if process.returncode is None:
-                    with suppress(ProcessLookupError):
-                        process.kill()
-                    await process.wait()
-            if process.returncode:
-                raise ToolError("Local correction failed. The original is available via read_file_task.")
-            try:
-                draft = Transcript.model_validate_json(output)
-            except ValidationError as error:
-                raise ToolError("Invalid correction. Use read_file_task for the original.") from error
-            # The helper may edit text, never the source, attribution, playback or review evidence.
-            editable = {"correction_fallback": True, "paragraphs": {"__all__": {"text"}}}
-            if original.model_dump(exclude=editable) != draft.model_dump(exclude=editable):
-                raise ToolError("Correction changed transcript metadata. Use read_file_task for the original.")
-            changed = [p.id for p, q in zip(original.paragraphs, draft.paragraphs, strict=True)
-                       if p.text != q.text]
-            return CorrectedTranscript(**draft.model_dump(), original_document_id=hashlib.sha256(raw).hexdigest(),
-                                       changed_paragraph_ids=changed)
+        _add_correction_tool(server, tasks, read_only, correction_helper)
 
 
-def main():
+def _parse_options():
     entry = os.environ.pop("ASR_AGENT_ENTRY", "")
     command = f"asr-tool {entry}" if entry in ("mcp", "serve") else None
     parser = argparse.ArgumentParser(
@@ -480,14 +493,18 @@ def main():
     parser.add_argument("transcript", type=Path, nargs="*", help="CLI JSON or desktop .asr.json")
     parser.add_argument("--http", action="store_true",
                         help=argparse.SUPPRESS if command else "serve MCP at /mcp and JSON at /v1 on loopback")
-    parser.add_argument("--port", type=int, help=argparse.SUPPRESS if entry == "mcp" else "HTTP port (default 8765). Set ASR_HTTP_TOKEN first")
+    parser.add_argument("--port", type=int,
+                        help=argparse.SUPPRESS if entry == "mcp" else
+                        "HTTP port (default 8765). Set ASR_HTTP_TOKEN first")
     parser.add_argument("--read-only", action="store_true", help="only read saved transcripts and matching audio")
-    parser.add_argument("--asr", type=Path, help=argparse.SUPPRESS if command else "path to the asr-tool executable for tasks")
+    parser.add_argument("--asr", type=Path,
+                        help=argparse.SUPPRESS if command else "path to the asr-tool executable for tasks")
     parser.add_argument("--audio", type=Path, action="append", default=[],
                         help="authorize a recording for playback and optional task submission")
     parser.add_argument("--inbox", type=Path, help="authorize current and future media files directly in this folder")
     parser.add_argument("--task", action="append", default=[], help="authorize an existing task and its retries")
-    parser.add_argument("--correction-helper", type=Path, help="path to the macOS ASRDictation executable for local correction")
+    parser.add_argument("--correction-helper", type=Path,
+                        help="path to the macOS ASRDictation executable for local correction")
     args = parser.parse_args()
     token = os.environ.pop("ASR_HTTP_TOKEN", "")
     if args.http:
@@ -505,6 +522,10 @@ def main():
         parser.error("--inbox requires a local directory and enabled file tasks.")
     if not (args.transcript or args.audio or args.task or args.inbox):
         parser.error("Supply a transcript, --audio FILE, --inbox DIR or --task ID.")
+    return parser, args, token
+
+
+def _authorized_tasks(parser, args):
     tasks = None
     if not all(path.is_file() for path in args.audio):
         parser.error("--audio requires a regular local file.")
@@ -517,6 +538,10 @@ def main():
         if not all(TASK_ID.fullmatch(task_id) for task_id in args.task):
             parser.error("--task requires a native file task ID.")
         tasks = FileTasks(args.asr.resolve(), paths, args.task, args.inbox.resolve() if args.inbox else None)
+    return paths, tasks
+
+
+def _correction_helper(parser, args, tasks):
     correction_helper = args.correction_helper
     if correction_helper is not None:
         if tasks is None or not correction_helper.is_file() or not os.access(correction_helper, os.X_OK):
@@ -534,8 +559,12 @@ def main():
             if info.get("ASRFilesOnly") or "ASRFileDraftHome" in info:
                 parser.error("The file-only app cannot correct transcripts. Use the dictation app's "
                              "ASRDictation binary or omit --correction-helper.")
+    return correction_helper
+
+
+def _load_documents(parser, paths):
     documents: dict[str, tuple[TranscriptEntry, IndexedTranscript]] = {}
-    for path in args.transcript:
+    for path in paths:
         try:
             if not path.is_file():
                 parser.error(f"Expected a regular transcript file: {path}")
@@ -551,12 +580,10 @@ def main():
             TranscriptEntry(document_id=document_id, name=path.name, duration=transcript.duration,
                             paragraph_count=len(transcript.paragraphs)), transcript,
         ))
+    return documents
 
-    server = FastMCP("asr-tool", lifespan=tasks.lifespan if tasks and not args.http else None,
-                     stateless_http=args.http, json_response=args.http, host="127.0.0.1")
-    playback = ParagraphPlayback()
-    read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
+def _add_transcript_tools(server, documents, read_only):
     @server.tool(annotations=read_only)
     def list_transcripts() -> TranscriptListing:
         """List authorized transcript snapshots and their document IDs."""
@@ -569,7 +596,8 @@ def main():
         A reference consists of the document ID, paragraph ID, millisecond interval and source SHA-256.
         A missing source or a zero-length interval cannot be used for audio playback.
         overlap_paragraph_ids lists possible simultaneous speech across all pages.
-        language_replacements shows previous automatic text for whole windows on this page. Cite only delivered paragraphs.
+        language_replacements shows previous automatic text for whole windows on this page.
+        Cite only delivered paragraphs.
         speaker_hint and speaker_checks are listening cues only. Never use candidates as attribution.
         Optional query finds case-insensitive substrings in saved text. Spaces between English
         letters and nonnumeric Han characters are optional. A continuation completes
@@ -581,33 +609,35 @@ def main():
         _, transcript = documents[document_id]
         return transcript_page(document_id, transcript, start, query)
 
-    if paths or args.inbox:
-        def available():
-            return tasks.recordings if tasks else {str(i): path for i, path in enumerate(paths, 1)}
 
-        @server.tool(annotations=read_only)
-        async def list_recordings(include_sha256: bool = False) -> RecordingListing:
-            """List authorized recording IDs and names. For renamed or same-name files,
-            include_sha256 reads each authorized file to match a transcript's source.sha256.
-            Skip fingerprint_unavailable entries. Playback always verifies the file again.
-            """
-            entries = []
-            recordings = available()
-            for key, path in recordings.items():
-                entry = RecordingEntry(recording_id=key, name=path.name)
-                if include_sha256:
-                    try:
-                        recording = authorized_recording(recordings, key)
-                        entry.sha256 = await asyncio.to_thread(fingerprint, recording)
-                    except (OSError, ToolError):
-                        entry.fingerprint_unavailable = True
-                entries.append(entry)
-            return RecordingListing(recordings=entries)
+def _add_recording_tools(server, tasks, paths, documents, read_only, playback):
+    def available():
+        return tasks.recordings if tasks else {str(i): path for i, path in enumerate(paths, 1)}
 
-    if (paths or args.inbox) and documents:
+    @server.tool(annotations=read_only)
+    async def list_recordings(include_sha256: bool = False) -> RecordingListing:
+        """List authorized recording IDs and names. For renamed or same-name files,
+        include_sha256 reads each authorized file to match a transcript's source.sha256.
+        Skip fingerprint_unavailable entries. Playback always verifies the file again.
+        """
+        entries = []
+        recordings = available()
+        for key, path in recordings.items():
+            entry = RecordingEntry(recording_id=key, name=path.name)
+            if include_sha256:
+                try:
+                    recording = authorized_recording(recordings, key)
+                    entry.sha256 = await asyncio.to_thread(fingerprint, recording)
+                except (OSError, ToolError):
+                    entry.fingerprint_unavailable = True
+            entries.append(entry)
+        return RecordingListing(recordings=entries)
+
+    if documents:
         @server.tool(annotations=read_only, structured_output=False)
         async def read_transcript_audio(document_id: str, recording_id: str, paragraph_id: int,
-                                        include_context: bool = False, fact_index: int | None = None) -> list[AudioContent]:
+                                        include_context: bool = False,
+                                        fact_index: int | None = None) -> list[AudioContent]:
             """Listen to an authorized saved paragraph. Match the original by fingerprint.
             Use a zero-based fact_index for its disagreement clip or include_context for
             the paragraph with up to 1.5 s on either side. Other voices may be audible.
@@ -619,6 +649,19 @@ def main():
             return [await playback.read(snapshot.model_dump_json().encode(), recording,
                                         paragraph_id, include_context, fact_index)]
 
+
+def main():
+    parser, args, token = _parse_options()
+    paths, tasks = _authorized_tasks(parser, args)
+    correction_helper = _correction_helper(parser, args, tasks)
+    documents = _load_documents(parser, args.transcript)
+    server = FastMCP("asr-tool", lifespan=tasks.lifespan if tasks and not args.http else None,
+                     stateless_http=args.http, json_response=args.http, host="127.0.0.1")
+    playback = ParagraphPlayback()
+    read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+    _add_transcript_tools(server, documents, read_only)
+    if paths or args.inbox:
+        _add_recording_tools(server, tasks, paths, documents, read_only, playback)
     if tasks:
         add_task_tools(server, tasks, read_only, correction_helper, playback)
     if args.http:

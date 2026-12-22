@@ -10,7 +10,6 @@ import math
 import os
 from pathlib import Path
 import signal
-import sys
 import wave
 
 from mcp.server.fastmcp.exceptions import ToolError
@@ -35,7 +34,7 @@ class Window:
     start: int
     pcm: bytes
 
-    def covers(self, recording, digest, offset, duration, start, end):
+    def covers(self, recording, digest, offset, duration, *, start, end):
         return (recording == self.recording and digest == self.digest and offset == self.offset
                 and duration == self.duration and self.start <= start
                 and (end - self.start) * BYTES_PER_MS <= len(self.pcm))
@@ -83,13 +82,13 @@ class ParagraphPlayback:
         try:
             async with asyncio.timeout(60):
                 document = json.loads(raw)
-                digest, offset, start, end = paragraph_reference(document, paragraph_id, include_context=include_context,
-                                                        fact_index=fact_index)
+                digest, offset, start, end = paragraph_reference(
+                    document, paragraph_id, include_context=include_context, fact_index=fact_index)
                 if await asyncio.to_thread(fingerprint, recording) != digest:
                     raise ToolError("Original recording fingerprint does not match the transcript")
                 duration = document["duration"]
                 window = self.window
-                if window is None or not window.covers(recording, digest, offset, duration, start, end):
+                if window is None or not window.covers(recording, digest, offset, duration, start=start, end=end):
                     metadata = json.loads(await run_media(probe_command(recording)))
                     track = verify_audio_track(metadata, offset, duration)
                     # Retain at most a minute, and never enlarge a long request.
