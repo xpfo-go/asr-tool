@@ -4,13 +4,14 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 
-from adapters.model_sources.cache import cache_home, hub_cache, locked, lookup, offline, resolve
+from adapters.model_sources.cache import cache_home, hub_cache, inventory, locked, lookup, offline, resolve
 from domains.models.catalog import LOCATIONS, MODELS, PROFILES, required
 
 ROOT = Path(__file__).resolve().parent
@@ -40,10 +41,14 @@ def development_root():
     return None
 
 
-def mlx_runtime():
+def mlx_runtime_path():
     project = development_root()
     parent = project / ".venv" if project else Path.home() / "Library/Application Support/asr-tool/runtimes"
-    runtime = parent / "mlx-0.32.5-audio-0.6.12"
+    return parent / "mlx-0.32.5-audio-0.6.12"
+
+
+def mlx_runtime():
+    runtime = mlx_runtime_path()
     python = runtime / "bin/python"
     if not python.is_file():
         if offline():
@@ -93,13 +98,61 @@ def resource_view():
     return (project / "build/cache/views" if project else cache_home() / "asr-tool/views") / digest
 
 
+def inspect_installation(profiles, keys, *, doctor):
+    report = inventory({key: MODELS[key] for key in keys})
+    tools = {name: bool(shutil.which(name)) for name in ("uv", "ffmpeg", "ffprobe", "curl")}
+    runtime = "not_required"
+    if set(keys) & {"qwen", "live-qwen", "cohere-2-q8"}:
+        python = mlx_runtime_path() / "bin/python"
+        if sys.platform != "darwin" or platform.machine() != "arm64":
+            runtime = "unsupported"
+        elif not python.is_file():
+            runtime = "missing"
+        elif not doctor:
+            runtime = "present"
+        else:
+            try:
+                check = subprocess.run([python, "-I", "-B", "-c",
+                                        "import mlx.core, mlx_audio; from importlib.metadata import version; "
+                                        "assert version('mlx')=='0.32.5' and version('mlx-audio')=='0.6.12'"],
+                                       timeout=20, capture_output=True)
+                runtime = "ready" if check.returncode == 0 else "broken"
+            except (OSError, subprocess.TimeoutExpired):
+                runtime = "broken"
+    actions = []
+    if runtime == "unsupported":
+        actions.append("Choose native on this platform. MLX requires Apple Silicon.")
+    if runtime == "broken":
+        actions.append("Check the pinned MLX environment at " + str(mlx_runtime_path()))
+    if runtime == "missing" and not tools["uv"]:
+        actions.append("Install uv for the MLX runtime.")
+    if report["space_shortfall"]:
+        actions.append("Free space on the affected cache volume before downloading.")
+    if runtime != "unsupported" and (report["missing_bytes"] or runtime == "missing"):
+        if offline():
+            actions.append("Allow network access for preparation or select an existing shared cache.")
+        actions.append("asr-tool models repair " + " ".join(profiles))
+    if not (tools["ffmpeg"] and tools["ffprobe"]):
+        actions.append("Install FFmpeg including ffprobe for media decoding and playback.")
+    report.update(profiles=profiles, offline=offline(), tools=tools, mlx=runtime, actions=actions,
+                  needs_download=bool(report["missing_bytes"] or runtime == "missing"))
+    if doctor:
+        report["ready"] = not actions
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if doctor and actions:
+        raise SystemExit(3)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["list", "status", "verify", "path", "clean", "download", "ensure"])
+    parser.add_argument("action", choices=["list", "status", "verify", "path", "clean", "download", "ensure",
+                                            "doctor", "plan", "repair"])
     parser.add_argument("profiles", nargs="*")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--offline", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
+    if args.dry_run and args.action not in {"clean", "download", "ensure", "repair", "plan"}:
+        parser.error("--dry-run requires clean, download, ensure, repair or plan")
     if args.offline:
         os.environ["ASR_OFFLINE"] = "1"
     cache = cache_home() / "asr-tool"
@@ -117,7 +170,15 @@ def main():
     if args.action == "list":
         print(json.dumps(PROFILES, indent=2))
         return
-    keys = required(args.profiles or (["basic"] if args.action in ("download", "ensure") else list(MODELS)))
+    profiles = args.profiles or ["basic"]
+    if args.action == "doctor" and not args.profiles:
+        apple = sys.platform == "darwin" and platform.machine() == "arm64"
+        profiles = ["transcription" if apple else "native"]
+    if args.action in ("status", "verify") and not args.profiles:
+        profiles = list(MODELS)
+    keys = required(profiles)
+    if args.dry_run or args.action in ("plan", "doctor"):
+        return inspect_installation(profiles, keys, doctor=args.action == "doctor")
     if args.action in ("status", "verify"):
         missing = []
         for key in keys:

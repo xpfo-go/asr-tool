@@ -1,6 +1,8 @@
 """No weight downloads or machine-specific paths in this suite."""
 
 import hashlib
+import json
+import subprocess
 import os
 from pathlib import Path
 import sys
@@ -48,6 +50,39 @@ class ResourceCacheTests(unittest.TestCase):
         path.write_bytes(b"x" * len(self.payload))
         self.assertFalse(cache.valid(path, self.model["files"][self.name], self.stamps))
         self.assertEqual(cache.lookup(self.model, self.name), self.store / self.sha / self.name)
+
+    def test_inventory_distinguishes_absent_damaged_and_verified_without_writes(self):
+        models = {"demo": self.model}
+        def inspect():
+            return cache.inventory(models)["weights"]["demo"]
+        self.assertEqual(inspect()["missing"], [self.name])
+        self.assertFalse(self.root.exists())
+        path = self.put(next(cache.candidates(self.model, self.name)), b"x" * len(self.payload))
+        self.assertEqual(inspect()["invalid"], [self.name])
+        self.put(path)
+        self.assertTrue(inspect()["ready"])
+        self.assertFalse((self.root / "asr-tool").exists())
+
+    def test_inventory_sums_missing_bytes_on_shared_volume(self):
+        external = dict(url="https://example.com/file", files={"file": [5, "a" * 64]})
+        with patch.object(cache.shutil, "disk_usage") as space:
+            space.return_value.free = len(self.payload)
+            report = cache.inventory(dict(hub=self.model, external=external))
+        self.assertTrue(report["space_shortfall"])
+        self.assertEqual(len(report["volumes"]), 1)
+        self.assertEqual(report["missing_bytes"], len(self.payload) + 5)
+
+    def test_dry_run_is_read_only_even_with_flags_before_profile(self):
+        command = [sys.executable, "-B", Path(__file__).resolve().parents[2] / "src/modelctl.py"]
+        for args in (["download", "--dry-run", "transcription"], ["repair", "qwen", "--dry-run"],
+                     ["plan", "qwen"], ["ensure", "qwen", "--dry-run"], ["doctor", "qwen"]):
+            result = subprocess.run([*command, *args], capture_output=True)
+            self.assertEqual(result.returncode, 3 if args[0] == "doctor" else 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["offline"])
+            self.assertGreater(report["missing_bytes"], 0)
+            self.assertFalse(report["weights"]["qwen"]["ready"])
+            self.assertFalse(self.root.exists())
 
     def test_offline_missing_and_corrupt_stop_before_network(self):
         self.put(next(cache.candidates(self.model, self.name)), b"wrong")

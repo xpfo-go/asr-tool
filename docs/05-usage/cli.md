@@ -73,6 +73,9 @@ MCP 的 `read_transcript` 和 [HTTP](http.md) 的 `GET /v1/transcripts/{document
 首次使用会联网下载缺少的文件。桌面版、CLI、MCP 按同一份[登记表](../../src/domains/models/registry/models.json)校验文件大小和 SHA-256。离线前先下载所需功能，再检查模型和 Python 依赖。
 
 ```bash
+asr-tool doctor
+asr-tool doctor meeting native
+asr-tool models download --dry-run meeting native
 asr-tool models path
 asr-tool models list
 asr-tool models status
@@ -80,6 +83,10 @@ asr-tool models download transcription
 asr-tool models verify transcription
 ASR_OFFLINE=1 asr-tool models ensure transcription --offline
 ```
+
+先跑 `asr-tool doctor`，Apple Silicon 默认检查文件转写，其他平台检查原生模式。输出 JSON，`ready` 表示选定权重、所需 MLX 运行时和 FFmpeg 工具就绪。缺件时退出码为 3，按 `actions` 排查。此命令不会执行推理。会议加事实核对请检查 `meeting native`。
+
+`models plan meeting` 与 `models download --dry-run meeting` 只读检查共享缓存。查看 `missing`、`invalid` 和按磁盘汇总的 `missing_bytes`。缺失字节按最终权重计算，下载压缩包、临时文件和 Python 环境还需额外空间。`models repair meeting` 会复用校验通过的文件，补齐缺件并更新当前版本的链接。修复前可加 `--dry-run` 预览。
 
 | 功能 | 传给 `models download` 的名称 |
 | --- | --- |

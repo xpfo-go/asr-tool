@@ -379,6 +379,7 @@ void configure_path(const char* key, const std::filesystem::path& value) {
 
 int run_model_command(int argc, char* argv[]) {
     std::vector<std::filesystem::path> args;
+    if (std::string(argv[1]) == "doctor") args.emplace_back("doctor");
     for (int i = 2; i < argc; ++i) args.emplace_back(argv[i]);
     if (args.empty()) args.emplace_back("list");
     return invoke_models(args);

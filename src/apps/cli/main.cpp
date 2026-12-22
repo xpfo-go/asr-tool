@@ -105,7 +105,8 @@ void print_help(const char* prog) {
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
                   "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
-                  "  models list|status|download|verify|path|clean --dry-run\n"
+                  "  doctor [功能]             检查本机模型与运行环境，输出 JSON\n"
+                  "  models list|status|plan|download|repair|verify|path|clean --dry-run\n"
                   "  --prepare-models          准备基础模型，缺失时自动下载\n"
                   "  -h, --help                显示帮助\n"
                   "  --version                 显示版本\n",
@@ -320,7 +321,8 @@ int run_live(const std::string& output_path, const std::string& language,
 }  // namespace
 
 int main(int argc, char* argv[]) try {
-    if (argc >= 2 && std::string_view(argv[1]) == "models") return run_model_command(argc, argv);
+    if (argc >= 2 && (std::string_view(argv[1]) == "models" || std::string_view(argv[1]) == "doctor"))
+        return run_model_command(argc, argv);
 #ifdef __APPLE__
     if (argc >= 2 && (std::string_view(argv[1]) == "mcp" || std::string_view(argv[1]) == "serve"))
         return launch_agent(argc, argv);
