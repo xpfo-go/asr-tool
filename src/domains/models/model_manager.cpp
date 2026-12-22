@@ -74,6 +74,25 @@ std::filesystem::path get_model_cache_dir(
     return p;
 }
 
+#if defined(_WIN32)
+// The CLI may itself be running under a pipe (Agent, installer or CTest).
+// Give the child inheritable copies without changing the caller's handles.
+HANDLE child_stream(DWORD stream, bool quiet) {
+    if (!quiet) {
+        HANDLE source = GetStdHandle(stream);
+        if (source && source != INVALID_HANDLE_VALUE) {
+            HANDLE copy = nullptr;
+            if (DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &copy,
+                                0, TRUE, DUPLICATE_SAME_ACCESS)) return copy;
+            return INVALID_HANDLE_VALUE;
+        }
+    }
+    SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
+    return CreateFileW(L"NUL", stream == STD_INPUT_HANDLE ? GENERIC_READ : GENERIC_WRITE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, 0, nullptr);
+}
+#endif
+
 int run_command(const std::vector<std::filesystem::path>& arguments, bool quiet = false) {
 #if defined(_WIN32)
     std::wstring command;
@@ -94,18 +113,17 @@ int run_command(const std::vector<std::filesystem::path>& arguments, bool quiet 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process = {};
-    SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
-    HANDLE null_file = INVALID_HANDLE_VALUE;
-    if (quiet) {
-        null_file = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, 0, nullptr);
-        if (null_file == INVALID_HANDLE_VALUE) return -1;
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = startup.hStdOutput = startup.hStdError = null_file;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = child_stream(STD_INPUT_HANDLE, quiet);
+    startup.hStdOutput = child_stream(STD_OUTPUT_HANDLE, quiet);
+    startup.hStdError = child_stream(STD_ERROR_HANDLE, quiet);
+    const bool valid = startup.hStdInput != INVALID_HANDLE_VALUE &&
+        startup.hStdOutput != INVALID_HANDLE_VALUE && startup.hStdError != INVALID_HANDLE_VALUE;
+    const bool created = valid && CreateProcessW(nullptr, command.data(), nullptr, nullptr,
+        TRUE, GetConsoleWindow() ? 0 : CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+    for (HANDLE handle : {startup.hStdInput, startup.hStdOutput, startup.hStdError}) {
+        if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     }
-    const BOOL created = CreateProcessW(nullptr, command.data(), nullptr, nullptr,
-        quiet ? TRUE : FALSE, GetConsoleWindow() ? 0 : CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
-    if (null_file != INVALID_HANDLE_VALUE) CloseHandle(null_file);
     if (!created) return -1;
     const DWORD waited = WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 1;

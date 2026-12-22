@@ -63,8 +63,14 @@ def package(build, output):
         def run(*args):
             return subprocess.check_output([binary, *args], cwd=check, env=env, encoding="utf-8")
 
-        if run("--version").strip() != f"asr-tool {version}" or "native-meeting" not in run("models", "list"):
-            raise ValueError("Version or model registry mismatch")
+        actual = run("--version").strip()
+        if actual != f"asr-tool {version}":
+            raise ValueError(f"Expected asr-tool {version}, got {actual!r}")
+        profiles = run("models", "list")
+        if not profiles.strip():
+            raise ValueError("models list returned no output")
+        if "native-meeting" not in json.loads(profiles):
+            raise ValueError("Missing native-meeting in model registry")
         if not any(d["backend"] == "cpu" and d["ready"] for d in json.loads(run("hardware"))["devices"]):
             raise ValueError("CPU backend unavailable")
         (prefix / artifact.name).replace(artifact)

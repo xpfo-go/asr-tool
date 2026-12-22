@@ -1,6 +1,9 @@
 find_package(Threads REQUIRED)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME cli_model_output COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/cli_model_output.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
+    set_tests_properties(cli_model_output PROPERTIES TIMEOUT 30)
     # This suite spawns a fresh Python process for each simulated translation
     # worker. Keep the individual delivery deadlines separate from the suite budget.
     add_test(NAME live_translation COMMAND "${Python3_EXECUTABLE}" -u
