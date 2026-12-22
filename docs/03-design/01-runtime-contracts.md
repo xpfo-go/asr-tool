@@ -197,6 +197,7 @@ Qwen 文件任务读取 MP4 容器（含 M4A）的 AAC 时，先验证完整解�
 | --- | --- |
 | App → 引擎 stdin | 每行一条 `START`、`STOP` 或 `QUIT`。辅助进程在空闲时等待开始指令，完成一轮后准备下一轮。关闭 stdin 也能结束 |
 | 引擎 stdout → App | 每行一个 UTF-8 JSON 对象。`ready`、`run_start`、`capture_stopped`、`run_end`、`error` 表示进程或会话进展。转写事件复用 CLI 的 utterance 字段。候选已跑通严格 JSONL 回放。 [实测](../04-testing/03-acceptance-records.md) |
+| 桌面听写启动 | 引擎就绪后发送 `START`。10 秒内未收到 `run_start`，App 报告启动超时并退出本次引擎。计时不含模型下载、加载和等待系统授权。收到确认或切换引擎时撤销本次超时，已开始的长录音不受影响 |
 | 桌面运行时 | `ready` 和 `run_start` 报告 `profile`、`selection_reason`、`sentence_endpoints`、`stream_engine`、`stream_backend`、`review_engine` 和 `review_backend`。同一轮内不换模型。无复核时使用 `none`，未报告实际设备的旧 Qwen 工作进程标为 `unknown` |
 | 桌面听写结束检查 | 桌面引擎在 `run_end.utterance_count` 发布本轮发言最大编号，编号从 1 连续递增，包含空定稿，无发言时为 0。App 接受乱序完成，旧版本号不得解除较新预览的待定状态，每个编号只计一次。仍有未定稿、编号不全、明确失败或结束前意外收到下一轮就绪信号时，保留已收到的文字供核对，停止自动交付。旧版引擎未给出总数时仅核对收到的发言。CLI 与桌面引擎使用相同的计数规则。[回归](../04-testing/records/01-2026-12-21.md#2026-12-21-桌面听写定稿完整性) |
 | 桌面与 CLI 的 X-ASR 连续听写 | `provisional` 与对应的原稿 `final` 可带 `join_previous: true`，缺省为 false。标点或模型标明的英文续写片段可以省去前面的换行。仅在两段编号相邻、均有文字且两段均未被纠错改写时应用。保留原有事件顺序、分段 ID、原文、音频范围和独立纠错任务。旧版客户端可忽略该字段 |

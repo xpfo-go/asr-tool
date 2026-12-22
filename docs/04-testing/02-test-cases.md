@@ -99,16 +99,23 @@ b=$(tools/dev path)
 py=(.venv/lab-*/bin/python)
 short=datasets/cases/fleurs-cmn-17-replay-dev/audio.wav
 mixed=datasets/cases/ascend-spk12-ses1-mixed-dev/audio.wav
+"${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$short" --default --rounds 30
 "${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$mixed" --rounds 6
 "${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$mixed" --rounds 2 --realtime
 "${py[0]}" -B tests/acceptance/dictation_sessions.py "$b/asr_desktop_service" "$short" --rounds 3 --realtime --recover
 python3 -B tests/acceptance/macos_web_input.py
 for mode in default qwen x-asr; do
-  "${py[0]}" -B tests/acceptance/macos_app_dictation.py "$short" --profile "$mode" || exit 1
+  for action in quit crash takeover complete; do
+    "${py[0]}" -B tests/acceptance/macos_app_dictation.py "$short" --profile "$mode" --action "$action" || exit 1
+  done
 done
 ```
 
-`--recover` 只中断本次测试服务创建的 Qwen 复核进程。检查本轮保留原稿、下一轮恢复、随后复用和退出释放。App 测试只向自己启动的 AppKit 输入框写入，核对前后缀、选区、光标、剪贴板及退出后的子进程。WebKit 测试补充焦点转移、光标移动和手动编辑。上述测试使用文件回放。麦克风和物理快捷键另按 DCT-01、DCT-02 验收。
+`--default` 连续运行 Zipformer 和 Whisper。`drain_seconds` 从测试端收到 `capture_stopped` 计到 `run_end`，只覆盖引擎收尾。`--recover` 只中断本次测试服务创建的 Qwen 复核进程。检查本轮保留原稿、下一轮恢复、随后复用和退出释放。
+
+App 测试只向自己启动的 AppKit 输入框写入，核对前后缀、选区、光标、剪贴板及退出后的子进程。`quit` 在首批文字落入选区后请求 App 正常退出。`crash` 只结束本次 App 自己启动的引擎。两者都要保留已写的文字和前后缀，不能生成完成稿。`takeover` 在原位改写，验证迟到结果没有覆盖编辑。`complete` 重新启动并完整交付。
+
+WebKit 测试补充焦点转移、光标移动和手动编辑。上述测试使用文件回放。麦克风和物理快捷键另按 DCT-01、DCT-02 验收。
 
 ## 真实 macOS 操作
 
