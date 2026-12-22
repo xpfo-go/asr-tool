@@ -62,7 +62,21 @@ python3 -B tests/integration/test_extract_paragraph.py
 uv run --with mcp==1.26.0 python -B tests/integration/mcp_stdio_test.py
 ```
 
-[文件版回放](../05-usage/macOS.md#构建本机文件版)使用公开录音和独立任务目录。[GitHub 构建](../../.github/workflows/ci-build-all.yml)分别准备三平台 CLI 压缩包和 macOS 桌面压缩包。对应版本的 main 构建通过后，[发布流程](../../.github/workflows/release-from-artifacts.yml)只准备草稿和校验清单。公开发布前核对平台实测、签名、公证、许可证及随包说明。
+[文件版回放](../05-usage/macOS.md#构建本机文件版)使用公开录音和独立任务目录。
+
+## 版本发布
+
+在 Apple Silicon Mac 上从仓库根目录执行以下命令，生成桌面包和独立 CLI。桌面包默认使用本地签名。替换版本号时同步更新 CMake、应用版本、打包路径和版本说明。
+
+```bash
+tools/dev package --output build/releases/v3.2.0
+python3 tools/packaging/package-cli.py "$(tools/dev path)" build/releases/v3.2.0-assets
+ditto -c -k --keepParent build/releases/v3.2.0 build/releases/v3.2.0-assets/asr-desktop-macos-arm64.zip
+```
+
+[GitHub CI](../../.github/workflows/ci-build-all.yml)在 PR、推送到 `main` 或 `release/**`、手动运行时检查文档、安装脚本和评测，构建并测试三平台 CLI 和 macOS 桌面包。Linux 和 Windows 的 PR 构建使用 CPU，其余构建包含 CUDA 插件。打包后从解压目录检查版本、模型清单和 CPU 后端。
+
+推送 `v*` 标签才会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签须与 CMake 版本一致，指向已合入 `main` 的提交，并有对应的版本说明，如 [v3.2.0](../releases/v3.2.0.md)。工作流对标签提交重新运行 CI，将同一次构建的压缩包、源码归档、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。重复运行可更新草稿，已公开的版本保持原样。
 
 ## 验证 Agent 入口
 

@@ -40,7 +40,7 @@ asr-tool 把录音和视频转成可检索、可回听的稿件。你可以在�
 | Windows · x86-64 | 文件 CLI、Skill、[托盘听写原型](docs/05-usage/platforms.md#windows-听写预览) | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
 | Linux · x86-64、ARM64 | CLI、Skill、[MCP 和 HTTP 服务](docs/05-usage/platforms.md#linux-服务) | Whisper 可用 NVIDIA CUDA，未检测到可用 GPU 后端时选 CPU |
 
-开发版已在 Ubuntu 24.04 ARM64 容器中用 CPU 验证任务提交、取消、重试和跨入口查稿。Windows 托盘原型已交叉编译，待实机验证。运行 `asr-tool hardware` 查看本机可初始化的 Whisper 后端。
+已在 Ubuntu 24.04 ARM64 容器中用 CPU 验证任务提交、取消、重试和跨入口查稿。Windows 托盘原型可从源码独立构建。运行 `asr-tool hardware` 查看本机可初始化的 Whisper 后端。
 
 同一批录音可以通过 [Benchmark 适配器](docs/04-testing/benchmark/quickstart.md#对比推理引擎)比较模型、推理引擎和设备。macOS 听写提供可选的[自动选择模式](docs/05-usage/macOS.md#中英混说原稿听写)，目前仅在[已测的 M2 Pro 10 核、16 GB 配置](docs/07-research/experiments/30-hardware.md)上按可用内存、声学热词和回放结果选择流式方案。
 
@@ -58,7 +58,7 @@ asr-tool 把录音和视频转成可检索、可回听的稿件。你可以在�
 
 文件版使用 Qwen3-ASR 1.7B 8-bit、60 秒独立窗口、温度 0，中文和混说用 `zh`，英文用 `auto`。关闭文字纠错、说话人分析和额外复核。388 段正文按序合并并去掉空白后，与识别原稿一致。
 
-字错率（CER）和词错率（WER）按组累计删除、插入和替换次数，再除以原始参考稿的总字数或词数，越低越好。混说只覆盖 3 名说话人，单看其中的英文，839 个参考词的 WER 为 **24.31%**。这些公开片段已用于选型，独立验收仍待完成。
+字错率（CER）和词错率（WER）按组累计删除、插入和替换次数，再除以原始参考稿的总字数或词数，越低越好。混说只覆盖 3 名说话人，单看其中的英文，839 个参考词的 WER 为 **24.31%**。这些公开片段用于模型选型。
 
 ### 模型对比
 
@@ -104,7 +104,7 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## 快速开始
 
-Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的前两条命令转写文件。开发版的任务管理、MCP 和 HTTP 支持 macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务)。
+Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的前两条命令转写文件。3.2.0 的任务管理、MCP 和 HTTP 支持 macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务)。
 
 | 我想做什么 | 选择 | 模型什么时候加载 |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的�
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-**使用本分支的 3.2.0 开发版**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下面的 MCP 和 HTTP 示例使用本分支新入口，尚未随公开版发布。
+**从源码构建 [3.2.0](docs/releases/v3.2.0.md)**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下文的 MCP 和 HTTP 示例使用 3.2.0，运行 `asr-tool --version` 核对版本。
 
 ```bash
 brew install cmake ffmpeg uv
@@ -211,7 +211,7 @@ open "build/releases/v3.2.0/ASR 文件转写.app"
 
 选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，授权麦克风和辅助功能，按住右 Option 说话，松开定稿。
 
-听写默认用 Zipformer 实时出字，句末由 Whisper 复核。常规听写可连接 Ollama。开发版还支持 llama.cpp 和 MLX LM。X-ASR 默认只做内置整理，详见[同一批原稿的五档纠错对照](docs/07-research/experiments/29-runtime.md)。[macOS 操作指南](docs/05-usage/macOS.md) · [各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
+听写默认用 Zipformer 实时出字，句末由 Whisper 复核。常规听写可连接 Ollama、llama.cpp 或 MLX LM。X-ASR 默认只做内置整理，详见[同一批原稿的五档纠错对照](docs/07-research/experiments/29-runtime.md)。[macOS 操作指南](docs/05-usage/macOS.md) · [各入口的模型生命周期](docs/05-usage/agents.md#模型什么时候占用内存)
 
 ## 文档与贡献
 
