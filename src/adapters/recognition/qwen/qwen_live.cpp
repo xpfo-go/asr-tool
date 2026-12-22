@@ -111,8 +111,11 @@ QwenLive::QwenLive(bool english) {
     std::swap(channel_, channel.fd[0]);
     try {
         // Older installed workers ignore arguments and always force Chinese.
-        if (response(channel_, Clock::now() + 60s) != (english ? "ready-en" : "ready"))
-            throw std::runtime_error("Invalid reviewer handshake");
+        const std::string expected = english ? "ready-en" : "ready";
+        const auto greeting = response(channel_, Clock::now() + 60s);
+        if (greeting == expected + ":metal") backend_ = "metal";
+        else if (greeting == expected + ":cpu") backend_ = "cpu";
+        else if (greeting != expected) throw std::runtime_error("Invalid reviewer handshake");
     } catch (...) {
         close_worker(true);
         throw;

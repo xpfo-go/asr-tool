@@ -40,9 +40,6 @@ def main():
 
     staging = Path(sys.argv[sys.argv.index("-o") + 1]).parent
     progress("preparing", 0, 1)
-    import mlx.core as mx
-    # Limit reusable buffers in this process only. Active tensors are unaffected.
-    mx.set_cache_limit(256 * 1024**2)
     speaker_worker = bilingual_worker = None
     if sys.argv[-2] == "--bilingual-worker":
         bilingual_worker = Path(sys.argv[-1])

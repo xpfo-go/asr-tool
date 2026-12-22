@@ -35,6 +35,35 @@ MIN_TOKEN_BUDGET = 64
 MIN_RETRY_SECONDS = 4
 
 
+class QwenRuntime:
+    """One verified local MLX model per worker. File, replay and live share loading."""
+
+    def __init__(self, directory, digest, *, live=False, bounded_cache=True):
+        if digest not in MODEL_IDS or (live and digest != Q8_HASH):
+            raise ValueError("Unsupported Qwen weights for this task")
+        os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        import mlx.core as mx
+        from mlx_audio.stt.utils import load_model
+
+        self.mx = mx
+        if bounded_cache:
+            mx.set_cache_limit(256 * 1024**2)
+        started = time.monotonic()
+        self.model = load_model(str(directory))
+        mx.eval(self.model.parameters())
+        self.load_seconds = time.monotonic() - started
+        self.backend = "metal" if mx.default_device().type == mx.gpu else "cpu"
+
+    def decode(self, samples, window_seconds, max_tokens, **options):
+        if self.model is None:
+            raise RuntimeError("Qwen runtime has been released")
+        return decode_windows(self.model, samples, SAMPLE_RATE, window_seconds, max_tokens, self.mx.eval, **options)
+
+    def release(self):
+        self.model = None
+        self.mx.clear_cache()
+
+
 class IncompleteGeneration(ValueError):
     """No text from this attempt may be published."""
 
@@ -395,7 +424,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     import mlx.core as mx
-    from mlx_audio.stt.utils import load_audio, load_model
+    from mlx_audio.stt.utils import load_audio
 
     audio = None
     fixed_windows = not (args.pause_aware or args.longest_pause)
@@ -417,10 +446,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         if fixed_windows:
             audio = pcm
 
-    model_started = time.monotonic()
-    model = load_model(str(args.model_dir))
-    mx.eval(model.parameters())
-    model_load_seconds = time.monotonic() - model_started
+    runtime = QwenRuntime(args.model_dir, digest, bounded_cache=bool(progress))
+    model_load_seconds = runtime.load_seconds
 
     if audio is None:
         audio = load_audio(str(args.audio), sr=SAMPLE_RATE)
@@ -451,13 +478,13 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         from bilingual import review
 
         def decode(samples, **options):
-            return decode_windows(model, samples, SAMPLE_RATE, args.window_seconds, args.max_tokens,
-                                  mx.eval, checkpoint=checkpoint if samples is audio else None, **options)
+            return runtime.decode(samples, args.window_seconds, args.max_tokens,
+                                  checkpoint=checkpoint if samples is audio else None, **options)
 
         windows, checks, primary_text = review(bilingual_worker, audio, decode, progress,
                                                align=bool(args.align_model))
     else:
-        windows = decode_windows(model, audio, SAMPLE_RATE, args.window_seconds, args.max_tokens, mx.eval,
+        windows = runtime.decode(audio, args.window_seconds, args.max_tokens,
                                  pause_aware=args.pause_aware, longest_pause=args.longest_pause,
                                  language=None if args.language == "auto" else args.language, hotwords=terms,
                                  progress=progress, checkpoint=checkpoint)
@@ -468,6 +495,10 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         "model": model_id,
         "settings": {
             "backend": "mlx",
+            "engine": "qwen-mlx",
+            "requested_backend": "auto",
+            "selected_backend": runtime.backend,
+            "selection_reason": "mlx_default_device",
             "model_load_seconds": model_load_seconds,
             "elapsed_seconds": elapsed_seconds,
             "language": args.language,
@@ -491,7 +522,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         warm = []
         for _ in range(args.warm_runs):
             start = time.monotonic()
-            replay = decode_windows(model, audio, SAMPLE_RATE, args.window_seconds, args.max_tokens, mx.eval,
+            replay = runtime.decode(audio, args.window_seconds, args.max_tokens,
                                     pause_aware=args.pause_aware, longest_pause=args.longest_pause,
                                     language=None if args.language == "auto" else args.language, hotwords=terms)
             warm.append(time.monotonic() - start)
@@ -507,8 +538,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
     if terms:
         output["settings"]["vocabulary_sha256"] = hashlib.sha256(", ".join(terms).encode()).hexdigest()
     if args.align_model or fact_worker:
-        del model
-        mx.clear_cache()
+        runtime.release()
     if args.align_model:
         try:
             from forced_qwen import alignment_index, load_aligner
