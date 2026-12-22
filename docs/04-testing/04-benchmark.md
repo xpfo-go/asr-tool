@@ -1,6 +1,6 @@
 # Benchmark 方案
 
-先看 [3.1.0 评测快速开始](benchmark/quickstart.md)，选择模型、数据集或产品流程。下文保留专项实验和评分规则。
+先看 [评测快速开始](benchmark/quickstart.md)，选择模型、数据集或产品流程。下文保留专项实验和评分规则。
 
 [实测结果与模型对比](results.md) · [验收记录](03-acceptance-records.md)
 

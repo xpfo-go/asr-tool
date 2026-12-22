@@ -4,7 +4,7 @@
 
 ## 第一份稿件
 
-在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已经打包，也可以用 `build/releases/v3.2.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+macOS 和 Linux 支持保存任务。Windows 请使用[直接转写](#原生文件转写)。在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.2.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build
@@ -38,7 +38,7 @@ asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 
 ## 可选的中英混说离线原稿
 
-Apple Silicon 上直接传文件和 `task run` 共用模型选择。省略模型和语言时，使用 Qwen3-ASR 1.7B 8-bit、60 秒分窗、中文提示和时间对齐，默认不分析说话人。旧版已打包程序请显式使用 `task run FILE --qwen`。
+Apple Silicon 上直接传文件和 `task run` 共用模型选择。省略模型和语言时，使用 Qwen3-ASR 1.7B 8-bit、60 秒分窗、中文提示和时间对齐，默认不分析说话人。
 
 | 录音 | 选项 | 何时使用 |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ asr-tool task run datasets/meeting.m4a --meeting --review --progress
 
 对齐模型缺失或执行失败时，`alignment_unavailable` 表示按识别窗口回听，不能精确定位词语。重叠复核缺失时，`overlap_review_unavailable` 表示只使用已完成的声学分析。可用 `asr-tool doctor meeting native` 查缺件，补齐后重新运行。
 
-有了中文 `--qwen-meeting` 生成的 JSON 和原录音，可以让 OpenMOSS 再听一遍。适合需要核对插话、问答的会议。它会单独写一份带提示的稿件，原稿、段号、时间和发言人都保留。按五分钟一窗处理，长会议需要额外推理时间。使用含此功能的源码构建。
+有了中文 `--qwen-meeting` 生成的 JSON 和原录音，可以让 OpenMOSS 再听一遍。适合需要核对插话、问答的会议。它会单独写一份带提示的稿件，原稿、段号、时间和发言人都保留。按五分钟一窗处理，长会议需要额外推理时间。
 
 ```bash
 asr-tool models download meeting
@@ -111,7 +111,7 @@ ASR_OFFLINE=1 asr-tool models ensure transcription --offline
 
 `models path` 返回三个位置。`hub` 是 Hugging Face 缓存，优先级依次为 `HF_HUB_CACHE`、`HUGGINGFACE_HUB_CACHE`、`HF_HOME` 下的 hub 和默认缓存。`models` 存放其他来源的共享权重。`view` 是当前版本的运行脚本和模型链接。不同版本可以指向同一份权重。Finder 启动的应用通常读不到终端临时设置的环境变量。
 
-`ASR_OFFLINE=1` 或 `HF_HUB_OFFLINE=1` 会禁止模型下载，缺少文件时给出错误。需要全程离线时也请关闭[联网纠错](macOS.md#文字纠错)，提前准备 MCP 依赖。`asr-tool models clean --dry-run` 可以查看项目管理的共享文件。
+`ASR_OFFLINE=1` 或 `HF_HUB_OFFLINE=1` 会禁止模型下载，缺少文件时给出错误。离线使用前请提前准备 MCP 依赖。听写只用内置规则时，将[外部模型纠错](macOS.md#文字纠错)设为 `off`。`asr-tool models clean --dry-run` 可以查看项目管理的共享文件。
 
 ## Agent 访问
 
@@ -131,13 +131,14 @@ asr-tool mcp --audio datasets/meeting.m4a
 
 ## 原生文件转写
 
-直接传文件会在原音旁生成同名 TXT，重名时追加序号，不保存任务。指定 `-o` 时按扩展名选择格式，目标已存在会报错。Qwen 的 JSON 用 `paragraphs` 保存毫秒区间。需要原生 `segments` 或默认说话人分析时，使用 `--whisper`。
+直接传文件会在原音旁生成同名 TXT，重名时追加序号，不保存任务。指定 `-o` 时按扩展名选择格式，目标已存在会报错。Qwen 的 JSON 用 `paragraphs` 保存毫秒区间。在 Apple Silicon 上需要原生 `segments` 或默认说话人分析时，使用 `--whisper`。
 
 Apple Silicon 上，传入非空术语 `-p`、自定义模型目录 `-m`（仅直接转写）或其他 Whisper 支持的语言如 `-l ja` 时自动选择 Whisper。显式 Qwen 与这些选项冲突时会报错。Whisper 默认自动识别语言并分析说话人，`--no-speakers` 可关闭分析。其他平台的直接转写仍使用 Whisper。
 
 ```bash
+mkdir -p build/user-data
 asr-tool datasets/meeting.m4a -p "毛利率、EBITDA" -o build/user-data/native.json
-asr-tool datasets/video.mp4 --whisper --no-speakers -o build/user-data/video.vtt
+asr-tool datasets/video.mp4 --whisper-device auto --no-speakers -o build/user-data/video.vtt
 ```
 
 ### 查看设备和固定推理后端

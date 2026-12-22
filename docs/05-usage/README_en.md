@@ -22,7 +22,7 @@ On Windows (Git Bash) and Linux, use the public installer in step 1 and the firs
 
 ### 1. Codex and Claude Code Skills
 
-For the latest public CLI and Skill, run the installer, select your client and start a new session.
+For the latest public CLI and Skill, run the installer, select your client and start a new session. Check `asr-tool --version`. If it predates 3.2.0, build from source to follow the examples below.
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -66,7 +66,7 @@ Linux uses Whisper for saved tasks. Run `asr-tool task run datasets/meeting.m4a 
 
 On Apple Silicon, file transcription defaults to Qwen3-ASR 1.7B 8-bit with a Mandarin hint. Use `-l auto` for English or unknown speech, `--qwen-meeting` for speaker labels and `--whisper` for Whisper. The first command writes a text file. The second starts a saved task. Use its ID in the last command.
 
-Run `asr-tool doctor` to check your environment or `asr-tool models plan transcription` to estimate missing model data. After interruption, find the task with `asr-tool task list` and resume with `asr-tool task resume TASK_ID --progress`. For Mandarin meetings, add `--meeting --review` to the task command for optional speaker and fact checks. Inspect the JSON warnings before relying on the review.
+Run `asr-tool doctor` to check your environment or `asr-tool models plan transcription` to estimate missing model data. After interruption, find the task with `asr-tool task list` and resume with `asr-tool task resume TASK_ID --progress`. For Mandarin meetings on Apple Silicon, use `asr-tool task run datasets/meeting.m4a --meeting --review` for optional speaker and fact checks. Inspect the JSON warnings before relying on the review.
 
 ### 4. HTTP
 
@@ -107,7 +107,7 @@ On an M2 Pro with 16 GB of memory, the RC3.3 file pipeline used Qwen3-ASR 1.7B 8
 | ASCEND Mandarin and English | 11 | 10.82% CER |
 | CoVoST English reading | 6 | 4.50% WER |
 
-These recordings were used for development. See [benchmark details and model comparisons](../04-testing/results.md) and [3.0.0 verification](../04-testing/v3.0.0.md) for the separate release checks.
+These recordings were used for development. See [benchmark details and model comparisons](../04-testing/results.md) and [3.2.0 verification](../releases/v3.2.0.md#本机验证) for the separate release checks.
 
 ## License and credits
 

@@ -18,7 +18,7 @@
 | 当前项目的 Claude Code | `tools/dev skill claude` |
 | 当前项目的两个客户端 | `tools/dev skill codex claude` |
 
-如果要在多个项目使用，可以用当前源码里的 [安装脚本](../../install.sh) 安装 **GitHub 已发布版本**。脚本按发布标签获取 CLI 和 Skill，会检查 FFmpeg 和命令搜索路径。它不发布当前工作副本。下列命令任选一条。
+跨项目使用时，下载 [GitHub Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 中的 `install.sh`，在下载目录任选一条命令。脚本获取公开版的 CLI 和 Skill，检查 FFmpeg 和命令搜索路径。
 
 ```bash
 bash install.sh --codex
@@ -31,12 +31,12 @@ bash install.sh --cli-only
 
 ## 注册本机 MCP
 
-以下命令适用于3.2.0 macOS CLI。先准备 uv 和 FFmpeg。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
+以下命令适用于 macOS 和 [Linux](platforms.md#linux-服务) 上的 3.2.0 CLI。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
 
 **先确定允许读取的内容**。下面以一份录音为例，录音和文件夹需要已存在。执行前换成实际文件名。注册命令使用绝对路径，切换工作目录后仍可使用。
 
 ```bash
-asr="$(tools/dev path)/asr-tool"
+asr="$(command -v asr-tool)"
 "$asr" mcp --help
 audio="$PWD/datasets/会议.m4a"
 ```
@@ -55,7 +55,7 @@ claude mcp add --scope local --transport stdio asr -- "$asr" mcp --audio "$audio
 claude mcp get asr
 ```
 
-重开会话，请 Agent「调用 list_recordings，告诉我能看到哪些录音，先不转写」。能列出文件说明服务可用。模型会在第一次转写时自动准备。长录音可先用 `"$asr" models download transcription` 下载 Qwen 和对齐模型。
+重开会话，请 Agent「调用 list_recordings，告诉我能看到哪些录音，先不转写」。能列出文件说明服务可用。模型会在第一次转写时自动准备。要提前下载默认模型，Apple Silicon 用 `"$asr" models download transcription`，Linux 用 `"$asr" models download native-meeting`。
 
 ## 只读查稿和多文件授权
 

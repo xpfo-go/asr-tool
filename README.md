@@ -26,7 +26,7 @@ asr-tool 把录音和视频转成可检索、可回听的稿件。你可以在�
 - **从长录音找到原话。** 导入单声道或立体声录音、视频，导出文字、JSON 或字幕。会议模式可标注发言人和重叠发言，复核模式会标出两套识别结果中有分歧的数字、否定词和英文。
 - **人与 Agent 共用一份稿件。** 在命令行提交任务，由 MCP 查询进度、搜索段落、截取获授权的原音。中断后可按任务编号恢复，查稿无需重新识别。
 
-语音识别在运行引擎的设备上完成。各入口共用 Hugging Face 模型缓存，首次使用时下载缺少的权重。使用 Agent 时，客户端会收到所请求的文字或音频。[授权范围和模型生命周期](docs/05-usage/agents.md)
+语音识别在运行引擎的设备上完成。各入口共用[模型缓存](docs/05-usage/cli.md#模型)。来自 Hugging Face 的权重直接复用 Hub 缓存，首次使用时按需下载缺件。使用 Agent 时，客户端会收到所请求的文字或音频。[授权范围和模型生命周期](docs/05-usage/agents.md)
 
 **快速开始**　[Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-http-服务) · [macOS App](#5-macos-app)
 
@@ -104,7 +104,7 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## 快速开始
 
-Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的前两条命令转写文件。3.2.0 的任务管理、MCP 和 HTTP 支持 macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务)。
+以下示例使用 3.2.0。macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务) 支持任务管理、MCP 和 HTTP。Windows 用户可在 Git Bash 中安装 Skill 和 CLI，用第 3 节的前两条命令转写文件。
 
 | 我想做什么 | 选择 | 模型什么时候加载 |
 | --- | --- | --- |
@@ -116,13 +116,13 @@ Windows（Git Bash）和 Linux 可按第 1 节安装公开版，用第 3 节的�
 
 ### 1. 安装 Skill
 
-**使用 GitHub 公开版**，在终端运行安装脚本，选择 Codex 或 Claude Code。脚本同时安装共享 CLI。安装后重开终端和 Agent 会话。
+**使用 GitHub 公开版**，在终端运行安装脚本，选择 Codex 或 Claude Code。脚本同时安装共享 CLI。安装后重开终端和 Agent 会话。运行 `asr-tool --version` 核对版本。如果公开版低于 3.2.0，请按下方步骤从源码构建。
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-**从源码构建 [3.2.0](docs/releases/v3.2.0.md)**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。下文的 MCP 和 HTTP 示例使用 3.2.0，运行 `asr-tool --version` 核对版本。
+**从源码构建 [3.2.0](docs/releases/v3.2.0.md)**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。Linux 和 Windows 用户请看[各平台构建说明](docs/05-usage/platforms.md)。
 
 ```bash
 brew install cmake ffmpeg uv

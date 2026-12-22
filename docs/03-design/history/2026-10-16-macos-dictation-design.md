@@ -1,6 +1,6 @@
 # macOS Dictation
 
-> 历史资料。文中的路径和支持范围以当时为准，当前版本见 [3.0.0](../../releases/v3.0.0.md)。
+> 历史资料。文中的路径和支持范围以当时为准，使用方法见[文档索引](../../Index.md)。
 
 Implement the user's approved two-stage dictation flow as a native menu-bar app.
 ASR stays local. Optional user-configured remote text correction supersedes the

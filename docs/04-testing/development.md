@@ -66,7 +66,7 @@ uv run --with mcp==1.26.0 python -B tests/integration/mcp_stdio_test.py
 
 ## 版本发布
 
-在 Apple Silicon Mac 上从仓库根目录执行以下命令，生成桌面包和独立 CLI。桌面包默认使用本地签名。替换版本号时同步更新 CMake、应用版本、打包路径和版本说明。
+在 Apple Silicon Mac 上从仓库根目录执行以下命令，生成桌面包和独立 CLI。桌面包优先使用钥匙串中的 Apple Development 证书，找不到证书时使用临时签名。设置 `ASR_CODESIGN_IDENTITY=-` 可使用与 CI 相同的临时签名。替换版本号时同步更新 CMake、应用版本、打包路径和版本说明。
 
 ```bash
 tools/dev package --output build/releases/v3.2.0
