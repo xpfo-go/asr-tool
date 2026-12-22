@@ -27,6 +27,29 @@ int main() {
     hw.devices.push_back({Backend::Metal, "shared", 3, true, {}, {}});
     if (select_device(hw, "metal").index != 3) return 5;
     hw.available_bytes = 2ULL << 30;
+    if (select_mixed_dictation(hw, false, true).profile != LiveProfile::Dictation) return 16;
+    hw.threads = 10;
+    hw.memory_bytes = 16ULL << 30;
+    if (mixed_calibration(hw)) return 17;
+    hw.devices.back().name = "Apple M2 Pro";
+    if (!mixed_calibration(hw)) return 18;
+    auto untested = hw;
+    untested.memory_bytes = 32ULL << 30;
+    if (mixed_calibration(untested)) return 19;
+    untested = hw;
+    untested.devices.back().ready = false;
+    if (mixed_calibration(untested)) return 20;
+    untested = hw;
+    untested.threads = 12;
+    if (std::string_view(select_mixed_dictation(untested, false, true).reason) != "uncalibrated_hardware") return 21;
+    untested.available_bytes = (1748ULL << 20) - 1;
+    try { select_mixed_dictation(untested, false, true); return 22; }
+    catch (const std::runtime_error&) {}
+    untested.available_bytes = 1748ULL << 20;
+    if (select_mixed_dictation(untested, false, true).profile != LiveProfile::Dictation) return 23;
+    untested = hw;
+    untested.devices.back().backend = Backend::CoreML;
+    if (mixed_calibration(untested)) return 24;
     if (select_mixed_dictation(hw, false, true).profile != LiveProfile::XAsr) return 6;
     if (select_mixed_dictation(hw, true, true).profile != LiveProfile::Dictation) return 7;
     if (select_mixed_dictation(hw, false, false).profile != LiveProfile::Dictation) return 8;

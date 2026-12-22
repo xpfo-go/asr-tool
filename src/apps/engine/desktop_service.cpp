@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
             if (x_asr || qwen_review || !model_dir.empty() || mode != EndpointMode::Restart ||
                 level != PreviewLevel::Original)
                 throw std::invalid_argument("Adaptive mode cannot override an explicit profile");
-            const auto hardware = probe_whisper_hardware(false);
+            const auto hardware = probe_whisper_hardware();
             plan = select_mixed_dictation(hardware, !prompt.empty(), true);
             if (plan.profile == LiveProfile::XAsr) {
                 try {
