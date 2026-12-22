@@ -277,6 +277,44 @@ final class EngineServiceTests: XCTestCase {
         XCTAssertEqual(received, ["last", "failure"])
     }
 
+    func testUnacknowledgedStartRetiresHelperAndRetryCanKeepListening() async throws {
+        let executable = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: executable) }
+        try """
+        #!/bin/sh
+        echo '{"type":"ready"}'
+        read command
+        [ "$command" = START ] || exit 1
+        if [ "$2" = retry ]; then echo '{"type":"run_start"}'; fi
+        exec /bin/sleep 10
+        """.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let engine = EngineService(executable: executable, startTimeout: 0.4)
+        defer { engine.shutdown(immediately: true) }
+        let failed = expectation(description: "silent helper times out")
+        let started = expectation(description: "new helper confirms start")
+        let stale = expectation(description: "listening has no start deadline")
+        stale.isInverted = true
+        engine.onEvent = { [weak engine] event in
+            if event.type == "ready" { engine?.start() }
+            if event.type == "run_start" { started.fulfill() }
+        }
+        engine.onFailure = { message in
+            XCTAssertTrue(message.contains("超时"))
+            failed.fulfill()
+        }
+        engine.launch(terms: "")
+        await fulfillment(of: [failed], timeout: 3)
+        XCTAssertFalse(engine.running)
+        XCTAssertFalse(engine.ready)
+        engine.onFailure = { _ in stale.fulfill() }
+        engine.launch(terms: "retry")
+        await fulfillment(of: [started], timeout: 3)
+        await fulfillment(of: [stale], timeout: 0.6)
+        XCTAssertTrue(engine.running)
+        XCTAssertFalse(engine.ready)
+    }
+
     func testErrorRetiresStillRunningProcessBeforeClientRetries() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

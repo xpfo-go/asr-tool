@@ -385,8 +385,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         settings?.update(status: status, canPrepareModels: state == .idle && fileJob == nil
                          && modelPreparation == nil && replay == nil)
         let current: MenuStatus
-        if modelPreparation != nil || (state == .starting && !engineStarted) { current = .loading }
-        else if recording { current = .listening }
+        if modelPreparation != nil { current = .loading }
+        else if state == .starting { current = .starting }
+        else if state == .listening { current = .listening }
         else if state == .finishing { current = .finishing }
         else if engineProblem != nil { current = .failed }
         else if !engine.ready { current = .loading }
@@ -707,8 +708,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             } else { microphoneIndicator.hide() }
         } else {
             replayStats["panel_shown"] = 1
-            let waiting = state == .starting && !engine.ready
-            microphoneIndicator.show(text: waiting ? "正在准备模型…" : text, active: state == .listening)
+            let waiting = engineStarted || engine.ready ? "正在启动听写…" : "正在准备模型…"
+            microphoneIndicator.show(text: state == .starting ? waiting : text, active: state == .listening)
         }
         updateSettings()
     }

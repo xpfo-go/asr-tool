@@ -57,6 +57,16 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(next.key, .rightControl)
     }
 
+    func testPendingStartCanStopWithoutIndicatingActiveRecording() {
+        XCTAssertTrue(MenuStatus.starting.canStop)
+        XCTAssertTrue(MenuStatus.listening.canStop)
+        XCTAssertEqual(MenuStatus.starting.symbol, "ellipsis")
+        XCTAssertNotEqual(MenuStatus.starting.symbol, MenuStatus.listening.symbol)
+        for status in [MenuStatus.loading, .ready, .finishing, .permission, .failed] {
+            XCTAssertFalse(status.canStop)
+        }
+    }
+
     func testOnlyConfirmedNoFocusCanAutoCopy() {
         for reason in ["", "secure_input", "input_not_writable", "input_unavailable", "accessibility_denied",
                        "focus_changed", "user_input", "document_changed", "replacement_failed"] {

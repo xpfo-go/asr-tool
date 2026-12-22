@@ -6,11 +6,13 @@ final class StatusDot: NSView {
 }
 
 enum MenuStatus: Equatable {
-    case loading, ready, listening, finishing, permission, failed
+    case loading, ready, starting, listening, finishing, permission, failed
+    var canStop: Bool { self == .starting || self == .listening }
     var label: String {
         switch self {
         case .loading: return "正在加载模型"
         case .ready: return "模型已就绪"
+        case .starting: return "正在启动听写"
         case .listening: return "正在听写"
         case .finishing: return "正在定稿"
         case .permission: return "待授权"
@@ -27,7 +29,7 @@ enum MenuStatus: Equatable {
     }
     var symbol: String {
         switch self {
-        case .loading, .finishing: return "ellipsis"
+        case .loading, .starting, .finishing: return "ellipsis"
         default: return "waveform"
         }
     }
@@ -129,7 +131,7 @@ struct DictationMenuView: View {
     @ObservedObject var menu: DictationMenu
     @Environment(\.colorScheme) private var scheme
     @FocusState private var editing: Bool
-    private var busy: Bool { menu.status == .listening || menu.status == .finishing }
+    private var busy: Bool { menu.status.canStop || menu.status == .finishing }
     var body: some View {
         VStack(spacing: 0) {
             switch menu.page {
@@ -162,7 +164,7 @@ struct DictationMenuView: View {
                 MenuRow("lock", "打开权限设置…") { menu.perform(.authorize) }
             } else if menu.status == .failed {
                 MenuRow("arrow.clockwise", "重新加载模型") { menu.perform(.retry) }
-            } else if menu.status == .listening {
+            } else if menu.status.canStop {
                 MenuRow("stop.circle", "结束听写") { menu.perform(.stop) }
             }
             Group {

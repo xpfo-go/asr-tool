@@ -57,14 +57,17 @@ final class EngineService {
     private var process: Process?
     private var input: Pipe?
     private var generation = UUID()
+    private var pendingStart: UUID?
+    private let startTimeout: TimeInterval
     private var drainingAfterStopFailure = false
     private static let controlFailure = "听写控制通道已断开，请重试"
     private let executable: URL?
     private(set) var ready = false
     var running: Bool { process?.isRunning == true }
 
-    init(executable: URL? = nil) {
+    init(executable: URL? = nil, startTimeout: TimeInterval = 10) {
         self.executable = executable
+        self.startTimeout = startTimeout
     }
 
     static var qwenReviewInstalled: Bool {
@@ -166,7 +169,10 @@ final class EngineService {
                             return
                         }
                         if event.type == "ready" { self.ready = true }
-                        if event.type == "run_start" { self.ready = false }
+                        if event.type == "run_start" {
+                            self.pendingStart = nil
+                            self.ready = false
+                        }
                         if event.type == "error" { self.shutdown(immediately: true) }
                         self.onEvent?(event)
                     }
@@ -200,13 +206,23 @@ final class EngineService {
         onFailure?(problem)
     }
     func start() {
-        if !send("START") { fail(Self.controlFailure) }
+        guard send("START") else { fail(Self.controlFailure); return }
+        // The helper is already ready. This deadline covers opening the input,
+        // never the model download, warmup, or the length of a recording.
+        let token = UUID()
+        pendingStart = token
+        ready = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + startTimeout) { [weak self] in
+            guard let self, self.pendingStart == token else { return }
+            self.fail("听写启动超时，请重试")
+        }
     }
     // A false result requires the caller to suspend input writes immediately.
     // Keep the output reader alive until it has delivered any buffered text.
     func stop() -> Bool {
         guard !drainingAfterStopFailure else { return false }
         if send("STOP") { return true }
+        pendingStart = nil
         drainingAfterStopFailure = true
         ready = false
         if process?.isRunning == true { process?.terminate() }
@@ -227,6 +243,7 @@ final class EngineService {
     }
     func shutdown(immediately: Bool = false) {
         generation = UUID()
+        pendingStart = nil
         ready = false
         drainingAfterStopFailure = false
         if !immediately { _ = send("QUIT") }
