@@ -2,7 +2,7 @@
 
 [文件转写](#文件转写版) · [听写](#使用) · [导出字幕](#导出字幕) · [文字纠错](#文字纠错) · [接入 Agent](#共用本机文件版) · [构建](#构建)
 
-3.2.0 开发版需要 Apple Silicon 和 macOS 15 或更新版本。[从源码打包](../04-testing/development.md)后，在 `build/releases/v3.2.0/` 里选择一个应用。
+3.2.0 需要 Apple Silicon 和 macOS 15 或更新版本。[从源码打包](../04-testing/development.md)后，在 `build/releases/v3.2.0/` 里选择一个应用。
 
 | 想做什么 | 打开哪个应用 | 第一步 |
 | --- | --- | --- |
@@ -275,7 +275,7 @@ bash tools/setup/setup-overlap.sh "$view/qwen/venv" "$view/qwen/model" .venv/tor
 
 常规听写默认连接 Ollama，X-ASR 默认只做内置整理。如果本机 Ollama 已运行且备有 `gemma3:4b`，应用会向 `127.0.0.1:11434` 发送当前短句、有限的本轮上下文和热词，尝试进一步纠错。不会自动调用 Codex。服务未启动、超时或候选未通过检查时，保留本机已有结果。停录后最多等待纠错 1.8 秒。
 
-开发版可在启动应用或 MCP 纠错助手前设置 `ASR_LOCAL_CORRECTION_ENGINE`。只连接指定的本机服务，模型服务由使用者启动和关闭。可用 `ASR_LOCAL_CORRECTION_PORT` 和 `ASR_LOCAL_CORRECTION_MODEL` 覆盖端口和已加载的模型名。
+可在启动应用或 MCP 纠错助手前设置 `ASR_LOCAL_CORRECTION_ENGINE`。只连接指定的本机服务，模型服务由使用者启动和关闭。可用 `ASR_LOCAL_CORRECTION_PORT` 和 `ASR_LOCAL_CORRECTION_MODEL` 覆盖端口和已加载的模型名。
 
 | 取值 | 端口 | 默认模型名 |
 | --- | ---: | --- |

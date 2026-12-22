@@ -59,7 +59,7 @@ Apple Silicon 的 `--qwen` 使用[共享缓存](../05-usage/cli.md#模型)，首
 
 采纳复核时，CLI 任务 JSON 的 `speaker_review` 为 `spectral_1500ms`，`speaker_turns` 存复核后的单路发言区间，`initial_speaker_turns` 存首轮可重叠区间。两轮编号分别生成，不能直接对号。Agent 引用请使用最终 `paragraphs` 的编号、文字、时间和 `overlap`，重叠证据沿用首轮。不要根据单路区间推断不存在重叠。未采纳时不增加这两个诊断字段。
 
-安装版使用当前 macOS 用户的私有任务库。项目内的开发程序使用 `build/user-data/tasks/`。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。常驻执行待完成。 [实现](../../src/apps/cli/file_task_command.cpp)
+安装版使用当前 macOS 用户的私有任务库。项目内的开发程序使用 `build/user-data/tasks/`。测试可用 `ASR_TASK_DIRECTORY` 指定已有私有目录或一个尚未创建的绝对路径。当前一次执行一个文件任务，同时启动的第二个任务会提示忙碌。桌面、CLI 和 MCP 使用同一任务库。HTTP 服务持续监听，文件推理进程随任务结束而退出。[实现](../../src/apps/cli/file_task_command.cpp)
 
 Qwen 文件任务预检 MP4 容器族的单条 AAC 或 ALAC 音轨。FFmpeg 以 `-xerror` 写出单声道 16 kHz PCM16，目标是创建后即解除目录关联的本机临时文件。固定窗识别、对齐与复核按采样位置重读。仅这一临时文件约需 110 MiB/小时，其他阶段另计。解码失败、样本不完整或与已声明音轨长度不符时返回 `incomplete_audio`，不发布稿件。AAC 允许一个 1024 采样尾帧，长度比较另留 1 毫秒舍入余量。保留原音指纹校验。
 
@@ -154,7 +154,7 @@ macOS CLI 用 `asr-tool mcp` 启动 stdio，用 `asr-tool serve` 启动 [HTTP �
 先按[构建步骤](../04-testing/development.md)生成 macOS 文件版并准备模型。沿用上面的工作目录和 `uv`，替换 `args`。
 
 ```json
-["run", "--script", "src/agent.py", "--asr", "build/releases/v3.1.0/asr-file", "--audio", "datasets/meeting.wav"]
+["run", "--script", "src/agent.py", "--asr", "build/releases/v3.2.0/asr-file", "--audio", "datasets/meeting.wav"]
 ```
 
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。Qwen 任务省略 `language` 时默认 `zh`，英文为主或未知语言显式传 `"language":"auto"`，其他引擎省略语言时仍自动识别。无需说话人归属时可传 `"speakers":false`。
@@ -234,7 +234,7 @@ Qwen 文件任务读取 MP4 容器（含 M4A）的 AAC 时，先验证完整解�
 积压时优先翻译定稿。根据同方向上一次推理用时，先处理预计还能按时返回的最早一句。若都来不及，先尝试最新一句。跳过的句子仍在队列中等待，过期后明确报错。同一方向的译文也可能乱序返回，请按发言编号和版本匹配。单句过期后丢弃迟到译文，模型从派发起持续 2.5 秒无响应才触发推理超时重启。
 队列满且有候选译文等待时，新到的定稿任务可替换最早等待的候选。管道对该候选版本报告 `translation_queue_full`，保留原文，之后仍可处理这句的定稿版本。
 最终原文为空、复核文本非空且复核结果被拒绝时，管道输出 `translation_source_unavailable`，便于定位可能遗漏的语音区间。
-模型仅从本地加载。脚本位于仓库内，尚未包含在普通二进制安装中。译文质量及延迟尚未通过实时翻译验收。
+模型仅从本地加载。脚本保留在仓库内，CLI 包中的入口为 `asr-resources/live_translation.py`。
 管道中的 `Ctrl-C` 由上游实时识别处理，翻译进程继续读取剩余原文和结束事件，完成收尾后退出。
 上游提前关闭时，管道先交付仍能完成的译文，再输出失败的 `run_end`，错误码为 `source_interrupted`。上游明确报告失败时，管道保留该结束事件。两种情况退出码均为 1。
 

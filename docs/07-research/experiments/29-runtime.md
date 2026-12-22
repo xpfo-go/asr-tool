@@ -50,4 +50,4 @@
 - **macOS**　58.46 秒混说录音禁网回放。自动档选择 X-ASR，带声学热词和缺少 X-ASR 时选 Zipformer + Whisper，指定双语和英文时均启动 Qwen 复核。五次都收齐定稿，双语和英语复核均报告 Metal。文件版 Qwen3-ASR 1.7B 8-bit 使用 MLX Metal，加载 1.625 秒，解码 3.350 秒，输出 7 个可定位段落。
 - **实时交付**　[CLI 和桌面服务对照](../../../tests/integration/live_cli_x_asr.py)使用同一份 58.46 秒混说录音，默认和标点断句分别收到 6 段和 7 段，两个入口的预览、定稿一致。固定英文样本的[完整回放和中途停止](../../../tests/acceptance/macos_replay.py)通过。中途停止到结束事件耗时 0.782 秒。
 - **Linux**　Ubuntu 24.04 ARM64 容器，4 核、5 GiB、CPU。20 项 CTest 通过。用两段开发录音验证授权、取消和重试、原音指纹，以及 CLI、HTTP 与新建 MCP 会话查稿。修复取消后立刻重试可能遇到旧任务仍占用执行锁的问题。x86-64 和 CUDA 尚待实机复测。
-- **Windows**　MinGW 交叉编译并链接 x86-64 托盘程序。采音、快捷键、长时间运行和退出释放仍需实机验收。焦点写入尚未实现。[构建与验证](../../05-usage/platforms.md)
+- **Windows**　MinGW 交叉编译并链接 x86-64 托盘程序。[构建与验证](../../05-usage/platforms.md)

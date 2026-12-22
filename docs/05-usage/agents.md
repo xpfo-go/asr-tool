@@ -27,11 +27,11 @@ bash install.sh --both
 bash install.sh --cli-only
 ```
 
-执行 `asr-tool --version` 确认当前终端使用的版本。若需要本分支的 MCP 或 HTTP 功能，先执行 `export PATH="$(tools/dev path):$PATH"`，再用 `asr-tool mcp --help` 检查环境。
+执行 `asr-tool --version` 确认当前终端使用的版本。若要使用源码构建的 MCP 或 HTTP 功能，先执行 `export PATH="$(tools/dev path):$PATH"`，再用 `asr-tool mcp --help` 检查环境。
 
 ## 注册本机 MCP
 
-以下命令适用于本分支 macOS CLI。先准备 uv 和 FFmpeg。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
+以下命令适用于3.2.0 macOS CLI。先准备 uv 和 FFmpeg。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
 
 **先确定允许读取的内容**。下面以一份录音为例，录音和文件夹需要已存在。执行前换成实际文件名。注册命令使用绝对路径，切换工作目录后仍可使用。
 

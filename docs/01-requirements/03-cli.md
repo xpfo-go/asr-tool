@@ -58,7 +58,7 @@
 - Apple Silicon 的 ASR 默认使用 Metal。Core ML 构建用于开发对照。
   说话人分析目前使用 CPU，两个推理线程。
 - Linux/Windows 的 ASR 通过动态后端加载 CUDA，不能加载时使用 CPU。
-  本轮没有这些平台的运行验证，不能宣称已验证 NVIDIA 性能。
+  运行 `asr-tool hardware` 查看本机可用的后端。
 - 原始与增强 PCM 合计约每小时 440MiB，临时 WAV 约每小时 220MiB，此外还有模型、中间张量及聚类内存。
   内存随录音长度增长；临时文件在读取结束或异常时清理。
 - FFmpeg 是运行依赖。模型准备需要 curl/tar，macOS 的可选 CoreML 下载还需要 unzip。

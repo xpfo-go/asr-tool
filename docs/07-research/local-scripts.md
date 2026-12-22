@@ -52,7 +52,7 @@ python src/adapters/recognition/qwen/qwen_mlx.py datasets/recording.wav -m "$vie
 python src/adapters/recognition/qwen/qwen_mlx.py datasets/recording.wav -m "$view/qwen/model" --language Chinese -f json -o build/user-data/mixed.json
 ```
 
-八路同步麦克风的中文会议可参阅[八通道独立试稿](../04-testing/benchmark/02-meetings.md#八通道独立试稿)。这项实验仍有误插和漏识，尚未接入默认转写。
+八路同步麦克风的中文会议可参阅[八通道独立试稿](../04-testing/benchmark/02-meetings.md#八通道独立试稿)。这项实验仍有误插和漏识，保留实验入口，不接入默认转写。
 
 英文长会请用桌面“英文为主原稿（不分说话人）…”或 `asr-tool task run recording.m4a --qwen -l auto`。中文提示可能把整段英文翻成中文。
 

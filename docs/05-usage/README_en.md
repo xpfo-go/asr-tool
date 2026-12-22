@@ -14,11 +14,11 @@ Transcribe audio and video locally. On macOS, dictate into the active text field
 | Linux on x86-64 and ARM64 | CLI, Skills, saved tasks, [MCP and HTTP](platforms.md#linux-服务) | Whisper on CPU or CUDA |
 | Windows on x86-64 | CLI, Skills and a [tray dictation prototype](platforms.md#windows-听写预览) | Whisper on CPU or CUDA |
 
-The development build passed a CLI, HTTP and MCP round trip on Ubuntu 24.04 ARM64 with CPU inference. The Windows prototype has been cross-compiled and awaits device testing. Run `asr-tool hardware` to inspect available Whisper backends. On macOS, `--adaptive` enables mixed-language dictation selection on the [tested 10-core M2 Pro with 16 GB and Metal](../07-research/experiments/30-hardware.md). Other configurations retain the default model pair. Developers can [compare two inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same recordings.
+The CPU build passed a CLI, HTTP and MCP round trip on Ubuntu 24.04 ARM64 with CPU inference. The Windows tray prototype is a separate build target. Run `asr-tool hardware` to inspect available Whisper backends. On macOS, `--adaptive` enables mixed-language dictation selection on the [tested 10-core M2 Pro with 16 GB and Metal](../07-research/experiments/30-hardware.md). Other configurations retain the default model pair. Developers can [compare two inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same recordings.
 
 ## Quick start
 
-On Windows (Git Bash) and Linux, use the public installer in step 1 and the first command in step 3. For the Linux development build, see the [server setup](platforms.md#linux-服务). The desktop examples below target macOS.
+On Windows (Git Bash) and Linux, use the public installer in step 1 and the first command in step 3. To build on Linux, see the [server setup](platforms.md#linux-服务). The desktop examples below target macOS.
 
 ### 1. Codex and Claude Code Skills
 
@@ -28,7 +28,7 @@ For the latest public CLI and Skill, run the installer, select your client and s
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-For the 3.2.0 development version, build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
+For [3.2.0](../releases/v3.2.0.md), build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
 
 ```bash
 brew install cmake ffmpeg uv
