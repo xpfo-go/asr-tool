@@ -82,7 +82,8 @@ class DraftArchiveTests(unittest.TestCase):
 
     @patch("draft_archive.subprocess.run")
     def test_only_trim_small_final_aac_padding(self, run):
-        run.return_value.stdout = b'{"streams":[{"codec_name":"aac","start_time":"0","duration":"58.460","sample_rate":"16000"}]}'
+        run.return_value.stdout = (b'{"streams":[{"codec_name":"aac","start_time":"0"'
+            b',"duration":"58.460","sample_rate":"16000"}]}')
         self.assertEqual(playback_end(Path("speech.m4a"), 58.496), 58460)
         self.assertEqual(playback_end(Path("speech.m4a"), 59), 59000)
         self.assertEqual(playback_end(Path("speech.m4a"), 58), 58000)

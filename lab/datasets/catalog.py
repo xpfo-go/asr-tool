@@ -7,6 +7,9 @@ from pathlib import Path
 from src.adapters.model_sources.cache import offline
 
 
+__all__ = ["DATASETS", "SOURCES", "offline", "workspace"]
+
+
 def workspace():
     override = os.environ.get("ASR_LAB_HOME")
     return Path(override).expanduser().resolve() if override else Path(__file__).resolve().parents[2] / "datasets"

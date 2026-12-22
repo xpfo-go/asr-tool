@@ -89,7 +89,8 @@ class ContinuousSpatialTests(unittest.TestCase):
         from lab.experiments.microphone_array.spatial_filter import estimate_count
         levels = np.array([.01]*5 + [.3]*20)
         feat = np.arange(50).reshape(25, 2)
-        with patch("lab.experiments.microphone_array.spatial_filter.estimate_scores", return_value=np.zeros((20, 3))) as fit:
+        with patch("lab.experiments.microphone_array.spatial_filter.estimate_scores",
+            return_value=np.zeros((20, 3))) as fit:
             self.assertEqual(estimate_count(feat, levels), 3)
         np.testing.assert_array_equal(fit.call_args.args[0], feat[5:])
         with self.assertRaises(ValueError):

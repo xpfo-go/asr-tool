@@ -85,7 +85,8 @@ def options(values, allowed):
 
 
 def expand(spec, external=()):
-    unknown = spec.keys() - {"name", "suite", "repeat", "models", "parameters", "pipeline", "case", "warm_runs", "word_timestamps"}
+    unknown = spec.keys() - {"name", "suite", "repeat", "models", "parameters",
+        "pipeline", "case", "warm_runs", "word_timestamps"}
     if unknown:
         raise ValueError(f"Unknown experiment fields: {sorted(unknown)}")
     suite = spec.get("suite")

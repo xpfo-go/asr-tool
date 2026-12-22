@@ -62,6 +62,34 @@ def prepare(cache, source, out, cases=CASES, *, estimate=False, energy_filter=Fa
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 
+def _read_direction_scores(folder, key, manifest, ref, estimate):
+    grid = folder / (key + ".npy")
+    if sha256(grid) != manifest.pop(grid.name):
+        raise ValueError("Directions changed")
+    scores = np.load(grid)
+    count = scores.shape[1]
+    if (not 2 <= count <= 6 or len(scores) != round(ref["duration"] * RATE) // BLOCK or
+            not np.isfinite(scores).all() or
+            (not estimate and count != len(set(w["speaker"] for w in ref["words"])))):
+        raise ValueError("Invalid direction grid")
+    return scores, count
+
+
+def _speaker_references(ref, samples):
+    refs = defaultdict(str)
+    for word in ref["words"]:
+        if word["end"] <= samples / RATE:
+            refs[word["speaker"]] += word["text"]
+    return list(refs.values())
+
+
+def _stream_variants(count, whole):
+    variants = [("restricted", count), ("nested", count)]
+    if not whole:
+        return [("guarded", 0), *variants, ("combined", count)]
+    return variants
+
+
 def score(cache, folder, cases=CASES):
     manifest = json.loads((folder / "manifest.json").read_text())
     whole = manifest.pop("whole", False)
@@ -75,22 +103,9 @@ def score(cache, folder, cases=CASES):
     for key in cases:
         ref = reference(cache, key)
         n = round(ref["duration"] * RATE) if whole else excerpt_end(ref["words"])
-        refs = defaultdict(str)
-        for word in ref["words"]:
-            if word["end"] <= n/RATE:
-                refs[word["speaker"]] += word["text"]
-        grid = folder / (key + ".npy")
-        if sha256(grid) != manifest.pop(grid.name):
-            raise ValueError("Directions changed")
-        scores = np.load(grid)
-        count = scores.shape[1]
-        if (not 2 <= count <= 6 or len(scores) != round(ref["duration"] * RATE) // BLOCK or
-                not np.isfinite(scores).all() or
-                (not estimate and count != len(set(w["speaker"] for w in ref["words"])))):
-            raise ValueError("Invalid direction grid")
-        variants = [("restricted", count), ("nested", count)]
-        if not whole:
-            variants = [("guarded", 0), *variants, ("combined", count)]
+        refs = _speaker_references(ref, n)
+        scores, count = _read_direction_scores(folder, key, manifest, ref, estimate)
+        variants = _stream_variants(count, whole)
         modes = {mode: [""] * count for mode in ["mono", "dominant", *(m for m, _ in variants)]}
         decisions = []
         for start, end in intervals(n):
@@ -130,8 +145,9 @@ def score(cache, folder, cases=CASES):
                     k = i-extra-1 if i else primary
                     modes[mode][k] += texts[i]
             decisions.append(decision)
-        results.append(dict(id=key, whole=whole, estimate=estimate, energy_filter=energy_filter, directions=count, decisions=decisions, streams=modes,
-                            metrics={m: stream_errors(list(refs.values()), out) for m,out in modes.items()}))
+        results.append(dict(id=key, whole=whole, estimate=estimate, energy_filter=energy_filter, directions=count,
+                            decisions=decisions, streams=modes,
+                            metrics={m: stream_errors(refs, out) for m,out in modes.items()}))
     if outputs or manifest:
         raise ValueError("Unexpected inputs or outputs")
     return results
@@ -155,7 +171,8 @@ if __name__ == "__main__":
         parser.error("--whole selects a single meeting")
     cases = (args.whole,) if args.whole else OTHER_CASES if args.other else CASES
     if args.source:
-        prepare(args.cache, args.source, args.folder, cases, estimate=args.estimate, energy_filter=args.energy_filter, whole=bool(args.whole))
+        prepare(args.cache, args.source, args.folder, cases, estimate=args.estimate,
+            energy_filter=args.energy_filter, whole=bool(args.whole))
     else:
         report = score(args.cache, args.folder, cases)
         if any(row["whole"] != bool(args.whole) for row in report):

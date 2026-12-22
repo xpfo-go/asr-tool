@@ -33,7 +33,7 @@ def segments(records, samples):
     return ranges
 
 
-def screen(folder, model, model_id, load_audio, mx, np, soft_limit, relative_pause=False):
+def screen(folder, model, model_id, load_audio, mx, np, *, soft_limit, relative_pause=False):
     """Reuse identical intervals across schedules without consulting annotations."""
     from lab.experiments.dictation.mlx_live_probe import RATE, schedule
     settings = [(10, 8, False), (6, 8, False), (6, 4, False),
@@ -65,7 +65,8 @@ def screen(folder, model, model_id, load_audio, mx, np, soft_limit, relative_pau
                 clips.append(dict(start=start / RATE, end=end / RATE, text=cache[start, end]))
             print(json.dumps(dict(id=wav.stem, audio_sha256=digest, model=model_id,
                                   max_seconds=seconds, quiet_frames=quiet, adaptive=adaptive,
-                                  soft_limit=soft_limit, relative_pause=relative_pause, clips=clips), ensure_ascii=False), flush=True)
+                                  soft_limit=soft_limit, relative_pause=relative_pause,
+                                  clips=clips), ensure_ascii=False), flush=True)
 
 
 def main():
@@ -101,7 +102,8 @@ def main():
     model = load_model(str(args.model.resolve()))
     mx.eval(model.parameters())
     if args.screen:
-        return screen(args.cases, model, model_id, load_audio, mx, np, args.soft_limit, args.relative_pause)
+        return screen(args.cases, model, model_id, load_audio, mx, np,
+                      soft_limit=args.soft_limit, relative_pause=args.relative_pause)
     for path in sorted(args.logs.glob("ascend-*-mixed-dev.jsonl")):
         wav = args.cases / path.stem / "audio.wav"
         with wav.open("rb") as stream:

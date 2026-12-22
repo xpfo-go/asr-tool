@@ -108,5 +108,6 @@ if __name__ == "__main__":
     parser.add_argument("--longest-pause", action="store_true")
     args = parser.parse_args()
     left = collect(args.baseline, args.cases, "fixed_nonoverlapping")
-    right = collect(args.candidate, args.cases, "longest_nonoverlapping" if args.longest_pause else "quiet_nonoverlapping")
+    right = collect(args.candidate, args.cases,
+        "longest_nonoverlapping" if args.longest_pause else "quiet_nonoverlapping")
     print(json.dumps(compare(left, right), indent=2))

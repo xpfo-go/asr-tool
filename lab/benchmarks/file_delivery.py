@@ -147,49 +147,41 @@ def verify_delivery_sources(directory, report, reference, reference_hash):
     check_splits(exposed() + entries)
 
 
-def measure_file_delivery(binary, audio, output, *, timeout_seconds=1800, qwen_language=None,
-                          qwen_meeting=False, stage=None, reference=None, prior_sources=None):
-    if timeout_seconds <= 0:
-        raise ValueError("Resource timeout must be positive")
-    if sys.platform != "darwin":
-        raise ValueError("Offline file delivery benchmark requires macOS")
-    if any(value is not None for value in (stage, reference, prior_sources)):
-        if stage not in ("validation", "acceptance") or not reference or not prior_sources:
-            raise ValueError("Supply --stage, --reference and --prior-sources together")
-        prior = json.loads(prior_sources.read_bytes())
-        validate_prior(prior, stage)
-        reference_bytes = reference.read_bytes()
-        ref = json.loads(reference_bytes)
-        if ref["split"] != stage or not ref["id"]:
-            raise ValueError("Reference identity or split does not match the requested stage")
-    binary = binary.resolve(strict=True)
-    audio = audio.resolve(strict=True)
-    output = output.resolve()
-    binary_hash = sha256(binary)
-    audio_hash = sha256(audio)
-    qwen = qwen_language is not None
-    if qwen and qwen_language not in QWEN_LANGUAGES:
-        raise ValueError("Unknown Qwen file language")
-    if qwen_meeting and not qwen:
-        raise ValueError("--qwen-meeting requires --qwen-language")
-    input_duration, offset_ms = read_input_track(audio, qwen=qwen)
-    # Several trial builds can share the exact same launcher.
-    manifest = binary.with_name("SHA256SUMS")
-    trial_hash = sha256(manifest) if qwen and binary.name == "asr-file" and manifest.is_file() else None
-    if stage:
-        if ref["audio_sha256"] != audio_hash:
-            raise ValueError("Reference audio does not match the submitted recording")
-        entry = source_entry(ref, decoded_fingerprint(audio))
-        entry["reference_sha256"] = hashlib.sha256(reference_bytes).hexdigest()
-        sources = prior + [entry]
-        check_splits(exposed() + sources)
-    output.mkdir(mode=0o700)
-    if stage:
-        # Retain the exposure even if the task fails or the machine restarts.
-        roster = output / "sources.json"
-        roster.write_text(json.dumps(sources, indent=2) + "\n")
-        sources_hash = sha256(roster)
+def _source_inventory(stage, reference, prior_sources):
+    if all(value is None for value in (stage, reference, prior_sources)):
+        return None
+    if stage not in ("validation", "acceptance") or not reference or not prior_sources:
+        raise ValueError("Supply --stage, --reference and --prior-sources together")
+    prior = json.loads(prior_sources.read_bytes())
+    validate_prior(prior, stage)
+    reference_bytes = reference.read_bytes()
+    ref = json.loads(reference_bytes)
+    if ref["split"] != stage or not ref["id"]:
+        raise ValueError("Reference identity or split does not match the requested stage")
+    return prior, ref, hashlib.sha256(reference_bytes).hexdigest()
 
+
+def _register_sources(output, audio, audio_hash, inventory):
+    if inventory is None:
+        output.mkdir(mode=0o700)
+        return None
+    prior, ref, reference_hash = inventory
+    if ref["audio_sha256"] != audio_hash:
+        raise ValueError("Reference audio does not match the submitted recording")
+    entry = source_entry(ref, decoded_fingerprint(audio))
+    entry["reference_sha256"] = reference_hash
+    sources = prior + [entry]
+    check_splits(exposed() + sources)
+    # Retain the exposure even if the task fails or the machine restarts.
+    output.mkdir(mode=0o700)
+    roster = output / "sources.json"
+    roster.write_text(json.dumps(sources, indent=2) + "\n")
+    return roster, sha256(roster), reference_hash
+
+
+def _measure_task(binary, audio, output, timeout_seconds, *, qwen_language, qwen_meeting,
+                  audio_hash, input_duration, offset_ms):
+    qwen = qwen_language is not None
     command = ["/usr/bin/env", f"ASR_TASK_DIRECTORY={output / 'tasks'}", str(binary), "task"]
     # macOS rejects nested sandboxes. Qwen's native controller already launches
     # the ASR worker under deny network*. Keep the outer sandbox for native ASR.
@@ -223,6 +215,38 @@ def measure_file_delivery(binary, audio, output, *, timeout_seconds=1800, qwen_l
     delivery_seconds = time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - started
     # On macOS the monotonic raw clock includes system sleep and uptime excludes it.
     suspended_seconds = max(0.0, delivery_seconds - awake_delivery_seconds)
+    timing = dict(delivery_seconds=delivery_seconds, awake_delivery_seconds=awake_delivery_seconds,
+                  suspended_seconds=suspended_seconds, timing_comparable=suspended_seconds < 1,
+                  resource_timeout_seconds=timeout_seconds, realtime_factor=delivery_seconds / input_duration,
+                  memory_pressure_before=pressure_before)
+    return task_id, transcript, timing, resources
+
+
+def measure_file_delivery(binary, audio, output, *, timeout_seconds=1800, qwen_language=None,
+                          qwen_meeting=False, stage=None, reference=None, prior_sources=None):
+    if timeout_seconds <= 0:
+        raise ValueError("Resource timeout must be positive")
+    if sys.platform != "darwin":
+        raise ValueError("Offline file delivery benchmark requires macOS")
+    inventory = _source_inventory(stage, reference, prior_sources)
+    binary = binary.resolve(strict=True)
+    audio = audio.resolve(strict=True)
+    output = output.resolve()
+    binary_hash = sha256(binary)
+    audio_hash = sha256(audio)
+    qwen = qwen_language is not None
+    if qwen and qwen_language not in QWEN_LANGUAGES:
+        raise ValueError("Unknown Qwen file language")
+    if qwen_meeting and not qwen:
+        raise ValueError("--qwen-meeting requires --qwen-language")
+    input_duration, offset_ms = read_input_track(audio, qwen=qwen)
+    # Several trial builds can share the exact same launcher.
+    manifest = binary.with_name("SHA256SUMS")
+    trial_hash = sha256(manifest) if qwen and binary.name == "asr-file" and manifest.is_file() else None
+    registration = _register_sources(output, audio, audio_hash, inventory)
+    task_id, transcript, timing, resources = _measure_task(
+        binary, audio, output, timeout_seconds, qwen_language=qwen_language, qwen_meeting=qwen_meeting,
+        audio_hash=audio_hash, input_duration=input_duration, offset_ms=offset_ms)
 
     if sha256(binary) != binary_hash or sha256(audio) != audio_hash:
         raise ValueError("The binary or recording changed during measurement")
@@ -239,13 +263,7 @@ def measure_file_delivery(binary, audio, output, *, timeout_seconds=1800, qwen_l
         "input_duration_seconds": input_duration,
         "duration_seconds": transcript["duration"],
         "paragraph_count": len(transcript["paragraphs"]),
-        "delivery_seconds": delivery_seconds,
-        "awake_delivery_seconds": awake_delivery_seconds,
-        "suspended_seconds": suspended_seconds,
-        "timing_comparable": suspended_seconds < 1,
-        "resource_timeout_seconds": timeout_seconds,
-        "realtime_factor": delivery_seconds / input_duration,
-        "memory_pressure_before": pressure_before,
+        **timing,
         "memory_pressure_after": memory_pressure_level(),
         "resources": resources,
     }
@@ -256,8 +274,9 @@ def measure_file_delivery(binary, audio, output, *, timeout_seconds=1800, qwen_l
         if qwen_meeting:
             report.update(qwen_meeting=True, speakers_available=transcript["speakers_available"],
                           speaker_model=transcript.get("speaker_model"), warnings=transcript.get("warnings", []))
-    if stage:
-        if sha256(roster) != sources_hash or sha256(reference) != entry["reference_sha256"]:
+    if registration:
+        roster, sources_hash, reference_hash = registration
+        if sha256(roster) != sources_hash or sha256(reference) != reference_hash:
             raise ValueError("Source ledger or reference changed during delivery")
         report["sources_sha256"] = sources_hash
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")

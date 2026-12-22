@@ -1,4 +1,3 @@
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -29,7 +28,8 @@ class BuildPackageGateTest(unittest.TestCase):
             "#!/bin/sh\n"
             "case \" $* \" in\n"
             "  *' --show-only=json-v1 '*)\n"
-            "    python3 -c 'import json,os; print(json.dumps({\"tests\":[{}]*int(os.environ[\"FIXTURE_TEST_COUNT\"])}))'\n"
+            "    python3 -c 'import json,os; "
+            "print(json.dumps({\"tests\":[{}]*int(os.environ[\"FIXTURE_TEST_COUNT\"])}))'\n"
             "    exit 0\n"
             "    ;;\n"
             "esac\n"

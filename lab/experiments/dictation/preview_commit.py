@@ -67,5 +67,6 @@ if __name__ == "__main__":
         for n, reserve in [(2, 0), (2, 2), (3, 2), (3, 4)]:
             times, conflicts = commit_screen(records, n, reserve)
             counts = deadline_counts(ref["words"], finals, stable_times=times)
-            print(json.dumps(dict(id=key, pcm_bound=row["pcm_bound"], confirmations=n, reserve=reserve, conflicts=conflicts,
+            print(json.dumps(dict(id=key, pcm_bound=row["pcm_bound"], confirmations=n,
+                reserve=reserve, conflicts=conflicts,
                                   projected_matching=counts["retrospectively_stable_within_2s"])))

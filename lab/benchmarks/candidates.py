@@ -92,7 +92,8 @@ def native_hypothesis(raw, candidate="qwen"):
     previous_end = 0
     for window in raw["windows"]:
         start, end = window["start"], window["end"]
-        if not math.isfinite(start) or not math.isfinite(end) or start < previous_end or end <= start or end > duration + .02:
+        if (not math.isfinite(start) or not math.isfinite(end) or start < previous_end
+            or end <= start or end > duration + .02):
             raise ValueError("Candidate windows must be finite, ordered, and non-overlapping")
         previous_end = end
         result = window["result"]

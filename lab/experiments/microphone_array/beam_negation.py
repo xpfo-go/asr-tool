@@ -1,7 +1,6 @@
 """Flag deletions of possible Mandarin negation in an experimental second pass."""
 
 import argparse
-import json
 from pathlib import Path
 
 from rapidfuzz.distance import Levenshtein

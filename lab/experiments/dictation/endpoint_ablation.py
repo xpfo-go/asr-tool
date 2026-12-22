@@ -77,7 +77,8 @@ def verified_replays(folder, manifest, cases):
         case = cases / key
         ref = json.loads((case / "reference.json").read_text())
         if (ref["split"] != "dev" or row["manifest_sha256"] != digest or row["output_sha256"] != sha256(path)
-                or row["reference_sha256"] != manifest["references"][key] or row["audio_sha256"] != ref["audio_sha256"]):
+                or row["reference_sha256"] != manifest["references"][key]
+                or row["audio_sha256"] != ref["audio_sha256"]):
             raise ValueError("Mismatched replay evidence")
         validate_case(case, ref, row["reference_sha256"])
         pcm, rate = sf.read(case / "audio.wav", dtype="float32")
@@ -85,7 +86,8 @@ def verified_replays(folder, manifest, cases):
             raise ValueError("Expected 16 kHz mono audio")
         records = [json.loads(line) for line in path.read_text().splitlines()]
         validate_mode(records, manifest["stream"], manifest["continuous"], not manifest["paced"],
-                      manifest["review"], manifest["endpoint_ms"], manifest.get("sentence_endpoints", False))
+                      manifest["review"], manifest["endpoint_ms"],
+                      sentence_endpoints=manifest.get("sentence_endpoints", False))
         report = score_live(ref, records, pcm=pcm)
         if any(row[k] != value for k, value in report.items()):
             raise ValueError("Rescoring changed a saved result")
@@ -109,7 +111,8 @@ def measure(folder, manifest, cases):
                       within_2s=row["cuts_within_2s"], missing=row["ends_without_text"])
     return texts, deadlines, dict(totals, endpoint_ms=manifest["endpoint_ms"],
                                   sentence_endpoints=manifest.get("sentence_endpoints", False), lines=len(lengths),
-                                  short_lines=sum(n <= 2 for n in lengths), median_length=median(lengths) if lengths else None)
+                                  short_lines=sum(n <= 2 for n in lengths),
+                                  median_length=median(lengths) if lengths else None)
 
 
 def compare(baseline, candidate, cases):

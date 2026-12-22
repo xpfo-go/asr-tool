@@ -14,6 +14,12 @@ finally:
     sys.path.pop(0)
 
 
+__all__ = [
+    "ALIGN_ID", "LARGE_ID", "SAMPLE_RATE", "align", "checked_rows", "digest", "letters",
+    "load_aligner", "playback_entry", "playback_index", "run", "validated_times",
+]
+
+
 def run(model_dir, folders, output):
     import mlx.core as mx
     from mlx_audio.stt.utils import load_audio

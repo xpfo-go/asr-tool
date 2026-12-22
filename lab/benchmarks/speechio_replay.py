@@ -17,7 +17,8 @@ from lab.validation.mono_audit import sample, write
 from lab.validation.provenance import sha256
 
 REV = "bdba6aa3daeddb2996eaa31c44bbdf633a07a31f"
-SOURCE = f"https://huggingface.co/datasets/yuekai/speechio_test/resolve/{REV}/SPEECHIO_ASR_ZH00000/test-00000-of-00001.parquet"
+SOURCE = (f"https://huggingface.co/datasets/yuekai/speechio_test/resolve/{REV}/"
+          "SPEECHIO_ASR_ZH00000/test-00000-of-00001.parquet")
 SHA = "f2d9838b7efb49cba921a03ca358372beb8a27b26c8c30612a62923457b7f102"
 SOURCES = {"Mo78NorEv-A": 308, "gIvg5f_U7PE": 303, "rFV7wdEX-Mo": 268}
 SEED = 20261219
@@ -120,7 +121,8 @@ def prepare(cache, path):
     write(selection, dict(seed=SEED, reference_checksums=refs, random=sample(ids, SEED, 25),
                           source_sha256=SHA, overlaps=overlaps, development_sources=SOURCES,
                           total_samples=sum(len(r[1]) for group in grouped.values() for r in group),
-                          selected_samples=sum(len(r[1]) for group in grouped.values() for r in group if r[0] in selected)))
+                          selected_samples=sum(len(r[1]) for group in grouped.values()
+                                               for r in group if r[0] in selected)))
 
 
 if __name__ == "__main__":

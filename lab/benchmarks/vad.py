@@ -7,7 +7,8 @@ from pathlib import Path
 import sys
 
 from lab.benchmarks.evaluate import CACHE, annotation
-from lab.validation.provenance import audio_frontend_fingerprint, scoring_source, finalize_resources, run_measured, sha256, validate_case
+from lab.validation.provenance import (audio_frontend_fingerprint, finalize_resources, run_measured,
+                                       scoring_source, sha256, validate_case)
 
 
 def speech_coverage(reference, detected, duration):
@@ -29,15 +30,8 @@ def speech_coverage(reference, detected, duration):
             "nonspeech_coverage": false_alarm / nonspeech if nonspeech else None}
 
 
-def run(args):
-    if Path(args.label).name != args.label or args.label in (".", ".."):
-        raise ValueError("VAD label must be a single directory name")
-    if not math.isfinite(args.threshold) or not 0 < args.threshold < 1:
-        raise ValueError("VAD threshold must be between zero and one")
-    if args.deny_network and sys.platform != "darwin":
-        raise ValueError("Network-denied VAD evaluation is implemented only on macOS")
-    binary, model = args.binary.resolve(), args.model.resolve()
-    cases = sorted((CACHE / "cases").glob(args.cases))
+def _development_cases(pattern):
+    cases = sorted((CACHE / "cases").glob(pattern))
     if not cases:
         raise ValueError("No VAD development cases matched")
     identities = {}
@@ -51,6 +45,18 @@ def run(args):
                               "ascend": "ascend-selection.json"}[ref["corpus"]]
             expected = json.loads((CACHE / selection_name).read_text())["reference_checksums"][case.name]
         identities[case.name] = validate_case(case, ref, expected)
+    return cases, identities
+
+
+def run(args):
+    if Path(args.label).name != args.label or args.label in (".", ".."):
+        raise ValueError("VAD label must be a single directory name")
+    if not math.isfinite(args.threshold) or not 0 < args.threshold < 1:
+        raise ValueError("VAD threshold must be between zero and one")
+    if args.deny_network and sys.platform != "darwin":
+        raise ValueError("Network-denied VAD evaluation is implemented only on macOS")
+    binary, model = args.binary.resolve(), args.model.resolve()
+    cases, identities = _development_cases(args.cases)
     manifest = {"binary_sha256": sha256(binary), "model_sha256": sha256(model),
                 "audio_frontend": audio_frontend_fingerprint(),
                 "model_bytes": model.stat().st_size, "backend": args.backend,

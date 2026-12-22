@@ -19,6 +19,9 @@ finally:
     sys.path.pop(0)
 
 
+__all__ = ["LARGE_ID", "Q8_ID", "choose", "load_run", "review", "run", "select"]
+
+
 def select(primary, alternate):
     if (primary["model"], alternate["model"]) != (LARGE_ID, Q8_ID):
         raise ValueError("Unexpected decoder pair")

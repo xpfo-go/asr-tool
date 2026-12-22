@@ -43,7 +43,8 @@ class Backend:
             info["interpreter_sha256"] = sha256(self.python)
             info["runtime"] = json.loads(subprocess.check_output([
                 self.python, "-I", "-B", "-c",
-                "import json,sys,importlib.metadata as m; print(json.dumps([sys.version,m.version('mlx'),m.version('mlx-audio')]))"
+                "import json,sys,importlib.metadata as m; "
+                "print(json.dumps([sys.version,m.version('mlx'),m.version('mlx-audio')]))"
             ]))
         return info
 
@@ -109,7 +110,8 @@ class Backend:
         qwen = self.candidate in evaluate.MLX_CANDIDATES
         return evaluate.run(Namespace(resume=resume, quality_only=quality_only,
             binary=self.binary, model_dir=self.directory, candidate=self.candidate, backend=self,
-            report_root=directory.parent, label=directory.name, cases=pattern, no_speakers=True, prompt="", acceptance=False, quiet=True,
+            report_root=directory.parent, label=directory.name, cases=pattern,
+            no_speakers=True, prompt="", acceptance=False, quiet=True,
             mlx_language=LANGUAGES[self.variant.language] if qwen else "auto",
             window_seconds=self.variant.window if qwen else None,
             deny_network=sys.platform == "darwin"))

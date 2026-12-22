@@ -41,7 +41,8 @@ class CorrectionReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "development"):
             self.report()
         base = dict(stream="x-asr", review="none", network_denied=True, references={"a": "b"}, prompt="")
-        for change in [dict(stream="zipformer"), dict(review="whisper"), dict(network_denied=False), dict(prompt="abc")]:
+        for change in [dict(stream="zipformer"), dict(review="whisper"),
+            dict(network_denied=False), dict(prompt="abc")]:
             (self.root / "manifest.json").write_text(json.dumps(dict(base, **change)))
             with self.assertRaisesRegex(ValueError, "Expected offline"):
                 verified_inputs([self.root], self.root)

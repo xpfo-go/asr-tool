@@ -113,7 +113,8 @@ def run(cache, folder, verify=False, *, calibrated=False, by_room=False):
         examples = []
         for key in train:
             ref, levels, scores = inputs(cache, key)
-            examples.append((features(levels, scores, calibrated=calibrated), training_labels(ref, scores, len(levels))))
+            examples.append((features(levels, scores, calibrated=calibrated),
+                training_labels(ref, scores, len(levels))))
         model = fit(examples)
         for key in test:
             ref, levels, scores = inputs(cache, key)
@@ -121,7 +122,8 @@ def run(cache, folder, verify=False, *, calibrated=False, by_room=False):
             new = predict(model, features(levels, scores, calibrated=calibrated))
             samples = round(ref["duration"]*RATE)
             grid = timeline(ref["turns"], samples, HOP)
-            np.savez(folder/(key+".npz"), adaptive=old, learned=new, source=ref["source_audio_sha256"], train=train, calibrated=calibrated, by_room=by_room)
+            np.savez(folder/(key+".npz"), adaptive=old, learned=new,
+                source=ref["source_audio_sha256"], train=train, calibrated=calibrated, by_room=by_room)
             for mode, mask in [("adaptive", old), ("learned", new)]:
                 metrics = exact_error(grid, mask)
                 if verify:
@@ -130,7 +132,8 @@ def run(cache, folder, verify=False, *, calibrated=False, by_room=False):
                     for field, value in metrics.items():
                         if abs(value-check[field]) > 1e-6:
                             raise ValueError(f"Metric mismatch: {field}")
-                print(json.dumps(dict(id=key, train=train, calibrated=calibrated, by_room=by_room, mode=mode, **metrics)), flush=True)
+                print(json.dumps(dict(id=key, train=train, calibrated=calibrated,
+                    by_room=by_room, mode=mode, **metrics)), flush=True)
 
 
 if __name__ == "__main__":

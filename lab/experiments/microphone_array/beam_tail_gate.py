@@ -29,7 +29,7 @@ def decision(old, trial, peers, tracks, threshold):
     return "take"
 
 
-def choose(source, grid, original, extended, predictions, output, threshold):
+def choose(source, grid, original, extended, predictions, output, *, threshold):
     if not np.isfinite(threshold) or threshold < 0:
         raise ValueError("Invalid RMS ratio")
     sources = paired(original, extended, original.parent, predictions)
@@ -78,4 +78,5 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--threshold", type=float, default=.5)
     args = parser.parse_args()
-    choose(args.source, args.grid, args.original, args.extended, args.predictions, args.output, args.threshold)
+    choose(args.source, args.grid, args.original, args.extended, args.predictions,
+        args.output, threshold=args.threshold)

@@ -5,7 +5,8 @@ import tempfile
 import unittest
 import wave
 
-from lab.experiments.meetings.boundary_probe import LARGE_ID, RATE, apply_edits, bridge, compare, identity, ranges, read_pcm, score
+from lab.experiments.meetings.boundary_probe import (
+    LARGE_ID, RATE, apply_edits, bridge, compare, identity, ranges, read_pcm, score)
 
 
 class BoundaryTest(unittest.TestCase):

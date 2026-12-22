@@ -85,6 +85,27 @@ def deduplicate(active, texts, levels, *, nested=False):
     return sorted(kept) if len(kept) > 1 else [0]
 
 
+def _score_clip(clip, scores, texts, levels, totals, clip_id):
+    count = len(texts) - 1
+    active = route(scores, clip["start"], clip["end"], texts)
+    kept = deduplicate(active, texts, levels)
+    nested = deduplicate(active, texts, levels, nested=True)
+    words = clip["words"]
+    refs = defaultdict(str)
+    for word in words:
+        refs[word["speaker"]] += word["text"]
+    mono = error_counts(" ".join(w["text"] for w in words), texts[0], True)
+    result = {}
+    for policy, indices in (("mono", [0]), ("all", range(1, count+1)), ("routed", active),
+                            ("guarded", kept), ("nested", nested)):
+        outputs = [texts[j] for j in indices]
+        cost = stream_errors(list(refs.values()), outputs)
+        totals[clip["peak"], policy].update(cost)
+        result[policy] = cost["errors"]
+    print(json.dumps(dict(id=clip_id, kept=kept, peak=clip["peak"], length=mono["length"],
+                          mono_cer_errors=mono["errors"], active=active, cp=result)))
+
+
 def evaluate(cache, folder, *, followup=False, gated=False):
     rows = [json.loads(line) for line in (folder / "decode.jsonl").read_text().splitlines()]
     decoded = {row["path"]: row for row in rows}
@@ -128,23 +149,7 @@ def evaluate(cache, folder, *, followup=False, gated=False):
                 if levels[-1] != track["rms"]:
                     raise ValueError("Invalid track level")
                 texts.append(row["text"])
-            active = route(scores, clip["start"], clip["end"], texts)
-            kept = deduplicate(active, texts, levels)
-            nested = deduplicate(active, texts, levels, nested=True)
-            words = clip["words"]
-            refs = defaultdict(str)
-            for word in words:
-                refs[word["speaker"]] += word["text"]
-            mono = error_counts(" ".join(w["text"] for w in words), texts[0], True)
-            result = {}
-            for policy, indices in (("mono", [0]), ("all", range(1, count+1)), ("routed", active),
-                                    ("guarded", kept), ("nested", nested)):
-                outputs = [texts[j] for j in indices]
-                cost = stream_errors(list(refs.values()), outputs)
-                totals[clip["peak"], policy].update(cost)
-                result[policy] = cost["errors"]
-            print(json.dumps(dict(id=f"{key}-{i}", kept=kept, peak=clip["peak"], length=mono["length"],
-                                  mono_cer_errors=mono["errors"], active=active, cp=result)))
+            _score_clip(clip, scores, texts, levels, totals, f"{key}-{i}")
     if clips or len(rows) != len(used) or used != set(decoded):
         raise ValueError("Extra clips or decodes")
     for (peak, policy), counts in sorted(totals.items()):

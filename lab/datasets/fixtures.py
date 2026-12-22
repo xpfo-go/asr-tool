@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import tarfile
 import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
 
 import numpy as np
 from praatio import textgrid
@@ -159,7 +161,66 @@ def prepare_fleurs_mandarin(cache, parquet, url, checksum):
     return references
 
 
-def prepare_ami_expanded(cache, parquet, archive, sources, read_words):
+def ami_words(archive, meeting, start, end):
+    words = []
+    with zipfile.ZipFile(archive) as package:
+        meetings = ET.fromstring(package.read("corpusResources/meetings.xml"))
+        entry = next(m for m in meetings if m.get("observation") == meeting)
+        for speaker in entry:
+            agent = speaker.attrib["nxt_agent"]
+            root = ET.fromstring(package.read(f"words/{meeting}.{agent}.words.xml"))
+            for word in root.findall("w"):
+                if word.get("punc") == "true" or not word.text:
+                    continue
+                a, b = float(word.get("starttime", "nan")), float(word.get("endtime", "nan"))
+                if math.isfinite(a) and math.isfinite(b) and start <= (a + b) / 2 < end:
+                    words.append({"start": max(0, a - start), "end": min(end - start, b - start),
+                                  "text": word.text, "speaker": speaker.attrib["global_name"]})
+    return sorted(words, key=lambda w: (w["start"], w["end"], w["speaker"]))
+
+
+def prepare_meeting_clips(cache, corpus, parquet, archive, sources):
+    """Reproduce the five-minute, single-channel AMI and AliMeeting regression clips."""
+    url, checksum = sources[f"{corpus}-test-00.parquet"]
+    table = pq.read_table(parquet)
+    # Legacy filenames retained, but every previously inspected case is development data.
+    choices = [(1, "dev"), (2, "holdout"), (5, "blind")] if archive else [(0, "holdout")]
+    prepared = []
+    for index, split in choices:
+        row = table.slice(index, 1).to_pylist()[0]
+        meeting = Path(row["audio"]["path"]).name.split(".")[0]
+        start, end = 180.0, 480.0
+        with sf.SoundFile(io.BytesIO(row["audio"]["bytes"])) as audio:
+            if audio.samplerate != 16000 or audio.frames < end * audio.samplerate:
+                raise ValueError("Fixture requires >=480 seconds at 16 kHz")
+            audio.seek(int(start * audio.samplerate))
+            samples = audio.read(int((end - start) * audio.samplerate), dtype="float32", always_2d=True)
+            channels = audio.channels
+        turns = []
+        for a, b, speaker in zip(row["timestamps_start"], row["timestamps_end"], row["speakers"], strict=True):
+            if b > start and a < end:
+                turns.append({"start": max(a, start) - start, "end": min(b, end) - start, "speaker": speaker})
+        words = ami_words(archive, meeting, start, end) if archive else []
+        reference = {"id": f"{corpus}-{meeting}-{split}", "split": "dev-regression", "duration": end - start,
+                     "recording": meeting, "corpus": corpus,
+                     "domain": "english-meeting" if archive else "mandarin-far-field",
+                     "text_timing": "word" if archive else None,
+                     "language": "en" if archive else "zh", "turns": turns,
+                     "words": words, "text": " ".join(w["text"] for w in words) if words else None,
+                     "source": url, "source_sha256": checksum,
+                     "annotations_sha256": sources["ami-annotations.zip"][1] if archive else None,
+                     "license": "CC-BY-4.0" if archive else "CC-BY-SA-4.0",
+                     "attribution": "AMI Consortium" if archive else "AliMeeting / Alibaba Speech Lab",
+                     "source_interval": [start, end], "source_channels": channels,
+                     "selected_channel": 0}
+        # One physical microphone, not headsets or a beamformed mixture.
+        write_case(cache, reference, samples[:, 0])
+        prepared.append({"id": reference["id"], "speakers": len({t["speaker"] for t in turns}),
+                         "words": len(words), "seconds": end - start})
+    print(json.dumps(prepared, indent=2))
+
+
+def prepare_ami_expanded(cache, parquet, archive, sources, read_words=ami_words):
     table = pq.read_table(parquet)
     # EN2002 speakers have not appeared in the development recordings. The two
     # other sessions intentionally stay in development beside their old clips.
@@ -200,6 +261,27 @@ def prepare_ami_expanded(cache, parquet, archive, sources, read_words):
     print(json.dumps(selection, indent=2))
 
 
+def _extract_alimeeting(archive, extracted):
+    expected = {}
+    for recording in ALI_MANUAL_CHOICES:
+        expected[f"Eval_Ali/Eval_Ali_far/audio_dir/{recording}.wav"] = extracted / (recording + ".wav")
+        meeting = recording.rsplit("_", 1)[0]
+        expected[f"Eval_Ali/Eval_Ali_far/textgrid_dir/{meeting}.TextGrid"] = extracted / (meeting + ".TextGrid")
+    found = set()
+    # Copy only exact allowlisted regular members; never extract archive paths.
+    with tarfile.open(archive, "r|gz") as package:
+        for member in package:
+            if member.name not in expected:
+                continue
+            if not member.isfile() or member.name in found:
+                raise ValueError(f"Invalid or duplicate source member: {member.name}")
+            found.add(member.name)
+            with package.extractfile(member) as source, expected[member.name].open("wb") as target:
+                shutil.copyfileobj(source, target)
+    if found != set(expected):
+        raise ValueError(f"Missing official far-field source members: {sorted(set(expected) - found)}")
+
+
 def prepare_alimeeting_manual(cache, archive, url, checksum):
     if sha256(archive) != checksum:
         raise ValueError("AliMeeting archive checksum mismatch")
@@ -207,24 +289,7 @@ def prepare_alimeeting_manual(cache, archive, url, checksum):
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ali-manual-", dir=cache) as temporary:
         extracted = Path(temporary)
-        expected = {}
-        for recording in ALI_MANUAL_CHOICES:
-            expected[f"Eval_Ali/Eval_Ali_far/audio_dir/{recording}.wav"] = extracted / (recording + ".wav")
-            meeting = recording.rsplit("_", 1)[0]
-            expected[f"Eval_Ali/Eval_Ali_far/textgrid_dir/{meeting}.TextGrid"] = extracted / (meeting + ".TextGrid")
-        found = set()
-        # Copy only exact allowlisted regular members; never extract archive paths.
-        with tarfile.open(archive, "r|gz") as package:
-            for member in package:
-                if member.name not in expected:
-                    continue
-                if not member.isfile() or member.name in found:
-                    raise ValueError(f"Invalid or duplicate source member: {member.name}")
-                found.add(member.name)
-                with package.extractfile(member) as source, expected[member.name].open("wb") as target:
-                    shutil.copyfileobj(source, target)
-        if found != set(expected):
-            raise ValueError(f"Missing official far-field source members: {sorted(set(expected) - found)}")
+        _extract_alimeeting(archive, extracted)
         for recording, split in ALI_MANUAL_CHOICES.items():
             audio_path = extracted / (recording + ".wav")
             grid_path = extracted / (recording.rsplit("_", 1)[0] + ".TextGrid")

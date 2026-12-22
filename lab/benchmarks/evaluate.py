@@ -3,28 +3,26 @@
 import argparse
 from hashlib import sha256 as sha256_bytes
 import importlib.metadata
-import io
 import json
 import math
 from pathlib import Path
-from lab.datasets.catalog import SOURCES, workspace, offline
 import platform
 import subprocess
 import sys
 import uuid
-import xml.etree.ElementTree as ET
-import zipfile
 
 from lab.benchmarks.file_delivery import (qwen_delivery_hypothesis, reject_json_constant, validate_transcript,
-                           verify_delivery_sources)
-from lab.metrics.metrics import (correction_scores, covered_seconds, english_word_counts, error_counts, normalize,
-                     speaker_text_scores, summarize)
-from lab.validation.provenance import (audio_frontend_fingerprint, scoring_source, finalize_resources, model_fingerprint,
-                        run_measured, sha256, validate_case)
+                                           verify_delivery_sources)
+from lab.datasets.catalog import SOURCES, offline, workspace
+from lab.metrics.metrics import (correction_scores, covered_seconds, english_word_counts, error_counts,
+                                 speaker_text_scores, summarize)
+from lab.validation.provenance import (audio_frontend_fingerprint, scoring_source,
+                                       finalize_resources, model_fingerprint, run_measured, sha256, validate_case)
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = workspace()
 MAX_RSS_BYTES = 8 * 1024**3
+MLX_ADAPTER = ROOT / "src/adapters/recognition/qwen/qwen_mlx.py"
 MLX_CANDIDATES = ("qwen3-mlx", "qwen3-mlx-8bit", "qwen3-mlx-1.7b-8bit")
 
 
@@ -58,89 +56,32 @@ def download_source(path, url, checksum):
     return path
 
 
-def ami_words(archive, meeting, start, end):
-    words = []
-    with zipfile.ZipFile(archive) as package:
-        meetings = ET.fromstring(package.read("corpusResources/meetings.xml"))
-        entry = next(m for m in meetings if m.get("observation") == meeting)
-        for speaker in entry:
-            agent = speaker.attrib["nxt_agent"]
-            root = ET.fromstring(package.read(f"words/{meeting}.{agent}.words.xml"))
-            for word in root.findall("w"):
-                if word.get("punc") == "true" or not word.text:
-                    continue
-                a, b = float(word.get("starttime", "nan")), float(word.get("endtime", "nan"))
-                if math.isfinite(a) and math.isfinite(b) and start <= (a + b) / 2 < end:
-                    words.append({"start": max(0, a - start), "end": min(end - start, b - start),
-                                  "text": word.text, "speaker": speaker.attrib["global_name"]})
-    return sorted(words, key=lambda w: (w["start"], w["end"], w["speaker"]))
-
-
 def prepare(args):
+    from lab.datasets import fixtures
+
+    def fetch(name):
+        return source(name, args.download)
+
     if args.corpus == "nonspeech-controls":
-        from lab.datasets.fixtures import prepare_nonspeech_controls
-        return prepare_nonspeech_controls(CACHE)
+        return fixtures.prepare_nonspeech_controls(CACHE)
     if args.corpus == "fleurs-mandarin":
-        from lab.datasets.fixtures import prepare_fleurs_mandarin
-        return prepare_fleurs_mandarin(CACHE, source("fleurs-cmn-validation.parquet", args.download),
-                                      *SOURCES["fleurs-cmn-validation.parquet"])
+        name = "fleurs-cmn-validation.parquet"
+        return fixtures.prepare_fleurs_mandarin(CACHE, fetch(name), *SOURCES[name])
     if args.corpus == "ascend-mixed":
-        from lab.datasets.fixtures import ASCEND_SPLITS, prepare_ascend_mixed
-        return prepare_ascend_mixed(CACHE, {
-            split: (source(f"ascend-{split}.parquet", args.download), *SOURCES[f"ascend-{split}.parquet"])
-            for split in ASCEND_SPLITS})
+        return fixtures.prepare_ascend_mixed(CACHE, {
+            split: (fetch(f"ascend-{split}.parquet"), *SOURCES[f"ascend-{split}.parquet"])
+            for split in fixtures.ASCEND_SPLITS})
     if args.corpus == "ali-manual":
-        from lab.datasets.fixtures import prepare_alimeeting_manual
-        return prepare_alimeeting_manual(CACHE, source("Eval_Ali.tar.gz", args.download),
-                                         *SOURCES["Eval_Ali.tar.gz"])
+        name = "Eval_Ali.tar.gz"
+        return fixtures.prepare_alimeeting_manual(CACHE, fetch(name), *SOURCES[name])
     if args.corpus == "ami-expanded":
-        from lab.datasets.fixtures import prepare_ami_expanded
-        return prepare_ami_expanded(CACHE, source("ami-test-00.parquet", args.download),
-                                    source("ami-annotations.zip", args.download), SOURCES, ami_words)
-    name = "ami-test-00.parquet" if args.corpus == "ami" else "ali-test-00.parquet"
-    parquet = source(name, args.download)
-    archive = source("ami-annotations.zip", args.download) if args.corpus == "ami" else None
-    import pyarrow.parquet as pq
-    import soundfile as sf
-    table = pq.read_table(parquet)
-    # Legacy filenames retained, but every previously inspected case is development data.
-    choices = [(1, "dev"), (2, "holdout"), (5, "blind")] if archive else [(0, "holdout")]
-    prepared = []
-    for index, split in choices:
-        row = table.slice(index, 1).to_pylist()[0]
-        meeting = Path(row["audio"]["path"]).name.split(".")[0]
-        start, end = 180.0, 480.0
-        case = CACHE / "cases" / f"{args.corpus}-{meeting}-{split}"
-        case.mkdir(parents=True, exist_ok=True)
-        with sf.SoundFile(io.BytesIO(row["audio"]["bytes"])) as audio:
-            if audio.samplerate != 16000 or audio.frames < end * audio.samplerate:
-                raise ValueError("Fixture requires >=480 seconds at 16 kHz")
-            audio.seek(int(start * audio.samplerate))
-            samples = audio.read(int((end - start) * audio.samplerate), dtype="float32", always_2d=True)
-            channels = audio.channels
-        # One physical microphone, not headsets or a beamformed mixture.
-        sf.write(case / "audio.wav", samples[:, 0], 16000, subtype="PCM_16")
-        turns = []
-        for a, b, speaker in zip(row["timestamps_start"], row["timestamps_end"], row["speakers"], strict=True):
-            if b > start and a < end:
-                turns.append({"start": max(a, start) - start, "end": min(b, end) - start, "speaker": speaker})
-        words = ami_words(archive, meeting, start, end) if archive else []
-        reference = {"id": case.name, "split": "dev-regression", "duration": end - start,
-                     "recording": meeting, "corpus": args.corpus,
-                     "domain": "english-meeting" if archive else "mandarin-far-field",
-                     "text_timing": "word" if archive else None,
-                     "language": "en" if archive else "zh", "turns": turns,
-                     "words": words, "text": " ".join(w["text"] for w in words) if words else None,
-                     "source": SOURCES[name][0], "source_sha256": SOURCES[name][1],
-                     "annotations_sha256": SOURCES["ami-annotations.zip"][1] if archive else None,
-                     "license": "CC-BY-4.0" if archive else "CC-BY-SA-4.0",
-                     "attribution": "AMI Consortium" if archive else "AliMeeting / Alibaba Speech Lab",
-                     "source_interval": [start, end], "source_channels": channels,
-                     "selected_channel": 0, "audio_sha256": sha256(case / "audio.wav")}
-        (case / "reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=2) + "\n")
-        prepared.append({"id": case.name, "speakers": len({t["speaker"] for t in turns}),
-                         "words": len(words), "seconds": end - start})
-    print(json.dumps(prepared, indent=2))
+        return fixtures.prepare_ami_expanded(CACHE, fetch("ami-test-00.parquet"),
+                                             fetch("ami-annotations.zip"), SOURCES)
+    if args.corpus in ("ami", "ali"):
+        parquet = fetch(f"{args.corpus}-test-00.parquet")
+        archive = fetch("ami-annotations.zip") if args.corpus == "ami" else None
+        return fixtures.prepare_meeting_clips(CACHE, args.corpus, parquet, archive, SOURCES)
+    raise ValueError(f"Unknown corpus: {args.corpus}")
 
 
 def annotation(turns, duration):
@@ -172,6 +113,33 @@ def diarization_scores(reference, turns, duration):
             "hypothesis_speakers": len(hyp.labels())}
 
 
+def _paragraph_scores(reference, hypothesis, speakers):
+    """Validate delivered paragraph IDs and times independently of segment scoring."""
+    paragraphs = hypothesis["paragraphs"]
+    source_end = math.floor(hypothesis["duration"] * 1000 + 0.5)
+    paragraph_turns = []
+    for index, paragraph in enumerate(paragraphs):
+        start, end = paragraph["start_ms"], paragraph["end_ms"]
+        if type(start) is not int or type(end) is not int or not 0 <= start <= end <= source_end:
+            raise ValueError(f"Invalid paragraph interval at index {index}")
+        if type(paragraph["id"]) is not int or paragraph["id"] != index:
+            raise ValueError(f"Invalid paragraph ID at index {index}")
+        if start < end:
+            paragraph_turns.append({"start": start / 1000, "end": end / 1000,
+                                    "speaker": paragraph.get("speaker")})
+    result = {"paragraph_count": len(paragraphs)}
+    if speakers:
+        result["paragraph_timeline"] = diarization_scores(reference["turns"], paragraph_turns, reference["duration"])
+    if reference["text"] is not None:
+        text = " ".join(paragraph["text"] for paragraph in paragraphs)
+        words = error_counts(reference["text"], text)
+        characters = error_counts(reference["text"], text, characters=True)
+        result.update(paragraph_wer=words["error_rate"], paragraph_word_errors=words["errors"],
+                      paragraph_cer=characters["error_rate"],
+                      paragraph_character_errors=characters["errors"])
+    return result
+
+
 def score(reference, hypothesis, speakers=True):
     duration = reference["duration"]
     if abs(hypothesis["duration"] - duration) > .05:
@@ -187,34 +155,14 @@ def score(reference, hypothesis, speakers=True):
         raise ValueError("Segment text does not reconstruct full text")
     result = {"id": reference["id"], "split": reference["split"],
               "duration": duration,
-              "domain": reference.get("domain") or "meeting-" + (reference.get("language") or hypothesis["language"] or "unknown"),
+              "domain": reference.get("domain") or "meeting-" + (
+                  reference.get("language") or hypothesis["language"] or "unknown"),
               "segment_count": len(segments), "speaker_scoring_applicable": speakers,
               "review_reasons": {}, "language": hypothesis["language"]}
     if speakers:
         result["attributed_timeline"] = diarization_scores(reference["turns"], segments, duration)
     if "paragraphs" in hypothesis:
-        paragraphs = hypothesis["paragraphs"]
-        source_end = math.floor(hypothesis["duration"] * 1000 + 0.5)
-        paragraph_turns = []
-        for index, paragraph in enumerate(paragraphs):
-            start, end = paragraph["start_ms"], paragraph["end_ms"]
-            if type(start) is not int or type(end) is not int or not 0 <= start <= end <= source_end:
-                raise ValueError(f"Invalid paragraph interval at index {index}")
-            if type(paragraph["id"]) is not int or paragraph["id"] != index:
-                raise ValueError(f"Invalid paragraph ID at index {index}")
-            if start < end:
-                paragraph_turns.append({"start": start / 1000, "end": end / 1000,
-                                        "speaker": paragraph.get("speaker")})
-        result["paragraph_count"] = len(paragraphs)
-        if speakers:
-            result["paragraph_timeline"] = diarization_scores(reference["turns"], paragraph_turns, duration)
-        if reference["text"] is not None:
-            text = " ".join(paragraph["text"] for paragraph in paragraphs)
-            words = error_counts(reference["text"], text)
-            characters = error_counts(reference["text"], text, characters=True)
-            result.update(paragraph_wer=words["error_rate"], paragraph_word_errors=words["errors"],
-                          paragraph_cer=characters["error_rate"],
-                          paragraph_character_errors=characters["errors"])
+        result.update(_paragraph_scores(reference, hypothesis, speakers))
     result["review_seconds"] = covered_seconds(segments, lambda s: s.get("needs_review", False))
     result["unattributed_seconds"] = covered_seconds(segments, lambda s: s["speaker"] is None)
     result["overlap_seconds"] = (None if "untimed_tokens" in reference else
@@ -378,7 +326,8 @@ def checked_cases(pattern, requested_split, no_speakers):
     return cases, references, identities
 
 
-def run(args):
+def _requested_settings(args):
+    prompt = getattr(args, "prompt", "")
     pause_aware = getattr(args, "pause_aware", False)
     longest_pause = getattr(args, "longest_pause", False)
     window_seconds = getattr(args, "window_seconds", None)
@@ -390,10 +339,24 @@ def run(args):
         raise ValueError("Language hint requires a Qwen3 MLX candidate")
     if (pause_aware or longest_pause or window_seconds is not None) and args.candidate not in MLX_CANDIDATES:
         raise ValueError("Window options require a Qwen3 MLX candidate")
-    if args.candidate in ("diarization", "sortformer") and (args.no_speakers or args.prompt):
+    if args.candidate in ("diarization", "sortformer") and (args.no_speakers or prompt):
         raise ValueError("Diarization-only evaluation requires speakers and no text prompt")
     if args.candidate not in ("whisper", "diarization", "sortformer") and not args.no_speakers:
         raise ValueError("Native candidates have no verified acoustic timestamps; use --no-speakers")
+    settings = dict(candidate=args.candidate, language=language, prompt=prompt, speakers=not args.no_speakers)
+    if token_limit is not None:
+        settings["max_tokens"] = token_limit
+    if longest_pause:
+        settings["longest_pause"] = True
+    if pause_aware:
+        settings["pause_aware"] = True
+    if window_seconds is not None:
+        settings["window_seconds"] = window_seconds
+    return settings
+
+
+def _prepare_run(args, settings, binary, model_dir, backend):
+    """Freeze the inputs and split checks before any inference or resume."""
     from lab.validation.split_guard import check_splits, exposed, group, record, validate_prior
     requested_split = ("validation" if getattr(args, "validation", False) else
                        "acceptance" if args.acceptance else "dev")
@@ -407,9 +370,7 @@ def run(args):
             validate_prior(prior, requested_split)
         elif not any(group(entry["split"]) == "dev" for entry in prior):
             raise ValueError("Incomplete prior source inventory")
-    binary = args.binary.resolve()
     binary_checksum = sha256(binary)
-    model_dir = args.model_dir.resolve()
     models = model_fingerprint(model_dir)
     if Path(args.label).name != args.label or args.label in (".", ".."):
         raise ValueError("Evaluation label must be a single directory name")
@@ -418,7 +379,6 @@ def run(args):
     output = getattr(args, "report_root", CACHE / "reports") / args.label
     output.mkdir(parents=True, exist_ok=True)
     cases, references, identities = checked_cases(args.cases, requested_split, args.no_speakers)
-    backend = getattr(args, "backend", None)
     if ledger:
         check_splits(exposed() + prior + [record(case) for case in cases])
     manifest = {"binary_sha256": binary_checksum, "models": models,
@@ -426,13 +386,13 @@ def run(args):
                 "resource_limits": {"max_rss_bytes": MAX_RSS_BYTES, "timeout_seconds": 3600,
                                     "stop_on_macos_memory_pressure": True},
                 "references": identities, "network_denied": args.deny_network,
-                "requested_settings": {"candidate": args.candidate, "language": language, "prompt": args.prompt,
-                                       "speakers": not args.no_speakers},
+                "requested_settings": settings,
                 "platform": platform.platform(),
                 "scoring_packages": {name: importlib.metadata.version(name)
                                      for name in ("jiwer", "meeteval", "pyannote.metrics", "praatio", "psutil")},
                 "scoring_sources": {name: sha256(scoring_source(name))
-                                    for name in ("evaluate.py", "metrics.py", "provenance.py", "candidates.py", "fixtures.py",
+                                    for name in ("evaluate.py", "metrics.py",
+                                                 "provenance.py", "candidates.py", "fixtures.py",
                                                  "split_guard.py", "exposed_sources.json", "frozen_development.json")}}
     if backend:
         manifest["backend"] = backend.identity()
@@ -442,21 +402,105 @@ def run(args):
     if ledger:
         manifest["prior_sources_sha256"] = sha256_bytes(ledger_bytes).hexdigest()
     if args.candidate in MLX_CANDIDATES:
-        adapter = ROOT / "src/adapters/recognition/qwen/qwen_mlx.py"
-        manifest["adapter_sha256"] = sha256(adapter)
-    if token_limit is not None:
-        manifest["requested_settings"]["max_tokens"] = token_limit
-    if longest_pause:
-        manifest["requested_settings"]["longest_pause"] = True
-    if pause_aware:
-        manifest["requested_settings"]["pause_aware"] = True
-    if window_seconds is not None:
-        manifest["requested_settings"]["window_seconds"] = window_seconds
+        manifest["adapter_sha256"] = sha256(MLX_ADAPTER)
     manifest_path = output / "manifest.json"
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
         raise ValueError("Evaluation identity changed; use a new label for a complete run")
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    manifest_checksum = sha256(manifest_path)
+    return output, cases, references, manifest, sha256(manifest_path)
+
+
+def _recognize(case, destination, binary, model_dir, backend, manifest):
+    settings = manifest["requested_settings"]
+    limits = manifest["resource_limits"]
+    output = destination.parent
+    target = destination
+    if backend or "adapter_sha256" in manifest:
+        target = output / (case.name + "-" + uuid.uuid4().hex + ".json")
+    command = [str(binary), str(case / "audio.wav"), "-m", str(model_dir),
+               "-f", "json", "-o", str(target)]
+    for key, flag in (("window_seconds", "--window-seconds"), ("language", "--language"),
+                      ("max_tokens", "--max-tokens")):
+        if key in settings and not (key == "language" and settings[key] == "auto"):
+            command += [flag, str(settings[key])]
+    if settings.get("longest_pause"):
+        command += ["--longest-pause"]
+    if settings.get("pause_aware"):
+        command += ["--pause-aware"]
+    if settings["prompt"]:
+        command += ["-p", settings["prompt"]]
+    if not settings["speakers"]:
+        command += ["--no-speakers"]
+    if backend:
+        command = backend.command(command)
+    if manifest["network_denied"]:
+        command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] + command
+    log_path = output / (case.name + ".log")
+    if backend:
+        from lab.validation.provenance import wait_for_memory
+        wait_for_memory()
+    grace = limits.get("warning_grace_seconds", 0)
+    with log_path.open("w") as log:
+        resources = run_measured(command, log, timeout=limits["timeout_seconds"], max_rss_bytes=limits["max_rss_bytes"],
+                                 stop_on_memory_pressure=limits["stop_on_macos_memory_pressure"],
+                                 warning_grace_seconds=grace)
+    if grace:
+        resources["quality_only"] = True
+    if "adapter_sha256" in manifest:
+        if sha256(MLX_ADAPTER) != manifest["adapter_sha256"]:
+            raise ValueError("MLX adapter changed during evaluation")
+    if target != destination:
+        target.replace(destination)
+    if backend and manifest["backend"] != backend.identity():
+        raise ValueError("Benchmark backend changed during evaluation")
+    if sha256(binary) != manifest["binary_sha256"]:
+        raise ValueError("Binary changed during evaluation; rebuild first and rerun the complete set")
+    if model_fingerprint(model_dir) != manifest["models"]:
+        raise ValueError("Model files changed during evaluation; rerun with a new label")
+    if audio_frontend_fingerprint() != manifest["audio_frontend"]:
+        raise ValueError("FFmpeg changed during evaluation; rerun with a new label")
+    return resources, log_path
+
+
+def _read_hypothesis(destination, log_path, backend, settings):
+    candidate = settings["candidate"]
+    token_limit = settings.get("max_tokens")
+    hypothesis = json.loads(destination.read_text(), parse_constant=reject_json_constant)
+    if backend:
+        backend.validate(hypothesis)
+        if backend.variant.device:
+            backend.validate_device_log(hypothesis["decoding_settings"], log_path.read_text())
+    if candidate == "standard":
+        if not backend:
+            raise ValueError("Missing standard ASR backend")
+    elif candidate not in ("whisper", "diarization", "sortformer"):
+        from lab.benchmarks.candidates import (native_hypothesis, validate_firered_aed_log,
+                                               validate_nano_log, validate_qwen_log)
+        if candidate == "qwen":
+            validate_qwen_log(log_path.read_text())
+        elif candidate == "funasr-nano":
+            hypothesis["settings"]["model_context_capacity"] = validate_nano_log(log_path.read_text(), hypothesis)
+        elif candidate in ("firered-aed", "firered-aed-fp32"):
+            hypothesis["settings"]["decoder_max_len"] = validate_firered_aed_log(log_path.read_text(), hypothesis)
+        if candidate in MLX_CANDIDATES and hypothesis["settings"].get("language") != settings["language"]:
+            raise ValueError("Decoder language differs from requested language")
+        if candidate in MLX_CANDIDATES and settings["prompt"]:
+            from lab.experiments.recognition.mlx_qwen_candidate import vocabulary
+            expected = sha256_bytes(", ".join(vocabulary(settings["prompt"])).encode()).hexdigest()
+            if hypothesis["settings"].get("vocabulary_sha256") != expected:
+                raise ValueError("MLX vocabulary differs from requested terms")
+        if token_limit is not None and hypothesis["settings"].get("max_tokens") != token_limit:
+            raise ValueError("Decoder token limit differs from requested limit")
+        hypothesis = native_hypothesis(hypothesis, candidate)
+    return hypothesis
+
+
+def run(args):
+    settings = _requested_settings(args)
+    binary, model_dir = args.binary.resolve(), args.model_dir.resolve()
+    backend = getattr(args, "backend", None)
+    output, cases, references, manifest, manifest_checksum = _prepare_run(args, settings, binary, model_dir, backend)
+    identities = manifest["references"]
     reports = completed_rows(output, cases, manifest_checksum) if getattr(args, "resume", False) else []
     if reports:
         write_summary(output, reports)
@@ -464,78 +508,9 @@ def run(args):
         reference = references[case.name]
         validate_case(case, reference, identities[case.name])
         destination = output / (case.name + ".json")
-        target = destination
-        if backend or "adapter_sha256" in manifest:
-            target = output / (case.name + "-" + uuid.uuid4().hex + ".json")
-        command = [str(binary), str(case / "audio.wav"), "-m", str(model_dir),
-                   "-f", "json", "-o", str(target)]
-        if window_seconds is not None:
-            command += ["--window-seconds", str(window_seconds)]
-        if language != "auto":
-            command += ["--language", language]
-        if token_limit is not None:
-            command += ["--max-tokens", str(token_limit)]
-        if longest_pause:
-            command += ["--longest-pause"]
-        if pause_aware:
-            command += ["--pause-aware"]
-        if args.prompt:
-            command += ["-p", args.prompt]
-        if args.no_speakers:
-            command += ["--no-speakers"]
-        if backend:
-            command = backend.command(command)
-        if args.deny_network:
-            command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] + command
-        log_path = output / (case.name + ".log")
-        if backend:
-            from lab.validation.provenance import wait_for_memory
-            wait_for_memory()
-        with log_path.open("w") as log:
-            resources = run_measured(command, log, timeout=3600, max_rss_bytes=manifest["resource_limits"]["max_rss_bytes"],
-                                     stop_on_memory_pressure=True, warning_grace_seconds=grace)
-        if grace:
-            resources["quality_only"] = True
-        if "adapter_sha256" in manifest:
-            if sha256(adapter) != manifest["adapter_sha256"]:
-                raise ValueError("MLX adapter changed during evaluation")
-        if target != destination:
-            target.replace(destination)
-        if backend and manifest["backend"] != backend.identity():
-            raise ValueError("Benchmark backend changed during evaluation")
-        if sha256(binary) != binary_checksum:
-            raise ValueError("Binary changed during evaluation; rebuild first and rerun the complete set")
-        if model_fingerprint(model_dir) != models:
-            raise ValueError("Model files changed during evaluation; rerun with a new label")
-        if audio_frontend_fingerprint() != manifest["audio_frontend"]:
-            raise ValueError("FFmpeg changed during evaluation; rerun with a new label")
+        resources, log_path = _recognize(case, destination, binary, model_dir, backend, manifest)
         validate_case(case, reference, identities[case.name])
-        hypothesis = json.loads(destination.read_text(), parse_constant=reject_json_constant)
-        if backend:
-            backend.validate(hypothesis)
-            if backend.variant.device:
-                backend.validate_device_log(hypothesis["decoding_settings"], log_path.read_text())
-        if args.candidate == "standard":
-            if not backend:
-                raise ValueError("Missing standard ASR backend")
-        elif args.candidate not in ("whisper", "diarization", "sortformer"):
-            from lab.benchmarks.candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
-            if args.candidate == "qwen":
-                validate_qwen_log(log_path.read_text())
-            elif args.candidate == "funasr-nano":
-                hypothesis["settings"]["model_context_capacity"] = validate_nano_log(log_path.read_text(), hypothesis)
-            elif args.candidate in ("firered-aed", "firered-aed-fp32"):
-                hypothesis["settings"]["decoder_max_len"] = validate_firered_aed_log(log_path.read_text(), hypothesis)
-            if args.candidate in MLX_CANDIDATES and hypothesis["settings"].get("language") != language:
-                raise ValueError("Decoder language differs from requested language")
-            if args.candidate in MLX_CANDIDATES and args.prompt:
-                from lab.experiments.recognition.mlx_qwen_candidate import vocabulary
-                expected = sha256_bytes(", ".join(vocabulary(args.prompt)).encode()).hexdigest()
-                if hypothesis["settings"].get("vocabulary_sha256") != expected:
-                    raise ValueError("MLX vocabulary differs from requested terms")
-            if token_limit is not None and hypothesis["settings"].get("max_tokens") != token_limit:
-                raise ValueError("Decoder token limit differs from requested limit")
-            hypothesis = native_hypothesis(hypothesis, args.candidate)
+        hypothesis = _read_hypothesis(destination, log_path, backend, settings)
         if args.candidate in ("diarization", "sortformer"):
             report = score_diarization(reference, hypothesis)
             hypothesis["decoding_settings"] = hypothesis["settings"]
@@ -543,13 +518,13 @@ def run(args):
             report = score(reference, hypothesis, speakers=not args.no_speakers)
         resources = finalize_resources(resources, log_path.read_text())
         report.update(elapsed_seconds=resources["elapsed_seconds"], resources=resources,
-                      binary_sha256=binary_checksum, manifest_sha256=manifest_checksum,
+                      binary_sha256=manifest["binary_sha256"], manifest_sha256=manifest_checksum,
                       network_denied=args.deny_network, audio_sha256=reference["audio_sha256"],
                       reference_sha256=identities[case.name], output_sha256=sha256(destination),
                       log_sha256=sha256(log_path), model=hypothesis.get("model"),
                       decoding_settings=hypothesis.get("decoding_settings"))
         if backend:
-            report["model_weight_bytes"] = backend.weight_bytes(models)
+            report["model_weight_bytes"] = backend.weight_bytes(manifest["models"])
         report["row_sha256"] = row_checksum(report)
         reports.append(report)
         progress_file = output / "report.json.tmp"

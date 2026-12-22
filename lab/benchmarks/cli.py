@@ -53,12 +53,14 @@ def parser():
         p.add_argument("--repeat", type=int)
         p.add_argument("--case", help="Single development case ID within the suite")
         p.add_argument("--offline", action="store_true", help="Use cached dependencies, recordings and weights")
-        p.add_argument("--dry-run", action="store_true", help="Print the validated plan without building or loading models")
+        p.add_argument("--dry-run", action="store_true",
+            help="Print the validated plan without building or loading models")
         if name == "regression":
             p.add_argument("--baseline", required=True, help="Local version under build/releases, e.g. v3.0.0")
             p.add_argument("--pipeline", choices=["transcription", "meeting"], default="transcription")
             continue
-        p.add_argument("--quality-only", action="store_true", help="Omit speed comparisons, tolerate brief macOS warnings")
+        p.add_argument("--quality-only", action="store_true",
+            help="Omit speed comparisons, tolerate brief macOS warnings")
         p.add_argument("--resume", type=local, help="Continue an interrupted model benchmark directory")
         p.add_argument("--warm-runs", type=int, help="Additional same-process decodes per recording")
         p.add_argument("--word-timestamps", action="store_true", help="Include optional word timestamps")
@@ -84,7 +86,8 @@ def plan(args):
             raise ValueError("Duplicate adapter")
         adapters[name] = (local(program).absolute(), local(weights).absolute())
     if getattr(args, "experiment", None):
-        if args.word_timestamps or any(value is not None for value in (args.suite, args.repeat, args.case, args.language, args.window_seconds, args.warm_runs, args.devices)):
+        if args.word_timestamps or any(value is not None for value in (
+            args.suite, args.repeat, args.case, args.language, args.window_seconds, args.warm_runs, args.devices)):
             raise ValueError("Configure suite, repeat and parameters in the experiment file")
         spec = tomllib.loads(args.experiment.read_text())
     else:
@@ -185,25 +188,37 @@ def setup(variants, adapters, output):
     return runners, binary
 
 
-def execute(spec, variants, adapters, output, *, resume=False):
+def _plan_record(spec, variants):
+    """Record the plan and host before any build or inference starts."""
+    import psutil
+
     from lab.benchmarks import evaluate
-    from lab.reports.comparison import compare
     from lab.validation.provenance import sha256
+
+    sources = (Path(__file__), Path(evaluate.__file__), ROOT / "lab/metrics/metrics.py",
+               ROOT / "lab/reports/comparison.py", ROOT / "lab/benchmarks/file_delivery.py",
+               ROOT / "lab/benchmarks/backends.py")
+    cpu = platform.processor()
+    if sys.platform == "darwin":
+        cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+    return dict(
+        spec=spec, cpu=cpu, memory_bytes=psutil.virtual_memory().total,
+        power_connected=getattr(psutil.sensors_battery(), "power_plugged", None),
+        variants=[asdict(v) for v in variants],
+        platform=platform.platform(), machine=platform.machine(), python=sys.version,
+        offline=offline(), scoring={key: version(key) for key in ("jiwer", "meeteval", "pyannote.metrics")},
+        sources={p.name: sha256(p) for p in sources},
+        profiles={v.name: MODELS[v.name].capabilities() for v in variants if v.name in MODELS},
+    )
+
+
+def _prepare_runners(spec, variants, adapters, output, resume):
+    from lab.validation.provenance import sha256
+
     if os.getenv("ASR_QWEN_HOME") and any(v.pipeline for v in variants):
         raise ValueError("Unset ASR_QWEN_HOME for reproducible file delivery")
-    import psutil
-    plan_record = dict(spec=spec, cpu=platform.processor(), memory_bytes=psutil.virtual_memory().total,
-                       power_connected=getattr(psutil.sensors_battery(), "power_plugged", None),
-                       variants=[asdict(v) for v in variants],
-                       platform=platform.platform(), machine=platform.machine(), python=sys.version,
-                       offline=offline(), scoring={key: version(key) for key in ("jiwer", "meeteval", "pyannote.metrics")},
-                       sources={p.name: sha256(p) for p in [Path(__file__), Path(evaluate.__file__),
-                                ROOT / "lab/metrics/metrics.py", ROOT / "lab/reports/comparison.py",
-                                ROOT / "lab/benchmarks/file_delivery.py", ROOT / "lab/benchmarks/backends.py"]})
-    if sys.platform == "darwin":
-        plan_record["cpu"] = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+    plan_record = _plan_record(spec, variants)
     plan_path = output / "plan.json"
-    plan_record["profiles"] = {v.name: MODELS[v.name].capabilities() for v in variants if v.name in MODELS}
     if resume:
         previous = json.loads(plan_path.read_text())
         for key in ("spec", "variants", "sources", "scoring", "profiles", "machine", "cpu", "memory_bytes"):
@@ -230,6 +245,14 @@ def execute(spec, variants, adapters, output, *, resume=False):
             raise ValueError("Cannot resume with different executables")
         if not resume:
             plan_path.write_text(json.dumps(plan_record, indent=2) + "\n")
+    return runners
+
+
+def execute(spec, variants, adapters, output, *, resume=False):
+    from lab.benchmarks import evaluate
+    from lab.reports.comparison import compare
+
+    runners = _prepare_runners(spec, variants, adapters, output, resume)
     comparisons = {}
     for dataset in SUITES[spec["suite"]]:
         selection = DATASETS[dataset]
@@ -238,6 +261,7 @@ def execute(spec, variants, adapters, output, *, resume=False):
             subprocess.run([sys.executable, "-B", "-m", "lab.benchmarks.evaluate", "prepare",
                             "--corpus", selection["corpus"], *([] if offline() else ["--download"])],
                            env=dict(os.environ, ASR_LAB_HOME=str(evaluate.CACHE)), cwd=ROOT, stdout=log, check=True)
+        pattern = spec.get("case", selection["cases"])
         groups = {v.label: [] for v in variants}
         for i in range(spec.get("repeat", 1)):
             # Rotate the first model across repetitions to reduce order effects.
@@ -245,7 +269,6 @@ def execute(spec, variants, adapters, output, *, resume=False):
             for variant in variants[offset:] + variants[:offset]:
                 target = output / f"{dataset}-{variant.label}-{i + 1}"
                 print(target.name, flush=True)
-                pattern = spec.get("case", selection["cases"])
                 runner = runners[variant]
                 rows = runner.run(pattern, target) if variant.pipeline else runner.run(
                     pattern, target, resume=resume, quality_only=spec.get("quality_only", False))
@@ -284,7 +307,8 @@ def main():
         if args.dry_run:
             print(json.dumps(dict(datasets=SUITES[spec["suite"]], case=spec.get("case"),
                                   variants=[asdict(v) for v in variants],
-                                  quality_only=spec.get("quality_only", False), repeat=spec.get("repeat", 1)), indent=2))
+                                  quality_only=spec.get("quality_only", False),
+                                  repeat=spec.get("repeat", 1)), indent=2))
             return
         resume = getattr(args, "resume", None)
         output = resume.resolve(strict=True) if resume else output_directory()

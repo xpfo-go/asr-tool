@@ -17,6 +17,33 @@ def parse(*args):
 
 
 class PlanTests(unittest.TestCase):
+    def test_resume_ignores_free_memory_but_rejects_a_different_device(self):
+        spec, variants, adapters = parse("run", "--model", "whisper-turbo")
+        record = cli._plan_record(spec, variants)
+        device = dict(backend="cpu", name="first", ready=True, total_bytes=100, free_bytes=80)
+        binary = Path(__file__)
+        runners = {variants[0]: SimpleNamespace(binary=binary)}
+
+        def probe(command, **kwargs):
+            if command == [binary, "hardware"]:
+                return json.dumps({"devices": [device]})
+            self.assertEqual(command, [binary, "--version"])
+            return "asr-tool test"
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                cli, "_plan_record", side_effect=lambda *_: record.copy()), patch.object(
+                cli, "setup", return_value=(runners, binary)), patch.object(
+                cli.subprocess, "check_output", side_effect=probe):
+            output = Path(tmp)
+            cli._prepare_runners(spec, variants, adapters, output, resume=False)
+            original = (output / "plan.json").read_bytes()
+            device["free_bytes"] = 50
+            cli._prepare_runners(spec, variants, adapters, output, resume=True)
+            device["name"] = "second"
+            with self.assertRaisesRegex(ValueError, "different inference devices"):
+                cli._prepare_runners(spec, variants, adapters, output, resume=True)
+            self.assertEqual((output / "plan.json").read_bytes(), original)
+
     def test_default_and_explicit_mlx_defaults(self):
         _, variants, _ = parse("run", "--suite", "mixed")
         self.assertEqual(variants, [Variant("qwen-1.7b-q8", 60, "zh")])
@@ -185,7 +212,8 @@ Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({
             spec, variants, adapters = parse("run", "--model", "fixture", "--adapter", "fixture",
                                               str(binary), str(weights), "--case", "control-silence-dev")
             # Only the tiny synthetic worker runs here. Production memory handling is tested separately.
-            with patch.object(evaluate, "CACHE", root), patch("lab.validation.provenance.memory_pressure_level", return_value=1):
+            with patch.object(evaluate, "CACHE", root), patch(
+                "lab.validation.provenance.memory_pressure_level", return_value=1):
                 results = cli.execute(spec, variants, adapters, output)
             save(output, results)
             self.assertEqual(results["controls"]["fixture"]["metrics"]["nonspeech_insertions"], 0)
@@ -287,7 +315,8 @@ class ReplayTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "POSIX process groups")
     def test_pressure_grace_never_applies_to_critical_pressure(self):
         from lab.validation.provenance import run_measured, wait_for_memory
-        with tempfile.TemporaryFile(mode="w+") as log, patch("lab.validation.provenance.memory_pressure_level", return_value=4):
+        with tempfile.TemporaryFile(mode="w+") as log, patch(
+            "lab.validation.provenance.memory_pressure_level", return_value=4):
             with self.assertRaises(MemoryError):
                 wait_for_memory(0)
             with self.assertRaisesRegex(MemoryError, "level 4"):
@@ -337,7 +366,8 @@ else:
 """)
             binary.chmod(0o700)
             pipeline = FilePipeline(Variant("current", pipeline="transcription"), binary)
-            with patch.object(evaluate, "CACHE", root), patch("lab.validation.provenance.memory_pressure_level", return_value=1):
+            with patch.object(evaluate, "CACHE", root), patch(
+                "lab.validation.provenance.memory_pressure_level", return_value=1):
                 rows = pipeline.run("test-dev", root / "out")
             result = compare({"pipeline": [rows]})["pipeline"]["metrics"]
             self.assertEqual(result["paragraph_cer"], 0)

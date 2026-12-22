@@ -101,6 +101,40 @@ def wait_for_memory(seconds=60):
         time.sleep(1)
 
 
+def _tree_rss(root):
+    rss = 0
+    try:
+        processes = [root] + root.children(recursive=True)
+    except psutil.NoSuchProcess:
+        processes = []
+    for child in processes:
+        try:
+            rss += child.memory_info().rss
+        except psutil.NoSuchProcess:
+            pass
+    return rss
+
+
+def _stop_process_tree(process, root):
+    # Workers may create their own process groups, so stop descendants first.
+    import os
+    import signal
+    try:
+        descendants = root.children(recursive=True)
+    except psutil.NoSuchProcess:
+        descendants = []
+    for child in reversed(descendants):
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
+
 def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_pressure=False,
                  warning_grace_seconds=0):
     measured = command
@@ -117,16 +151,7 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
         root = psutil.Process(process.pid)
         try:
             while process.poll() is None:
-                rss = 0
-                try:
-                    processes = [root] + root.children(recursive=True)
-                except psutil.NoSuchProcess:
-                    processes = []
-                for child in processes:
-                    try:
-                        rss += child.memory_info().rss
-                    except psutil.NoSuchProcess:
-                        pass
+                rss = _tree_rss(root)
                 peak = max(peak, rss)
                 samples += 1
                 if stop_on_memory_pressure and time.monotonic() >= next_pressure_check:
@@ -157,23 +182,7 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
             if process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, command)
         except BaseException:
-            # Workers may create their own process groups, so stop descendants first.
-            import os
-            import signal
-            try:
-                descendants = root.children(recursive=True)
-            except psutil.NoSuchProcess:
-                descendants = []
-            for child in reversed(descendants):
-                try:
-                    child.kill()
-                except psutil.NoSuchProcess:
-                    pass
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
+            _stop_process_tree(process, root)
             raise
     return {"elapsed_seconds": time.monotonic() - started,
             "peak_sampled_tree_rss_bytes": peak, "sample_interval_seconds": .05,

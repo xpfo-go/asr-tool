@@ -13,11 +13,12 @@ import time
 
 from lab.benchmarks import evaluate
 from lab.benchmarks.candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
-from lab.benchmarks.evaluate import annotation, diarization_scores, normalize, score, score_diarization
+from lab.benchmarks.evaluate import annotation, diarization_scores, score, score_diarization
 from lab.datasets.fixtures import (ALI_MANUAL_CHOICES, ASCEND_SPEAKERS, alimeeting_textgrid,
                       prepare_alimeeting_manual, prepare_ascend_mixed, prepare_nonspeech_controls,
                       prepare_fleurs_mandarin, validate_selection)
-from lab.metrics.metrics import correction_scores, english_word_counts, error_counts, speaker_text_scores, summarize
+from lab.metrics.metrics import (correction_scores, english_word_counts, error_counts, normalize,
+                                 speaker_text_scores, summarize)
 from lab.validation.provenance import (audio_frontend_fingerprint, finalize_resources, kernel_peak_rss,
                         memory_pressure_level, model_fingerprint, run_measured, sha256, validate_case)
 from praatio import textgrid
@@ -559,8 +560,10 @@ class EvaluationTest(unittest.TestCase):
                              no_speakers=True, prompt="", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
                     "lab.benchmarks.evaluate.model_fingerprint", return_value={}), mock.patch(
-                    "lab.benchmarks.evaluate.audio_frontend_fingerprint", side_effect=[{"sha256": "a"}, {"sha256": "b"}]), mock.patch(
-                    "lab.benchmarks.evaluate.run_measured", return_value={}) as measured, mock.patch("lab.benchmarks.evaluate.score") as score_case:
+                    "lab.benchmarks.evaluate.audio_frontend_fingerprint",
+                    side_effect=[{"sha256": "a"}, {"sha256": "b"}]), mock.patch(
+                    "lab.benchmarks.evaluate.run_measured",
+                    return_value={}) as measured, mock.patch("lab.benchmarks.evaluate.score") as score_case:
                 with self.assertRaisesRegex(ValueError, "FFmpeg changed"):
                     evaluate.run(args)
                 score_case.assert_not_called()
@@ -618,7 +621,8 @@ class EvaluationTest(unittest.TestCase):
 
     def test_host_memory_pressure_stops_below_rss_limit(self):
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
-                "lab.validation.provenance.memory_pressure_level", return_value=2), mock.patch("os.killpg", wraps=os.killpg) as kill:
+                "lab.validation.provenance.memory_pressure_level",
+                return_value=2), mock.patch("os.killpg", wraps=os.killpg) as kill:
             with self.assertRaisesRegex(MemoryError, "host memory pressure level 2"):
                 run_measured(["/bin/sleep", "5"], log, timeout=2,
                              max_rss_bytes=8 * 1024**3, stop_on_memory_pressure=True)
@@ -632,7 +636,8 @@ class EvaluationTest(unittest.TestCase):
             self.assertRegex(diagnostic, r"elapsed: \d+\.\d+ seconds")
 
     def test_memory_pressure_measurement_is_explicit(self):
-        with mock.patch("lab.validation.provenance.sys.platform", "darwin"), mock.patch("lab.validation.provenance.subprocess.run") as run:
+        with mock.patch("lab.validation.provenance.sys.platform", "darwin"), mock.patch(
+            "lab.validation.provenance.subprocess.run") as run:
             for level in (1, 2, 4):
                 run.return_value.stdout = f"{level}\n"
                 self.assertEqual(memory_pressure_level(), level)
@@ -642,7 +647,8 @@ class EvaluationTest(unittest.TestCase):
             run.side_effect = subprocess.CalledProcessError(1, "sysctl")
             with self.assertRaises(subprocess.CalledProcessError):
                 memory_pressure_level()
-        with mock.patch("lab.validation.provenance.sys.platform", "linux"), mock.patch("lab.validation.provenance.subprocess.run") as run:
+        with mock.patch("lab.validation.provenance.sys.platform", "linux"), mock.patch(
+            "lab.validation.provenance.subprocess.run") as run:
             self.assertIsNone(memory_pressure_level())
             run.assert_not_called()
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
@@ -744,7 +750,8 @@ class EvaluationTest(unittest.TestCase):
             partial.write_bytes(b"partial")
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch.dict(
                     evaluate.SOURCES, {"source.bin": ("https://example.invalid/source", "not-used")}), mock.patch(
-                    "lab.benchmarks.evaluate.subprocess.run", side_effect=subprocess.CalledProcessError(28, "curl")) as run:
+                    "lab.benchmarks.evaluate.subprocess.run",
+                    side_effect=subprocess.CalledProcessError(28, "curl")) as run:
                 with self.assertRaises(subprocess.CalledProcessError):
                     evaluate.source("source.bin", True)
                 self.assertEqual(partial.read_bytes(), b"partial")
@@ -778,7 +785,8 @@ class EvaluationTest(unittest.TestCase):
     def test_nano_keeps_original_text_without_speaker_or_alignment_claims(self):
         raw = {"duration": 1, "settings": {"max_new_tokens": 256, "use_itn": False}, "windows": [
             {"start": 0, "end": 1, "result": {"text": "不要十二 repeat repeat", "tokens": ["不要", "十二"]}}]}
-        log = "max_total_len=1024\nGenerateText: starting prefill with context_len=100,\nGenerateText: generated 2 tokens:"
+        log = ("max_total_len=1024\nGenerateText: starting prefill with context_len=100,\n"
+               "GenerateText: generated 2 tokens:")
         self.assertEqual(validate_nano_log("qwen3_asr(max_total_len=2048)\n" + log, raw), 1024)
         hypothesis = native_hypothesis(raw, "funasr-nano")
         self.assertEqual(hypothesis["text"], "不要十二 repeat repeat")
@@ -793,7 +801,8 @@ class EvaluationTest(unittest.TestCase):
         for context, count in ((100, 256), (1022, 2)):
             raw = {"settings": {"max_new_tokens": 256}, "windows": [
                 {"result": {"tokens": ["x"] * count}}]}
-            log = f"max_total_len=1024\nGenerateText: starting prefill with context_len={context},\nGenerateText: generated {count} tokens:"
+            log = (f"max_total_len=1024\nGenerateText: starting prefill with context_len={context},\n"
+                   f"GenerateText: generated {count} tokens:")
             with self.assertRaisesRegex(ValueError, "truncated"):
                 validate_nano_log(log, raw)
 
@@ -823,7 +832,8 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native_hypothesis(raw)
         raw = {"settings": {"max_new_tokens": 256}, "windows": [{"result": {"tokens": ["\ufffd"]}}]}
-        log = "max_total_len=1024\nGenerateText: starting prefill with context_len=100,\nGenerateText: generated 1 tokens:"
+        log = ("max_total_len=1024\nGenerateText: starting prefill with context_len=100,\n"
+               "GenerateText: generated 1 tokens:")
         with self.assertRaisesRegex(ValueError, "replacement"):
             validate_nano_log(log, raw)
 
@@ -1074,6 +1084,20 @@ class EvaluationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "replacement"):
             validate_firered_aed_log("max_len=1024\n", raw)
 
+    def test_meeting_clips_use_matching_media_and_only_ami_annotations(self):
+        for corpus in ("ami", "ali"):
+            with self.subTest(corpus=corpus), mock.patch.object(
+                    evaluate, "source", side_effect=lambda name, download: Path(name)) as fetch, mock.patch(
+                    "lab.datasets.fixtures.prepare_meeting_clips") as prepare:
+                evaluate.prepare(Namespace(corpus=corpus, download=False))
+                media = Path(f"{corpus}-test-00.parquet")
+                archive = Path("ami-annotations.zip") if corpus == "ami" else None
+                expected = [mock.call(media.name, False)]
+                if archive:
+                    expected.append(mock.call(archive.name, False))
+                self.assertEqual(fetch.call_args_list, expected)
+                prepare.assert_called_once_with(evaluate.CACHE, corpus, media, archive, evaluate.SOURCES)
+
     def test_official_ali_prepare_cli_routes_pinned_source(self):
         args = Namespace(corpus="ali-manual", download=False)
         archive = Path("official.tar.gz")
@@ -1151,7 +1175,8 @@ class EvaluationTest(unittest.TestCase):
                     grid.save(str(grid_path), format="long_textgrid", includeBlankSpaces=True)
                     for name, data in [
                             (f"Eval_Ali/Eval_Ali_far/audio_dir/{recording}.wav", audio.getvalue()),
-                            (f"Eval_Ali/Eval_Ali_far/textgrid_dir/{recording.rsplit('_', 1)[0]}.TextGrid", grid_path.read_bytes()),
+                            (f"Eval_Ali/Eval_Ali_far/textgrid_dir/{recording.rsplit('_', 1)[0]}.TextGrid",
+                             grid_path.read_bytes()),
                             (f"Eval_Ali/Eval_Ali_near/audio_dir/{recording}.wav", b"not audio")]:
                         member = tarfile.TarInfo(name)
                         member.size = len(data)
@@ -1203,7 +1228,8 @@ class EvaluationTest(unittest.TestCase):
             args = Namespace(candidate="whisper", no_speakers=False, binary=Path("/usr/bin/true"),
                              model_dir=cache, deny_network=False, label="validation-run", cases="*",
                              acceptance=False, validation=True, prior_sources=ledger)
-            with mock.patch.object(evaluate, "CACHE", cache), mock.patch("lab.benchmarks.evaluate.run_measured") as measured:
+            with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
+                "lab.benchmarks.evaluate.run_measured") as measured:
                 with self.assertRaisesRegex(ValueError, "frozen development"):
                     evaluate.run(args)
                 measured.assert_not_called()

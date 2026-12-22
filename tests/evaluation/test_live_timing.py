@@ -71,9 +71,9 @@ class LiveTimingTest(unittest.TestCase):
         events[3]["reason"] = "streaming_final"
         validate_mode(events, "x-asr", True, False, "none", 800)
         with self.assertRaises(ValueError):
-            validate_mode(events, "x-asr", True, False, "none", 800, True)
+            validate_mode(events, "x-asr", True, False, "none", 800, sentence_endpoints=True)
         events[0]["sentence_endpoints"] = True
-        validate_mode(events, "x-asr", True, False, "none", 800, True)
+        validate_mode(events, "x-asr", True, False, "none", 800, sentence_endpoints=True)
         events[0].pop("sentence_endpoints")
         with self.assertRaises(ValueError):
             validate_mode(events, "x-asr", True, False, "none", 1600)
@@ -542,7 +542,8 @@ class ReplayIntegrityTests(unittest.TestCase):
 
         core = SimpleNamespace()
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("lab.experiments.dictation.rollback_probe.continuation", continuation), patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation", continuation), \
+                patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), np.ones(8*RATE), lambda _: None, events.append, first_frames=30,
                    model_id=LARGE_ID, language="Chinese", final_language="Chinese", max_seconds=1.6, history=3,
                    history_tokens=32)
@@ -572,7 +573,8 @@ class ReplayIntegrityTests(unittest.TestCase):
             return prefix + "接着", 2
 
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("lab.experiments.dictation.rollback_probe.continuation", continuation), patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation", continuation), \
+                patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(model, np.ones(30*FRAME), lambda _: None, events.append, model_id=Q8_ID,
                    language="Chinese", final_language="Chinese", history=3, history_preview=True,
                    max_seconds=1.8, first_frames=4)
@@ -608,7 +610,8 @@ class ReplayIntegrityTests(unittest.TestCase):
 
         core = SimpleNamespace()
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("lab.experiments.dictation.rollback_probe.continuation") as continuation, patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation") as continuation, \
+                patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), np.ones(RATE), lambda _: None, events.append, first_frames=30,
                    model_id=LARGE_ID, language="Chinese", final_language="auto", history=3)
         self.assertEqual([e["final_language"] for e in events if e["type"] == "run_start"], ["auto"])
@@ -633,7 +636,8 @@ class ReplayIntegrityTests(unittest.TestCase):
         core = SimpleNamespace()
         audio = np.repeat([1.0] + [0.0]*25 + [1.0], FRAME)
         with patch.dict(sys.modules, {"mlx": SimpleNamespace(core=core), "mlx.core": core}), \
-                patch("lab.experiments.dictation.rollback_probe.continuation") as continuation, patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
+                patch("lab.experiments.dictation.rollback_probe.continuation") as continuation, \
+                patch("lab.experiments.dictation.mlx_live_probe.time.sleep"):
             replay(Model(), audio, lambda _: None, events.append, model_id=LARGE_ID,
                    language="Chinese", final_language="Chinese", history=3, history_preview=True)
         continuation.assert_not_called()

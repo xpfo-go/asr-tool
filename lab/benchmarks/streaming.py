@@ -59,7 +59,8 @@ def markdown(result):
     for name, m in result["models"].items():
         lines.append("|" + "|".join([name, str(m["cases"]),
                      *(number(m[k], 100) for k in ("first_cer", "final_cer", "first_english_wer", "final_english_wer")),
-                     f"{m['improved']} / {m['worsened']}", number(m["worst_onset_p95"]), number(m["worst_final_p95"])]) + "|")
+                     f"{m['improved']} / {m['worsened']}", number(m["worst_onset_p95"]),
+                     number(m["worst_final_p95"])]) + "|")
     lines.extend(["", "按输入音频进度统计断句，包含模型前瞻，不含后续复核或计算耗时。无输出的片段保留在分母中。", "",
                   "|首轮模型|2 秒内断句 / 参考片段|最差断句等待 P95 (s)|无首轮变化|无定稿文字|",
                   "|---|---:|---:|---:|---:|"])
@@ -70,7 +71,8 @@ def markdown(result):
         lines.extend(["", "|首轮模型|等待断句 P95 (s)|断句后等待 P95 (s)|断句前已超 2 秒|断句后才超 2 秒|",
                       "|---|---:|---:|---:|---:|"])
         for name, m in result["models"].items():
-            lines.append("|" + "|".join([name, number(m["worst_endpoint_wait_p95"]), number(m["worst_post_cut_wait_p95"]),
+            lines.append("|" + "|".join([name, number(m["worst_endpoint_wait_p95"]),
+                number(m["worst_post_cut_wait_p95"]),
                                          str(m["late_at_cut"]), str(m["late_after_cut"])]) + "|")
     lines.extend(["", "以下设备为回放前的硬件快照。流式模型用 CPU，设备列表仅表示 Whisper 可用的后端。", "",
                   "|首轮模型|定稿错误 / 参考字符|进程树峰值 MiB|逻辑 CPU|内存 GiB|回放前后内存压力|可用设备|",
@@ -125,7 +127,8 @@ def run(args, output):
         before = hardware(binary)
         rows = live_evaluate.run(Namespace(label=name, report_root=output, cases=pattern, stream=name,
             binary=build / "live_replay_candidate", model_dir=view / "native", stream_model_dir=folders[name],
-            sentence_endpoints=sentences, review=args.review, endpoint_ms=args.endpoint_ms, unpaced=args.unpaced, continuous=not args.restart, prompt="", quiet=True))
+            sentence_endpoints=sentences, review=args.review, endpoint_ms=args.endpoint_ms,
+            unpaced=args.unpaced, continuous=not args.restart, prompt="", quiet=True))
         if {r["id"]: r["reference_sha256"] for r in rows} != identities:
             raise ValueError("Streaming case selection changed")
         result["models"][name] = dict(summary(rows), hardware_before=before, hardware_after=hardware(binary))

@@ -78,12 +78,13 @@ def adaptive_activity(levels, scores, floor, ratio, dilation):
     return supported_activity(levels, scores, floor, ratio, dilation)
 
 
-def run(cache, folder, keys, settings, verify, hybrid, adaptive):
+def run(cache, folder, keys, settings, *, verify, hybrid, adaptive):
     for k in keys:
         ref = reference(cache, k)
         samples = round(ref["duration"] * RATE)
         with np.load(folder / (k + ".levels.npz")) as data:
-            if data["source"].item() != ref["source_audio_sha256"] or data["grid"].item() != sha256(folder / (k+".npy")):
+            if (data["source"].item() != ref["source_audio_sha256"]
+                or data["grid"].item() != sha256(folder / (k+".npy"))):
                 raise ValueError("Different audio or grid")
             levels = data["levels"]
         if len(levels) != samples//HOP:
@@ -125,4 +126,5 @@ if __name__ == "__main__":
         settings = [(a,b,int(c))]
     else:
         settings = [(a,b,c) for a in (.04,.08,.12,.18) for b in (.1,.2,.3,.4,.5,.6) for c in (0,1,2,3)]
-    run(args.cache, args.folder, OTHER_CASES if args.other else CASES, settings, args.verify, args.hybrid, args.adaptive)
+    run(args.cache, args.folder, OTHER_CASES if args.other else CASES, settings,
+        verify=args.verify, hybrid=args.hybrid, adaptive=args.adaptive)

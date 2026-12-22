@@ -162,6 +162,7 @@ class NegationTests(unittest.TestCase):
     def test_mismatched_waveforms_are_rejected(self):
         from unittest.mock import patch
         from lab.experiments.recognition.negation_review import run
-        with patch("lab.experiments.recognition.negation_review.load", side_effect=[{"id": ("w", "sha", {})}, {"id": ("q", "sha", {})}]):
+        with patch("lab.experiments.recognition.negation_review.load",
+            side_effect=[{"id": ("w", "sha", {})}, {"id": ("q", "sha", {})}]):
             with self.assertRaisesRegex(ValueError, "waveform"):
                 list(run("one", "two"))

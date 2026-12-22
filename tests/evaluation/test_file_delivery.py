@@ -191,7 +191,8 @@ class FileDeliveryTest(unittest.TestCase):
         for field in ("recording", "turns", "pcm_sha256", "audio_sha256"):
             row = dict(dev, **{field: current[field]})
             prior.write_text(json.dumps([row]))
-            with mock.patch("lab.validation.split_guard.frozen_development", return_value={"dev": source_digest(row)}), \
+            with mock.patch("lab.validation.split_guard.frozen_development",
+                return_value={"dev": source_digest(row)}), \
                     self.subTest(field=field), self.assertRaisesRegex(ValueError, "Cross-split"):
                 measure_file_delivery(self.binary, audio, self.output, **options)
             self.assertFalse(self.output.exists())

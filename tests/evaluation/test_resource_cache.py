@@ -106,7 +106,8 @@ class ResourceCacheTests(unittest.TestCase):
         sources = {"first": {"repo": "a"}, "second": {"repo": "b"},
                    "archive": {"url": "https://example.com/model.tar"},
                    "same": {"url": "https://example.com/model.tar"}}
-        with patch.object(modelctl, "MODELS", sources), patch.object(modelctl, "required", return_value=list(sources)), \
+        with patch.object(modelctl, "MODELS", sources), patch.object(
+            modelctl, "required", return_value=list(sources)), \
                 patch.object(modelctl, "locked") as lock, patch.object(modelctl, "resolve", return_value={}), \
                 patch.object(sys, "argv", ["modelctl", "ensure"]):
             modelctl.main()

@@ -9,7 +9,8 @@ import soundfile as sf
 
 from lab.experiments.microphone_array.beam_align_score import attach
 from lab.experiments.microphone_array.beam_guard import read_source
-from lab.experiments.microphone_array.beam_islands import ERES_SHA, anchors, normalized, occupied, similarity, voice_feature
+from lab.experiments.microphone_array.beam_islands import (
+    ERES_SHA, anchors, normalized, occupied, similarity, voice_feature)
 from lab.experiments.microphone_array.beam_levels import HOP
 from lab.experiments.microphone_array.beam_vad import MODEL_SHA
 from lab.validation.provenance import sha256
@@ -72,7 +73,7 @@ def appended(audio, cov, start, end):
     return tracks
 
 
-def evidence(source, grid, original, predictions, root, extractor, output):
+def evidence(source, grid, original, predictions, root, extractor, *, output):
     meta, _, raw, hashes = read_source(original, predictions)
     key = source.stem
     manifest = json.loads((grid.parent/"manifest.json").read_text())
@@ -138,4 +139,4 @@ if __name__ == "__main__":
     import sherpa_onnx
     config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(args.model), num_threads=1, provider="cpu")
     evidence(args.source, args.grid, args.original, args.predictions, args.root,
-             sherpa_onnx.SpeakerEmbeddingExtractor(config), args.output)
+             sherpa_onnx.SpeakerEmbeddingExtractor(config), output=args.output)

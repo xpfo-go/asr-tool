@@ -11,6 +11,11 @@ try:
 finally:
     sys.path.pop(0)
 
+__all__ = [
+    "IncompleteGeneration", "LARGE_ID", "Q8_ID", "decode_windows", "main", "publish",
+    "transcript", "validate_generation", "vocabulary",
+]
+
 if __name__ == "__main__":
     # Match the file worker's reusable Metal buffer budget on Apple Silicon.
     import mlx.core as mx

@@ -9,7 +9,8 @@ from pathlib import Path
 import time
 import sys
 
-from lab.experiments.recognition.mlx_qwen_candidate import IncompleteGeneration, decode_windows, transcript, LARGE_ID, Q8_ID
+from lab.experiments.recognition.mlx_qwen_candidate import (
+    IncompleteGeneration, decode_windows, transcript, LARGE_ID, Q8_ID)
 
 RATE = 16000
 FRAME = 1280
@@ -95,9 +96,84 @@ def context_tail(previous, combined):
     return None
 
 
+class _PrefixDecoder:
+    """Keep history and provisional rollback state within one replay."""
+
+    def __init__(self, model, audio, evaluate, *, history, preview_rollback, language,
+                 final_language, history_tokens, history_preview, use_context):
+        self.model, self.audio, self.evaluate = model, audio, evaluate
+        self.language, self.final_language = language, final_language
+        self.history_items = deque(maxlen=history)
+        self.history_tokens, self.history_preview = history_tokens, history_preview
+        self.preview_rollback, self.use_context = preview_rollback, use_context
+        self.history_end = self.preview_steps = self.continuations = 0
+        self.prior_start, self.prior_text = None, ""
+        self.exhausted = []
+        if preview_rollback is not None or history:
+            import mlx.core as mx
+            from lab.experiments.dictation.rollback_probe import continuation, retained
+            self.mx, self.continuation, self.retained = mx, continuation, retained
+
+    def decode(self, start, end, final, identity, previous):
+        model, audio, evaluate = self.model, self.audio, self.evaluate
+        history_items = self.history_items
+        prior_start, prior_text = self.prior_start, self.prior_text
+        selected = self.language
+        if final and self.final_language != "inherit":
+            selected = None if self.final_language == "auto" else self.final_language
+        text = None
+        attempted = final and self.use_context and prior_start is not None and sum(c.isalnum() for c in prior_text) >= 4
+        # Dropped leading silence must not join unrelated turns or grow the
+        # context without bound. Permit only the short gaps of a single pause.
+        if history_items and start - self.history_end >= RATE:
+            history_items.clear()
+        if (final or self.history_preview) and history_items:
+            prefix = "".join(t for _, t in history_items).rstrip("。！？.,，、 ")
+            if prefix:
+                try:
+                    combined, _ = self.continuation(model._model, audio[history_items[0][0]:end],
+                                                   prefix, self.mx, max_tokens=self.history_tokens,
+                                                   language=self.language)
+                except IncompleteGeneration:
+                    self.exhausted.append(dict(utterance_id=identity, end_sample=end, final=final))
+                    combined = prefix
+                tail = combined[len(prefix):].lstrip("。！？.,，、 ")
+                if any(c.isalnum() for c in tail):
+                    text = tail
+        if attempted:
+            try:
+                pair = decode_windows(model, audio[prior_start:end], RATE, 20, 8192, evaluate, language=selected)
+                text = context_tail(prior_text, transcript(pair))
+            except IncompleteGeneration:
+                pass
+        accepted = text is not None
+        if self.preview_rollback is not None and not final:
+            prefix = ""
+            if self.preview_rollback and self.preview_steps >= 2:
+                prefix = self.retained(model._model._tokenizer, previous, self.preview_rollback)
+            text, _ = self.continuation(model._model, audio[start:end], prefix, self.mx)
+            self.continuations += int(bool(prefix))
+            self.preview_steps += 1
+        elif not accepted:
+            windows = decode_windows(model, audio[start:end], RATE, 10, 8192, evaluate, language=selected)
+            text = transcript(windows)
+        return text, attempted, accepted
+
+    def finish(self, start, end, text):
+        self.preview_steps = 0
+        self.prior_start, self.prior_text = start, text
+        if self.history_items.maxlen:
+            self.history_end = end
+            if not text.strip():
+                self.history_items.clear()
+            else:
+                self.history_items.append((start, text))
+
+
 def replay(model, audio, evaluate, emit, *, model_id=Q8_ID, language=None, first_frames=6, second_frames=6,
            final_language="inherit", max_preview_lag_ms=None, adaptive=False, quiet_frames=8, max_seconds=10,
-           soft_limit=False, relative_pause=False, use_context=False, preview_rollback=None, history=0, history_preview=False,
+           soft_limit=False, relative_pause=False, use_context=False, preview_rollback=None,
+           history=0, history_preview=False,
            history_tokens=320, pause_deadline=False):
     import numpy as np
     samples = np.asarray(audio, dtype=np.float32)
@@ -113,9 +189,9 @@ def replay(model, audio, evaluate, emit, *, model_id=Q8_ID, language=None, first
         raise ValueError("History requires a verified 8-bit Qwen3-ASR model")
     if preview_rollback is not None and (model_id != LARGE_ID or language != "Chinese"):
         raise ValueError("Rollback experiment requires 1.7B Chinese")
-    if preview_rollback is not None or history:
-        import mlx.core as mx
-        from lab.experiments.dictation.rollback_probe import continuation, retained
+    decoder = _PrefixDecoder(model, audio, evaluate, history=history, preview_rollback=preview_rollback,
+                             language=language, final_language=final_language, history_tokens=history_tokens,
+                             history_preview=history_preview, use_context=use_context)
     emit(dict(type="run_start", sample_rate=RATE, duration=len(audio) / RATE, paced=True,
               frame_samples=FRAME, model=model_id, language=language or "auto", first_frames=first_frames,
               second_frames=second_frames, final_language=final_language,
@@ -125,20 +201,21 @@ def replay(model, audio, evaluate, emit, *, model_id=Q8_ID, language=None, first
               history_preview=history_preview, history_tokens=history_tokens, pause_deadline=pause_deadline,
               pcm_f32_sha256=hashlib.sha256(samples.astype("<f4", copy=False).tobytes()).hexdigest(),
               probe_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()))
+    windows = schedule(samples, first_frames=first_frames, second_frames=second_frames,
+                       adaptive=adaptive, quiet_frames=quiet_frames, max_seconds=max_seconds,
+                       soft_limit=soft_limit, relative_pause=relative_pause, pause_deadline=pause_deadline)
+    _replay_events(decoder, windows, emit, max_preview_lag_ms)
+
+
+def _replay_events(decoder, windows, emit, max_preview_lag_ms):
+    audio = decoder.audio
     identity = 1
     revision = 0
     previous = ""
-    history_items = deque(maxlen=history)
-    history_end = 0
-    exhausted = []
     skipped = []
     stale = []
-    prior_start, prior_text = None, ""
-    preview_steps = continuations = 0
     origin = time.monotonic()
-    for start, end, final in schedule(samples, first_frames=first_frames, second_frames=second_frames,
-                                      adaptive=adaptive, quiet_frames=quiet_frames, max_seconds=max_seconds,
-                                      soft_limit=soft_limit, relative_pause=relative_pause, pause_deadline=pause_deadline):
+    for start, end, final in windows:
         time.sleep(max(0, origin + end / RATE - time.monotonic()))
         # Only skip stale provisional work. Every endpoint still owns all PCM
         # since the previous endpoint, including skipped preview ranges.
@@ -147,44 +224,8 @@ def replay(model, audio, evaluate, emit, *, model_id=Q8_ID, language=None, first
             stale.append({"utterance_id": identity, "start_sample": start, "end_sample": end,
                           "lag_seconds": lag})
             continue
-        selected = language
-        if final and final_language != "inherit":
-            selected = None if final_language == "auto" else final_language
-        text = None
-        attempted = final and use_context and prior_start is not None and sum(c.isalnum() for c in prior_text) >= 4
-        # Dropped leading silence must not join unrelated turns or grow the
-        # context without bound. Permit only the short gaps of a single pause.
-        if history_items and start - history_end >= RATE:
-            history_items.clear()
-        if (final or history_preview) and history_items:
-            prefix = "".join(t for _, t in history_items).rstrip("。！？.,，、 ")
-            if prefix:
-                try:
-                    combined, _ = continuation(model._model, audio[history_items[0][0]:end],
-                                               prefix, mx, max_tokens=history_tokens,
-                                               language=language)
-                except IncompleteGeneration:
-                    exhausted.append(dict(utterance_id=identity, end_sample=end, final=final))
-                    combined = prefix
-                tail = combined[len(prefix):].lstrip("。！？.,，、 ")
-                if any(c.isalnum() for c in tail):
-                    text = tail
-        if attempted:
-            try:
-                pair = decode_windows(model, audio[prior_start:end], RATE, 20, 8192, evaluate, language=selected)
-                text = context_tail(prior_text, transcript(pair))
-            except IncompleteGeneration:
-                pass
-        accepted = text is not None
         try:
-            if preview_rollback is not None and not final:
-                prefix = retained(model._model._tokenizer, previous, preview_rollback) if preview_rollback and preview_steps >= 2 else ""
-                text, _ = continuation(model._model, audio[start:end], prefix, mx)
-                continuations += int(bool(prefix))
-                preview_steps += 1
-            elif not accepted:
-                windows = decode_windows(model, audio[start:end], RATE, 10, 8192, evaluate, language=selected)
-                text = transcript(windows)
+            text, attempted, accepted = decoder.decode(start, end, final, identity, previous)
         except IncompleteGeneration:
             if final:
                 raise
@@ -198,29 +239,23 @@ def replay(model, audio, evaluate, emit, *, model_id=Q8_ID, language=None, first
                      start=start / RATE, end=end / RATE, text=text, reviewed=False,
                      reason="endpoint" if final else "streaming",
                      received_samples=end, emitted_seconds=time.monotonic() - origin)
-        if final and history:
-            history_end = end
+        if final and decoder.history_items.maxlen:
             event.update(history_accepted=accepted)
-            if not text.strip():
-                history_items.clear()
-            else:
-                history_items.append((start, text))
-        if final and use_context:
+        if final and decoder.use_context:
             event.update(context_attempted=attempted, context_accepted=accepted)
         emit(event)
         previous = text
         if final:
             emit(dict(event, type="final", reason="prefix_final", revision=revision + 1,
                       emitted_seconds=time.monotonic() - origin))
-            preview_steps = 0
-            prior_start, prior_text = start, text
+            decoder.finish(start, end, text)
             identity += 1
             revision = 0
             previous = ""
     time.sleep(max(0, origin + len(audio) / RATE - time.monotonic()))
     emit(dict(type="run_end", received_samples=len(audio), elapsed_seconds=time.monotonic() - origin,
               peak_review_samples=0, pending_review_samples=0, skipped_prefixes=skipped,
-              stale_previews=stale, continuations=continuations, history_exhausted=exhausted))
+              stale_previews=stale, continuations=decoder.continuations, history_exhausted=decoder.exhausted))
 
 
 def main():

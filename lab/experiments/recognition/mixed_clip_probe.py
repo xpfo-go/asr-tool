@@ -23,7 +23,6 @@ def file_sha256(path):
 
 
 def prepare(source, audio_dir, manifest_path):
-    import io
     import pyarrow.parquet as pq
     import soundfile as sf
     from lab.benchmarks.evaluate import SOURCES
@@ -51,7 +50,8 @@ def prepare(source, audio_dir, manifest_path):
                              text=row["transcription"], wav=str(path.resolve()),
                              pcm_sha256=hashlib.sha256(pcm.astype("<i2", copy=False).tobytes()).hexdigest()))
     manifest_path.write_text(json.dumps(dict(source_sha256=sha256(source),
-                                              selection="all mixed-labelled source clips in the 11 longest mixed-containing validation replays",
+                                              selection="all mixed-labelled source clips in the 11 "
+                                              "longest mixed-containing validation replays",
                                               clips=manifest), ensure_ascii=False, indent=2) + "\n")
 
 
