@@ -91,7 +91,8 @@ def check(work, models, audio):
             finals = [(e["utterance_id"], e["text"], e["start"], e["end"])
                       for e in events if e["type"] == "final"]
             end = events[-1]
-            print(audio.parent.name if audio.name == "audio.wav" else audio.stem, args[0].name, "overflow" if overflow else "normal",
+            print(audio.parent.name if audio.name == "audio.wav" else audio.stem,
+                args[0].name, "overflow" if overflow else "normal",
                   end, "finals", len(finals), "characters", sum(len(e[1]) for e in finals), flush=True)
             if cli:
                 assert end["status"] == ("failed" if overflow else "completed")

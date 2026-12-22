@@ -11,6 +11,45 @@ import tempfile
 import time
 
 
+def _check_cancellation(work, args, environment, marker, output):
+    with (work / "cancel.log").open("w+") as log:
+        process = subprocess.Popen(args, env=environment, stdout=log, stderr=log)
+        child = None
+        try:
+            deadline = time.monotonic() + 25
+            while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(.05)
+            if not marker.exists():
+                log.seek(0)
+                raise AssertionError(f"File task did not reach FFmpeg: {log.read()}")
+            while not marker.read_text().strip() and time.monotonic() < deadline:
+                time.sleep(.01)
+            child = int(marker.read_text())
+            started = time.monotonic()
+            process.terminate()
+            code = process.wait(timeout=5)
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                pass
+            else:
+                raise AssertionError("Cancellation left FFmpeg running")
+            log.seek(0)
+            assert code == 130 and "取消" in log.read(), f"Unexpected cancellation status {code}"
+            print(f"Cancel to process exit: {time.monotonic() - started:.3f}s")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            if child:
+                try:
+                    os.kill(child, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        assert not output.exists(), "Cancelled task published a transcript"
+        assert not list(work.glob(".asr-tool-*")), "Cancelled task left a temporary directory"
+
+
 def verify(binary, recording):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
@@ -29,42 +68,7 @@ exec /bin/sleep 30
         environment = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}",
                            ASR_TEST_FFMPEG_PID=str(marker), TMPDIR=directory)
         args = [binary, recording, "--whisper", "--no-speakers", "-o", output]
-        with (work / "cancel.log").open("w+") as log:
-            process = subprocess.Popen(args, env=environment, stdout=log, stderr=log)
-            child = None
-            try:
-                deadline = time.monotonic() + 25
-                while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
-                    time.sleep(.05)
-                if not marker.exists():
-                    log.seek(0)
-                    raise AssertionError(f"File task did not reach FFmpeg: {log.read()}")
-                while not marker.read_text().strip() and time.monotonic() < deadline:
-                    time.sleep(.01)
-                child = int(marker.read_text())
-                started = time.monotonic()
-                process.terminate()
-                code = process.wait(timeout=5)
-                try:
-                    os.kill(child, 0)
-                except ProcessLookupError:
-                    pass
-                else:
-                    raise AssertionError("Cancellation left FFmpeg running")
-                log.seek(0)
-                assert code == 130 and "取消" in log.read(), f"Unexpected cancellation status {code}"
-                print(f"Cancel to process exit: {time.monotonic() - started:.3f}s")
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
-                if child:
-                    try:
-                        os.kill(child, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-            assert not output.exists(), "Cancelled task published a transcript"
-            assert not list(work.glob(".asr-tool-*")), "Cancelled task left a temporary directory"
+        _check_cancellation(work, args, environment, marker, output)
         with (work / "retry.log").open("w+") as log:
             retry = subprocess.run(args, stdout=log, stderr=log, timeout=30)
             if retry.returncode:

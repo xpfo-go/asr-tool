@@ -45,6 +45,32 @@ def check_events(events, ready, duration):
     return finals
 
 
+def _check_recovery(finals, i):
+    failed = [e for e in finals.values() if e["reason"] == "review_failed"]
+    if i == 0:
+        if not failed or not any(e["text"].strip() for e in failed):
+            raise AssertionError("Injected failure did not reach speech review")
+        if any(e["reviewed"] or e["text"] != e.get("original_text", "") for e in failed):
+            raise AssertionError("Failed review changed the original")
+    elif failed or not any(e.get("review_text") and e["reason"] in
+                           ("local_audio_review", "correction_rejected") for e in finals.values()):
+        raise AssertionError("Review did not resume")
+
+
+def _verify_reviewer_lifetime(helper, workers, i):
+    worker = reviewer(helper)
+    if i == 0:
+        workers.append(worker)
+        # Only terminate the child created for this test, after it is ready.
+        worker.kill()
+    elif i == 1:
+        if workers[0].is_running() or worker == workers[0]:
+            raise AssertionError("Reviewer was not replaced")
+        workers.append(worker)
+    elif worker != workers[-1]:
+        raise AssertionError("Healthy reviewer restarted")
+
+
 async def exercise(binary, audio, rounds, realtime, recover, default):
     with wave.open(str(audio)) as wav:
         if wav.getparams()[:3] != (1, 2, 16000):
@@ -66,17 +92,7 @@ async def exercise(binary, audio, rounds, realtime, recover, default):
             if ready["profile"] != expected:
                 raise AssertionError("Unexpected profile")
             if recover:
-                worker = reviewer(helper)
-                if i == 0:
-                    workers.append(worker)
-                    # Only terminate the child created for this test, after it is ready.
-                    worker.kill()
-                elif i == 1:
-                    if workers[0].is_running() or worker == workers[0]:
-                        raise AssertionError("Reviewer was not replaced")
-                    workers.append(worker)
-                elif worker != workers[-1]:
-                    raise AssertionError("Healthy reviewer restarted")
+                _verify_reviewer_lifetime(helper, workers, i)
             started = time.monotonic()
             await send(proc, "START")
             events = await receive(proc, "capture_stopped", duration * 2 + 60)
@@ -88,15 +104,7 @@ async def exercise(binary, audio, rounds, realtime, recover, default):
             finals = check_events(events, ready, duration)
             reasons = Counter(e["reason"] for e in finals.values())
             if recover:
-                failed = [e for e in finals.values() if e["reason"] == "review_failed"]
-                if i == 0:
-                    if not failed or not any(e["text"].strip() for e in failed):
-                        raise AssertionError("Injected failure did not reach speech review")
-                    if any(e["reviewed"] or e["text"] != e.get("original_text", "") for e in failed):
-                        raise AssertionError("Failed review changed the original")
-                elif failed or not any(e.get("review_text") and e["reason"] in
-                                       ("local_audio_review", "correction_rejected") for e in finals.values()):
-                    raise AssertionError("Review did not resume")
+                _check_recovery(finals, i)
             else:
                 text = [finals[key]["text"] for key in sorted(finals)]
                 if previous is not None and text != previous:

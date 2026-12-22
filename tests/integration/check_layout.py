@@ -84,7 +84,8 @@ def references():
                     continue
                 target = (file.parent / path).resolve() if path else file
                 fragment = unquote(url.fragment)
-                generated = any(parent in target.parents for parent in (ROOT / d for d in (".cache", "dist", "build", ".venv", "datasets")))
+                generated = any(parent in target.parents
+                    for parent in (ROOT / d for d in (".cache", "dist", "build", ".venv", "datasets")))
                 if (generated or not target.is_relative_to(ROOT) or not target.exists()
                         or (fragment and target in anchors and fragment not in anchors[target])):
                     yield f"{file.relative_to(ROOT)}:{number} -> {link}"
@@ -103,7 +104,8 @@ def boundaries():
                      ".db", ".part", ".zip", ".gz", ".bz2", ".dmg", ".pyc", ".jsonl"}
         for name in filter(None, tracked):
             path = Path(name)
-            if path.parts[0] in {"build", "datasets", ".venv"} or path.suffix.lower() in forbidden or set(path.parts) & {".cache", "dist", ".build", ".venv"}:
+            if (path.parts[0] in {"build", "datasets", ".venv"} or path.suffix.lower() in forbidden
+                or set(path.parts) & {".cache", "dist", ".build", ".venv"}):
                 yield f"Local artifacts cannot be shipped in Git: {name}"
             if path.suffix == ".json" and not (name.startswith("lab/datasets/manifests/") or name in {
                     "src/domains/models/registry/models.json", "lab/validation/exposed_sources.json",

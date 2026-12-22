@@ -72,6 +72,73 @@ exec /bin/sleep 30
                 controller.wait()
 
 
+def _retry_after_lease_release(command, task_id, env):
+    # Retry acquires the worker lease before starting a new attempt.
+    deadline = time.monotonic() + 5
+    while True:
+        retry = subprocess.Popen(command + ["retry", task_id], env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        assert select.select([retry.stdout], [], [], 10)[0], "retry did not respond"
+        line = retry.stdout.readline()
+        if line:
+            break
+        _, error = retry.communicate(timeout=5)
+        assert "already executing" in error and time.monotonic() < deadline, error
+        time.sleep(.05)
+    return retry, line
+
+
+def _prepare_staging_checks(work, task_id):
+    stale = list((work / "tasks").glob(".asr-tool-*"))
+    assert len(stale) == 1, stale
+    unrelated = work / "tasks" / ".asr-tool-user-data"
+    unrelated.mkdir()
+    (unrelated / "keep.txt").write_text("keep")
+    outside = work / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("outside")
+    link = work / "tasks" / ".asr-tool-linkxx"
+    link.symlink_to(outside, target_is_directory=True)
+    with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
+        state = database.execute("SELECT state FROM file_tasks WHERE id = ?", (task_id,)).fetchone()
+        for fixture_id, name in [("e" * 32, "../outside"), ("f" * 32, link.name)]:
+            database.execute("INSERT INTO file_tasks (id, source_path, source_sha256, options_json) "
+                             "SELECT ?, source_path, source_sha256, options_json FROM file_tasks WHERE id = ?",
+                             (fixture_id, task_id))
+            database.execute("INSERT INTO file_task_staging (task_id, name) VALUES (?, ?)",
+                             (fixture_id, name))
+    assert state == ("running",), "status unexpectedly modified the task database"
+    return stale, unrelated, outside, link
+
+
+def _check_interruption(ffmpeg_pid, command, task_id, env):
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            os.kill(ffmpeg_pid, 0)
+        except ProcessLookupError:
+            break
+        assert time.monotonic() < deadline, "FFmpeg survived its task controller"
+        time.sleep(.05)
+    deadline = time.monotonic() + 5
+    while True:
+        status = subprocess.run(command + ["status", task_id], env=env, capture_output=True,
+                                text=True, timeout=10, check=True)
+        abandoned = json.loads(status.stdout)
+        if abandoned["state"] == "failed":
+            break
+        assert time.monotonic() < deadline, abandoned
+        time.sleep(.05)
+    assert abandoned["error_code"] == "interrupted"
+
+
+def _cancel_interrupted(command, task_id, env):
+    cancelled = subprocess.run(command + ["cancel", task_id], env=env, capture_output=True,
+                               text=True, timeout=10, check=True)
+    assert json.loads(cancelled.stdout)["state"] == "failed"
+    assert json.loads(cancelled.stdout)["error_code"] == "interrupted"
+
+
 def verify(binary, recording, cancel_before_retry):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
@@ -105,61 +172,12 @@ exec /bin/sleep 30
             assert process_group != os.getpgrp()
             controller.kill()
             controller.wait(timeout=5)
-            deadline = time.monotonic() + 5
-            while True:
-                try:
-                    os.kill(ffmpeg_pid, 0)
-                except ProcessLookupError:
-                    break
-                assert time.monotonic() < deadline, "FFmpeg survived its task controller"
-                time.sleep(.05)
-            deadline = time.monotonic() + 5
-            while True:
-                status = subprocess.run(command + ["status", task_id], env=env, capture_output=True,
-                                        text=True, timeout=10, check=True)
-                abandoned = json.loads(status.stdout)
-                if abandoned["state"] == "failed":
-                    break
-                assert time.monotonic() < deadline, abandoned
-                time.sleep(.05)
-            assert abandoned["error_code"] == "interrupted"
-            stale = list((work / "tasks").glob(".asr-tool-*"))
-            assert len(stale) == 1, stale
-            unrelated = work / "tasks" / ".asr-tool-user-data"
-            unrelated.mkdir()
-            (unrelated / "keep.txt").write_text("keep")
-            outside = work / "outside"
-            outside.mkdir()
-            (outside / "keep.txt").write_text("outside")
-            link = work / "tasks" / ".asr-tool-linkxx"
-            link.symlink_to(outside, target_is_directory=True)
-            with sqlite3.connect(work / "tasks" / "tasks.sqlite3") as database:
-                state = database.execute("SELECT state FROM file_tasks WHERE id = ?", (task_id,)).fetchone()
-                for fixture_id, name in [("e" * 32, "../outside"), ("f" * 32, link.name)]:
-                    database.execute("INSERT INTO file_tasks (id, source_path, source_sha256, options_json) "
-                                     "SELECT ?, source_path, source_sha256, options_json FROM file_tasks WHERE id = ?",
-                                     (fixture_id, task_id))
-                    database.execute("INSERT INTO file_task_staging (task_id, name) VALUES (?, ?)",
-                                     (fixture_id, name))
-            assert state == ("running",), "status unexpectedly modified the task database"
+            _check_interruption(ffmpeg_pid, command, task_id, env)
+            stale, unrelated, outside, link = _prepare_staging_checks(work, task_id)
             if cancel_before_retry:
-                cancelled = subprocess.run(command + ["cancel", task_id], env=env, capture_output=True,
-                                           text=True, timeout=10, check=True)
-                assert json.loads(cancelled.stdout)["state"] == "failed"
-                assert json.loads(cancelled.stdout)["error_code"] == "interrupted"
-            # Retry acquires the worker lease before starting a new attempt.
-            deadline = time.monotonic() + 5
-            while True:
-                retry = subprocess.Popen(command + ["retry", task_id], env=env,
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                assert select.select([retry.stdout], [], [], 10)[0], "retry did not respond"
-                line = retry.stdout.readline()
-                if line:
-                    process_group = None
-                    break
-                _, error = retry.communicate(timeout=5)
-                assert "already executing" in error and time.monotonic() < deadline, error
-                time.sleep(.05)
+                _cancel_interrupted(command, task_id, env)
+            retry, line = _retry_after_lease_release(command, task_id, env)
+            process_group = None
             try:
                 retried = json.loads(line)
                 assert retried["previous_id"] == task_id and retried["state"] == "queued"

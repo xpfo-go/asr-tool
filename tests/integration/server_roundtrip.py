@@ -15,13 +15,39 @@ from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, ProxyHandler, Request
 
 
-def verify(binary, audio, directory):
-    token = secrets.token_hex(32)
-    env = dict(os.environ, ASR_TASK_DIRECTORY=str(directory / "tasks"),
-               ASR_OFFLINE="1", ASR_HTTP_TOKEN=token)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+def _check_stdio_draft(binary, env, retry, page):
+    # A fresh stdio session receives only the explicit completed task.
+    messages = [
+        dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
+             capabilities={}, clientInfo=dict(name="asr-roundtrip", version="1"))),
+        dict(method="notifications/initialized"),
+        dict(id=2, method="tools/call", params=dict(name="read_file_task", arguments={"task_id": retry})),
+    ]
+    with subprocess.Popen([binary, "mcp", "--task", retry], env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, bufsize=0) as mcp:
+        try:
+            for msg in messages:
+                mcp.stdin.write((json.dumps(dict(jsonrpc="2.0", **msg)) + "\n").encode())
+                if "id" not in msg:
+                    continue
+                if not select.select([mcp.stdout], [], [], 30)[0]:
+                    raise TimeoutError("No response from MCP")
+                reply = json.loads(mcp.stdout.readline())
+                if reply.get("id") != msg["id"] or "result" not in reply:
+                    raise AssertionError("Unexpected MCP response")
+            if reply["result"]["structuredContent"]["document_id"] != page["document_id"]:
+                raise AssertionError("HTTP and MCP returned different drafts")
+        finally:
+            mcp.stdin.close()
+            try:
+                mcp.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                mcp.kill()
+    if mcp.returncode != 0:
+        raise RuntimeError("MCP did not exit cleanly")
+
+
+def _http_client(port, token):
     client = build_opener(ProxyHandler({}))
 
     def call(path, payload=None, *, authorized=True, expected=200):
@@ -38,6 +64,17 @@ def verify(binary, audio, directory):
             if response.status != expected:
                 raise AssertionError((path, response.status, response.read()[:300]))
             return json.load(response)
+    return call
+
+
+def verify(binary, audio, directory):
+    token = secrets.token_hex(32)
+    env = dict(os.environ, ASR_TASK_DIRECTORY=str(directory / "tasks"),
+               ASR_OFFLINE="1", ASR_HTTP_TOKEN=token)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    call = _http_client(port, token)
 
     def wait_for_task(task_id):
         deadline = time.monotonic() + 300
@@ -87,35 +124,7 @@ def verify(binary, audio, directory):
             server.kill()
             server.wait()
 
-    # A fresh stdio session receives only the explicit completed task.
-    messages = [
-        dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
-             capabilities={}, clientInfo=dict(name="asr-roundtrip", version="1"))),
-        dict(method="notifications/initialized"),
-        dict(id=2, method="tools/call", params=dict(name="read_file_task", arguments={"task_id": retry})),
-    ]
-    with subprocess.Popen([binary, "mcp", "--task", retry], env=env, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, bufsize=0) as mcp:
-        try:
-            for msg in messages:
-                mcp.stdin.write((json.dumps(dict(jsonrpc="2.0", **msg)) + "\n").encode())
-                if "id" not in msg:
-                    continue
-                if not select.select([mcp.stdout], [], [], 30)[0]:
-                    raise TimeoutError("No response from MCP")
-                reply = json.loads(mcp.stdout.readline())
-                if reply.get("id") != msg["id"] or "result" not in reply:
-                    raise AssertionError("Unexpected MCP response")
-            if reply["result"]["structuredContent"]["document_id"] != page["document_id"]:
-                raise AssertionError("HTTP and MCP returned different drafts")
-        finally:
-            mcp.stdin.close()
-            try:
-                mcp.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                mcp.kill()
-    if mcp.returncode != 0:
-        raise RuntimeError("MCP did not exit cleanly")
+    _check_stdio_draft(binary, env, retry, page)
     print("Authorized recording, cancel, retry, fingerprint, CLI, HTTP and stdio MCP passed")
 
 

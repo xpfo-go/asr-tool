@@ -27,6 +27,98 @@ finally:
     sys.path.pop(0)
 
 
+def _paged_transcript():
+    original = b"reference recording fixture"
+    source = {"file_name": "recording.wav", "sha256": hashlib.sha256(original).hexdigest()}
+    paragraphs = [
+        {"id": index, "start_ms": 1000 * index, "end_ms": 1000 * (index + 1),
+         "speaker": None if index == 2 else "speaker_0", "overlap": index == 2,
+         "timing": "approximate" if index == 2 else "estimated", "text": f"会议 paragraph {index}"}
+        for index in range(25)
+    ]
+    paragraphs[3]["text"] = "We needn't   pay +3.5%"
+    paragraphs[20]["text"] = "一次性费用"
+    paragraphs[20]["end_ms"] -= 1
+    paragraphs[22]["fact_checks"] = [
+        {"kinds": ["language"], "primary": "安排下周上线", "alternate": "安排 next week 上线"}
+    ]
+    paragraphs[22]["overlap"] = True
+    paragraphs[2]["speaker_hint"] = "speaker_3"
+    archive = {"source": source, "duration": 25, "speakers_available": True,
+               "language_checks": [
+                   {"start": 0, "end": 19, "replaced": False},
+                   {"start": 19, "end": 21, "replaced": True,
+                    "original": {"start": 19, "end": 21, "result": {"text": "earlier automatic draft"}}}],
+               "fact_review": {"model": "whisper", "count": 1},
+               "segments": [{"text": "会议", "start": 0, "end": 1, "confidence": None}],
+               "paragraphs": paragraphs, "correction_fallback": False}
+    return archive, source, paragraphs
+
+
+def _paragraph_audio_server(work):
+    original = work / "会议录音.wav"
+    with wave.open(str(original), "wb") as recording:
+        recording.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        for sample in (500, 1500, 2500):
+            recording.writeframes(struct.pack("<h", sample) * 16000)
+    task_id = "a" * 32
+    document = {
+        "duration": 3,
+        "source": {"sha256": hashlib.sha256(original.read_bytes()).hexdigest()},
+        "paragraphs": [{"id": 0, "start_ms": 1250, "end_ms": 2250, "speaker": None,
+                        "timing": "estimated", "overlap": True, "text": "运行 Test任务",
+                        "fact_checks": [{"kinds": ["number"], "primary": "50", "alternate": "15",
+                                         "clip": {"start_ms": 1500, "end_ms": 2000}}]}],
+    }
+    worker = work / "worker.py"
+    worker.write_text(
+        "#!/usr/bin/python3\n"
+        "import sys\n"
+        f"assert sys.argv[1:] == ['task', 'result', {task_id!r}]\n"
+        f"print({json.dumps(document)!r})\n"
+    )
+    worker.chmod(0o700)
+    params = StdioServerParameters(command=sys.executable, args=[
+        str(SERVER), "--asr", str(worker), "--task", task_id, "--audio", str(original)
+    ])
+    return original, task_id, document, params
+
+
+def _correction_server(work, task_id, document, marker, override):
+    native, helper = work / "asr-tool", work / "ASRDictation"
+    native.write_text(
+        "#!/usr/bin/python3\n"
+        "import sys\n"
+        f"assert sys.argv[1:] == ['task', 'result', {task_id!r}]\n"
+        f"print({json.dumps(document)!r})\n"
+    )
+    helper.write_text(
+        "#!/usr/bin/python3\n"
+        "import json, sys\n"
+        "assert sys.argv[1:] == ['--correct-transcript']\n"
+        f"open({str(marker)!r}, 'a').write('called\\n')\n"
+        "document = json.load(sys.stdin)\n"
+        "document['paragraphs'][0]['text'] += '。'\n"
+        f"document.update(json.load(open({str(override)!r})))\n"
+        "print(json.dumps(document))\n"
+    )
+    override.write_text("{}")
+    for binary in (native, helper):
+        binary.chmod(0o700)
+    params = StdioServerParameters(command=sys.executable, args=[
+        str(SERVER), "--asr", str(native), "--task", task_id, "--correction-helper", str(helper)
+    ])
+    return params
+
+
+def _write_test_recordings(source, other):
+    for path, offset in [(source, 0), (other, 100)]:
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            for second in range(90):
+                wav.writeframes(struct.pack("<h", second + offset) * 16000)
+
+
 class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_request_keys_match_once_per_authorized_operation_and_file(self):
         from unittest.mock import AsyncMock
@@ -154,11 +246,7 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
             root = Path(folder)
             source = root / "source.wav"
             other = root / "other.wav"
-            for path, offset in [(source, 0), (other, 100)]:
-                with wave.open(str(path), "wb") as wav:
-                    wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-                    for second in range(90):
-                        wav.writeframes(struct.pack("<h", second + offset) * 16000)
+            _write_test_recordings(source, other)
             pcm = source.read_bytes()
             digest = hashlib.sha256(pcm).hexdigest()
             rows = [dict(id=i, start_ms=a * 1000, end_ms=b * 1000) for i, (a, b) in enumerate(
@@ -295,29 +383,7 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                 {"id": 0, "start_ms": 0, "end_ms": 1000, "speaker": None,
                  "overlap": False, "timing": "estimated", "text": "明天开会"}
             ]}
-            native, helper = work / "asr-tool", work / "ASRDictation"
-            native.write_text(
-                "#!/usr/bin/python3\n"
-                "import sys\n"
-                f"assert sys.argv[1:] == ['task', 'result', {task_id!r}]\n"
-                f"print({json.dumps(document)!r})\n"
-            )
-            helper.write_text(
-                "#!/usr/bin/python3\n"
-                "import json, sys\n"
-                "assert sys.argv[1:] == ['--correct-transcript']\n"
-                f"open({str(marker)!r}, 'a').write('called\\n')\n"
-                "document = json.load(sys.stdin)\n"
-                "document['paragraphs'][0]['text'] += '。'\n"
-                f"document.update(json.load(open({str(override)!r})))\n"
-                "print(json.dumps(document))\n"
-            )
-            override.write_text("{}")
-            for binary in (native, helper):
-                binary.chmod(0o700)
-            params = StdioServerParameters(command=sys.executable, args=[
-                str(SERVER), "--asr", str(native), "--task", task_id, "--correction-helper", str(helper)
-            ])
+            params = _correction_server(work, task_id, document, marker, override)
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 raw = await client.call_tool("read_file_task", {"task_id": task_id})
@@ -340,7 +406,8 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                 fallback = await client.call_tool("correct_file_task", {"task_id": task_id})
                 self.assertFalse(fallback.isError, fallback.content)
                 self.assertTrue(fallback.structuredContent["correction_fallback"])
-                self.assertEqual(fallback.structuredContent["original_document_id"], raw.structuredContent["document_id"])
+                self.assertEqual(fallback.structuredContent["original_document_id"],
+                    raw.structuredContent["document_id"])
                 self.assertEqual(fallback.structuredContent["changed_paragraph_ids"], [])
                 paragraph = document["paragraphs"][0]
                 for changed in [dict(source=None), dict(source={"sha256": "f" * 64}),
@@ -467,31 +534,7 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_file_task_audio_returns_only_the_authorized_paragraph(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            original = work / "会议录音.wav"
-            with wave.open(str(original), "wb") as recording:
-                recording.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-                for sample in (500, 1500, 2500):
-                    recording.writeframes(struct.pack("<h", sample) * 16000)
-            task_id = "a" * 32
-            document = {
-                "duration": 3,
-                "source": {"sha256": hashlib.sha256(original.read_bytes()).hexdigest()},
-                "paragraphs": [{"id": 0, "start_ms": 1250, "end_ms": 2250, "speaker": None,
-                                "timing": "estimated", "overlap": True, "text": "运行 Test任务",
-                                "fact_checks": [{"kinds": ["number"], "primary": "50", "alternate": "15",
-                                                 "clip": {"start_ms": 1500, "end_ms": 2000}}]}],
-            }
-            worker = work / "worker.py"
-            worker.write_text(
-                "#!/usr/bin/python3\n"
-                "import sys\n"
-                f"assert sys.argv[1:] == ['task', 'result', {task_id!r}]\n"
-                f"print({json.dumps(document)!r})\n"
-            )
-            worker.chmod(0o700)
-            params = StdioServerParameters(command=sys.executable, args=[
-                str(SERVER), "--asr", str(worker), "--task", task_id, "--audio", str(original)
-            ])
+            original, task_id, document, params = _paragraph_audio_server(work)
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 name = "read_file_task_audio"
@@ -675,31 +718,31 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("playback", page)
                     self.assertNotIn("windows", page)
 
+    async def _check_page_references(self, client, document_id, source, paragraphs, archive):
+        first = (await client.call_tool("read_transcript", {"document_id": document_id})).structuredContent
+        self.assertEqual(first["source"], source)
+        self.assertEqual(first["paragraphs"], paragraphs[:20])
+        self.assertEqual(first["next_paragraph"], 20)
+        self.assertEqual(first["fact_paragraph_ids"], [22])
+        self.assertEqual(first["overlap_paragraph_ids"], [2, 22])
+        self.assertIsNone(first["paragraphs"][2]["speaker"])
+        self.assertEqual(first["paragraphs"][2]["speaker_hint"], "speaker_3")
+        self.assertNotIn("speaker_hint", first["paragraphs"][0])
+        self.assertEqual(first["fact_review"], archive["fact_review"])
+        replacement = {"start_ms": 19000, "end_ms": 21000, "paragraph_ids": [19, 20],
+                       "previous_text": "earlier automatic draft"}
+        self.assertEqual(first["language_replacements"], [replacement])
+        last = (await client.call_tool(
+            "read_transcript", {"document_id": document_id, "start": first["next_paragraph"]}
+        )).structuredContent
+        self.assertEqual(last["paragraphs"], paragraphs[20:])
+        self.assertEqual(last["language_replacements"], [replacement])
+        self.assertEqual(last["overlap_paragraph_ids"], [2, 22])
+        self.assertIsNone(last["next_paragraph"])
+        return first, last, replacement
+
     async def test_read_only_session_with_paging_and_references(self):
-        original = b"reference recording fixture"
-        source = {"file_name": "recording.wav", "sha256": hashlib.sha256(original).hexdigest()}
-        paragraphs = [
-            {"id": index, "start_ms": 1000 * index, "end_ms": 1000 * (index + 1),
-             "speaker": None if index == 2 else "speaker_0", "overlap": index == 2,
-             "timing": "approximate" if index == 2 else "estimated", "text": f"会议 paragraph {index}"}
-            for index in range(25)
-        ]
-        paragraphs[3]["text"] = "We needn't   pay +3.5%"
-        paragraphs[20]["text"] = "一次性费用"
-        paragraphs[20]["end_ms"] -= 1
-        paragraphs[22]["fact_checks"] = [
-            {"kinds": ["language"], "primary": "安排下周上线", "alternate": "安排 next week 上线"}
-        ]
-        paragraphs[22]["overlap"] = True
-        paragraphs[2]["speaker_hint"] = "speaker_3"
-        archive = {"source": source, "duration": 25, "speakers_available": True,
-                   "language_checks": [
-                       {"start": 0, "end": 19, "replaced": False},
-                       {"start": 19, "end": 21, "replaced": True,
-                        "original": {"start": 19, "end": 21, "result": {"text": "earlier automatic draft"}}}],
-                   "fact_review": {"model": "whisper", "count": 1},
-                   "segments": [{"text": "会议", "start": 0, "end": 1, "confidence": None}],
-                   "paragraphs": paragraphs, "correction_fallback": False}
+        archive, source, paragraphs = _paged_transcript()
         with tempfile.TemporaryDirectory() as directory:
             supplied = Path(directory) / "meeting.asr.json"
             supplied.write_text(json.dumps(archive), encoding="utf-8")
@@ -716,26 +759,8 @@ class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([entry["document_id"] for entry in listing["transcripts"]], [document_id])
                 self.assertEqual(listing["transcripts"][0]["paragraph_count"], 25)
 
-                first = (await client.call_tool("read_transcript", {"document_id": document_id})).structuredContent
-                self.assertEqual(first["source"], source)
-                self.assertEqual(first["paragraphs"], paragraphs[:20])
-                self.assertEqual(first["next_paragraph"], 20)
-                self.assertEqual(first["fact_paragraph_ids"], [22])
-                self.assertEqual(first["overlap_paragraph_ids"], [2, 22])
-                self.assertIsNone(first["paragraphs"][2]["speaker"])
-                self.assertEqual(first["paragraphs"][2]["speaker_hint"], "speaker_3")
-                self.assertNotIn("speaker_hint", first["paragraphs"][0])
-                self.assertEqual(first["fact_review"], archive["fact_review"])
-                replacement = {"start_ms": 19000, "end_ms": 21000, "paragraph_ids": [19, 20],
-                               "previous_text": "earlier automatic draft"}
-                self.assertEqual(first["language_replacements"], [replacement])
-                last = (await client.call_tool(
-                    "read_transcript", {"document_id": document_id, "start": first["next_paragraph"]}
-                )).structuredContent
-                self.assertEqual(last["paragraphs"], paragraphs[20:])
-                self.assertEqual(last["language_replacements"], [replacement])
-                self.assertEqual(last["overlap_paragraph_ids"], [2, 22])
-                self.assertIsNone(last["next_paragraph"])
+                first, last, replacement = await self._check_page_references(
+                    client, document_id, source, paragraphs, archive)
 
                 async def search(query, start=0):
                     result = await client.call_tool("read_transcript", {
