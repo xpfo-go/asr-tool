@@ -277,6 +277,35 @@ final class EngineServiceTests: XCTestCase {
         XCTAssertEqual(received, ["last", "failure"])
     }
 
+    func testExitAfterReadyDoesNotBlameModelInstallation() async throws {
+        let executable = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: executable) }
+        try """
+        #!/bin/sh
+        echo '{"type":"ready"}'
+        read command
+        echo '{"type":"run_start"}'
+        exit 1
+        """.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let engine = EngineService(executable: executable)
+        defer { engine.shutdown(immediately: true) }
+        let failed = expectation(description: "exit reported after start")
+        var events = [String]()
+        engine.onEvent = { [weak engine] event in
+            events.append(event.type)
+            if event.type == "ready" { engine?.start() }
+        }
+        engine.onFailure = { message in
+            XCTAssertTrue(message.contains("引擎已停止"))
+            XCTAssertFalse(message.contains("模型"))
+            failed.fulfill()
+        }
+        engine.launch(terms: "", mode: .xAsr)
+        await fulfillment(of: [failed], timeout: 3)
+        XCTAssertEqual(events, ["ready", "run_start"])
+    }
+
     func testUnacknowledgedStartRetiresHelperAndRetryCanKeepListening() async throws {
         let executable = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: executable) }

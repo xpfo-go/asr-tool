@@ -140,7 +140,8 @@ final class EngineService {
             var delivery = DictationDelivery()
             // Post a failure on the same queue as valid events. A termination
             // handler can run before the last buffered transcript is delivered.
-            var problem = "本地识别引擎已停止，请重试听写"
+            let stopped = "本地识别引擎已停止，请重试听写"
+            var problem = stopped
             if mode == .xAsr {
                 problem = "请检查 X-ASR 模型，或关闭中英混说原稿听写后重试"
             } else if mode == .english {
@@ -160,6 +161,8 @@ final class EngineService {
                         problem = "听写数据异常，本次结果可能不完整"
                         break readLoop
                     }
+                    // Once loaded, an unexpected exit is not evidence of a missing model.
+                    if event.type == "ready" { problem = stopped }
                     DispatchQueue.main.async {
                         guard let self, self.generation == token else { return }
                         if self.drainingAfterStopFailure {
