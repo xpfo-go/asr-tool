@@ -27,7 +27,10 @@ window.makeFirstResponder(text)
 app.activate(ignoringOtherApps: true)
 let path = CommandLine.arguments[1]
 let timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
-    let state: [String: Any] = ["text": text.string, "selection": text.selectedRange().location, "pid": getpid()]
+    if FileManager.default.fileExists(atPath: path + ".close") { app.terminate(nil); return }
+    let state: [String: Any] = ["text": text.string, "selection": text.selectedRange().location,
+        "length": text.selectedRange().length, "pid": getpid(), "front": app.isActive && window.isKeyWindow,
+        "clipboardChanges": NSPasteboard.general.changeCount]
     if let data = try? JSONSerialization.data(withJSONObject: state) {
         try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
