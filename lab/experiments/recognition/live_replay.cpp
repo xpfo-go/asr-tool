@@ -6,6 +6,7 @@
 #include "src/adapters/platform/platform.hpp"
 #include "src/adapters/recognition/zipformer/streaming.hpp"
 #include "src/domains/transcription/transcriber.hpp"
+#include "src/adapters/recognition/whisper/whisper_decoder.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -21,10 +22,11 @@ int main(int argc, char** argv) {
         if (argc < 2) throw std::runtime_error("Expected AUDIO (-m REVIEW_MODEL_DIR | --no-review) --stream-model-dir STREAM_MODEL_DIR -o OUTPUT.jsonl");
         std::filesystem::path model_dir, streaming_dir, destination;
         std::string prompt;
-        bool paced = true, x_asr = false, continuous = false, direct = false;
+        bool sentences = false, paced = true, x_asr = false, continuous = false, direct = false;
         std::chrono::milliseconds trailing_silence{1600};
         for (int i = 2; i < argc; ++i) {
             const std::string option = argv[i];
+            if (option == "--sentence-endpoints") { sentences = true; continue; }
             if (option == "--no-review") { direct = true; continue; }
             if (option == "--x-asr") { x_asr = true; continue; }
             if (option == "--continuous") { continuous = true; continue; }
@@ -49,8 +51,10 @@ int main(int argc, char** argv) {
         const auto loading = Clock::now();
         std::unique_ptr<Transcriber> transcriber;
         if (!direct) {
-            transcriber = std::make_unique<Transcriber>(get_default_model_path(model_dir).string(),
-                                                        "auto", prompt, detect_backend(), false);
+            const auto path = get_default_model_path(model_dir);
+            const auto device = asr::inference::whisper_device("auto", std::filesystem::file_size(path));
+            transcriber = std::make_unique<Transcriber>(path.string(), "auto", prompt,
+                                                        whisper_decoder::adapter(device), false);
             if (!transcriber->prepare_decoder()) throw std::runtime_error(transcriber->error_message());
         }
         auto review = [&](const std::vector<float>& audio) {
@@ -63,7 +67,9 @@ int main(int argc, char** argv) {
         const StreamingModel stream_model(streaming_dir, prompt, x_asr ? StreamingModelKind::XAsr480
                                                                       : StreamingModelKind::Bilingual,
                                           trailing_silence);
-        const auto mode = continuous ? EndpointMode::ContinuousBilingual : EndpointMode::Restart;
+        if (sentences && (!x_asr || !continuous || !direct))
+            throw std::invalid_argument("Sentence endpoints require direct continuous X-ASR");
+        const auto mode = sentences ? EndpointMode::ContinuousSentence : continuous ? EndpointMode::ContinuousBilingual : EndpointMode::Restart;
         // Warm the models on public audio. A fresh decoder starts the measured replay.
         const std::vector<float> warm(samples.begin(), samples.begin() + std::min(samples.size(), size_t(10 * LIVE_SAMPLE_RATE)));
         if (!direct) review(warm);
@@ -94,6 +100,7 @@ int main(int argc, char** argv) {
                << ",\"paced\":" << (paced ? "true" : "false") << ",\"sample_rate\":16000,\"chunk_samples\":2560,"
                   "\"max_utterance_seconds\":20,\"review_limit_seconds\":20,\"stream_threads\":2,"
                << "\"model\":\"" << (x_asr ? "x-asr" : "zipformer") << "\","
+               << "\"sentence_endpoints\":" << (sentences ? "true" : "false") << ","
                << "\"continuous\":" << (continuous ? "true" : "false") << ","
                << "\"stream_beam_paths\":" << (x_asr ? 1 : 4) << ","
                << "\"review\":\"" << (direct ? "none" : "whisper") << "\","

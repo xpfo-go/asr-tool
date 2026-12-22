@@ -109,7 +109,7 @@ struct StreamingTranscriber::Impl {
     void decode() {
         while (SherpaOnnxIsOnlineStreamReady(recognizer(), stream.get())) {
             SherpaOnnxDecodeOnlineStream(recognizer(), stream.get());
-            if (mode == EndpointMode::ContinuousBilingual) processed += model->shift_samples;
+            if (mode != EndpointMode::Restart) processed += model->shift_samples;
         }
     }
 
@@ -123,16 +123,25 @@ struct StreamingTranscriber::Impl {
             text = result->text;
             join_previous = model->x_asr && joins_previous(previous_tail, *result);
             const auto received = start + static_cast<int64_t>(audio.size());
-            const bool continuous = mode == EndpointMode::ContinuousBilingual;
+            const bool continuous = mode != EndpointMode::Restart;
             const auto end = continuous && !flush ? start + static_cast<int64_t>(processed) : received;
             sink({id, ++revision, LiveEventKind::Provisional, start, end, text, {}, {},
                   endpoint ? "endpoint" : "streaming", false, -1, continuous ? received : -1, join_previous});
         }
     }
 
+    bool sentence_ended() const {
+        if (mode != EndpointMode::ContinuousSentence || !processed || text.empty()) return false;
+        // A trailing ASCII period may start a decimal or continue an abbreviation.
+        for (std::string_view mark : {"。", "！", "？", "!", "?"})
+            if (text.size() >= mark.size() && text.compare(text.size() - mark.size(), mark.size(), mark) == 0)
+                return true;
+        return false;
+    }
+
     void complete(bool native_endpoint = false) {
         if (audio.empty()) return;
-        const bool keep = native_endpoint && mode == EndpointMode::ContinuousBilingual;
+        const bool keep = native_endpoint && mode != EndpointMode::Restart;
         if (keep) {
             if (!processed || processed > audio.size()) throw std::runtime_error("Invalid streaming boundary");
             // After a full blank endpoint, return to the initial digital
@@ -188,15 +197,15 @@ StreamingModel::Impl::Impl(const std::filesystem::path& model_directory, const s
     if (!english) shift_samples = (x_asr ? 48 : 32) * (LIVE_SAMPLE_RATE / 100);
     const std::string suffix = english ? "-epoch-99-avg-1-chunk-16-left-128" :
                                x_asr ? "" : "-epoch-99-avg-1";
-    const auto encoder = (model_directory / ("encoder" + suffix + ".int8.onnx")).string();
-    const auto decoder = (model_directory / ("decoder" + suffix + (english ? ".int8.onnx" : ".onnx"))).string();
-    const auto joiner = (model_directory / ("joiner" + suffix + ".int8.onnx")).string();
-    const auto tokens = (model_directory / "tokens.txt").string();
-    const auto vocabulary = (model_directory / "bpe.vocab").string();
+    const auto encoder = (model_directory / ("encoder" + suffix + ".int8.onnx")).u8string();
+    const auto decoder = (model_directory / ("decoder" + suffix + (english ? ".int8.onnx" : ".onnx"))).u8string();
+    const auto joiner = (model_directory / ("joiner" + suffix + ".int8.onnx")).u8string();
+    const auto tokens = (model_directory / "tokens.txt").u8string();
+    const auto vocabulary = (model_directory / "bpe.vocab").u8string();
     for (const auto& path : {encoder, decoder, joiner, tokens}) {
-        if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("Missing local model file: " + path);
+        if (!std::filesystem::is_regular_file(std::filesystem::u8path(path))) throw std::runtime_error("Missing local model file: " + path);
     }
-    if (!x_asr && !std::filesystem::is_regular_file(vocabulary))
+    if (!x_asr && !std::filesystem::is_regular_file(std::filesystem::u8path(vocabulary)))
         throw std::runtime_error("Missing local model file: " + vocabulary);
     if (x_asr && !prompt.empty()) throw std::invalid_argument("X-ASR does not support hotwords");
     const auto terminology = hotwords(prompt);
@@ -236,8 +245,10 @@ StreamingTranscriber::StreamingTranscriber(const StreamingModel& model, LiveRevi
                                            LiveReviewQueue::Sink sink, PreviewLevel level, EndpointMode mode)
     : impl_(std::make_unique<Impl>(model.impl_, review, std::move(sink))) {
     if (!impl_->sink) throw std::invalid_argument("Missing streaming event sink");
-    if (mode == EndpointMode::ContinuousBilingual && !impl_->model->shift_samples)
+    if (mode != EndpointMode::Restart && !impl_->model->shift_samples)
         throw std::invalid_argument("Unsupported continuous streaming model");
+    if (mode == EndpointMode::ContinuousSentence && !impl_->model->x_asr)
+        throw std::invalid_argument("Sentence endpoints require X-ASR");
     impl_->mode = mode;
     if (level == PreviewLevel::BoostQuiet) impl_->quiet_preview.emplace();
 }
@@ -283,7 +294,7 @@ void StreamingTranscriber::push(const float* samples, size_t count) {
         impl_->publish();
         if (impl_->audio.size() == maximum) {
             impl_->complete();
-        } else if (SherpaOnnxOnlineStreamIsEndpoint(impl_->recognizer(), impl_->stream.get())) {
+        } else if (impl_->sentence_ended() || SherpaOnnxOnlineStreamIsEndpoint(impl_->recognizer(), impl_->stream.get())) {
             impl_->complete(true);
         }
         offset += size;

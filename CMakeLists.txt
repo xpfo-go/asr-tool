@@ -95,9 +95,8 @@ if(APPLE)
 endif()
 
 # Linux/Windows: CUDA
-if(((CMAKE_SYSTEM_NAME STREQUAL "Linux") OR WIN32) AND ASR_ENABLE_CUDA)
-    set(GGML_CUDA ON CACHE BOOL "" FORCE)
-    message(STATUS "Enabled GGML_CUDA for NVIDIA GPU")
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux") OR WIN32)
+    set(GGML_CUDA ${ASR_ENABLE_CUDA} CACHE BOOL "" FORCE)
 endif()
 
 # Linux/Windows: use dynamic backend loading so CUDA can be optional at runtime
@@ -173,9 +172,14 @@ if(ASR_SHERPA_RUNTIME)
         COMMAND_EXPAND_LISTS VERBATIM)
     install(FILES ${ASR_SHERPA_RUNTIME} DESTINATION bin)
 endif()
-if(WIN32)
-    foreach(runtime IN ITEMS whisper ggml ggml-base ggml-cpu ggml-cuda)
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(asr_plugins ggml-cpu ggml-cuda)
+    if(WIN32)
+        list(APPEND asr_plugins whisper ggml ggml-base)
+    endif()
+    foreach(runtime IN LISTS asr_plugins)
         if(TARGET ${runtime})
+            add_dependencies(${ASR_TARGET_NAME} ${runtime})
             add_custom_command(TARGET ${ASR_TARGET_NAME} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${runtime}>"
                         "$<TARGET_FILE_DIR:${ASR_TARGET_NAME}>"
@@ -229,6 +233,7 @@ endif()
 
 include(CTest)
 if(APPLE)
+    target_compile_definitions(${ASR_TARGET_NAME} PRIVATE ASR_FILE_TASKS)
     find_package(SQLite3 3.38 REQUIRED)
     add_library(asr_file_tasks STATIC src/adapters/persistence/sqlite/file_task_store.cpp)
     target_include_directories(asr_file_tasks PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

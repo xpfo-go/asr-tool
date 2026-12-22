@@ -27,6 +27,7 @@ bool simulate_chunks = false;
 int chunk_samples = 5120;
 int lookahead_samples = 1280;
 bool blank_result = false;
+bool native_endpoints = true;
 const char* first_piece = nullptr;
 int resets = 0;
 std::string loaded_encoder;
@@ -105,7 +106,7 @@ const SherpaOnnxOnlineRecognizerResult* SherpaOnnxGetOnlineStreamResult(
 void SherpaOnnxDestroyOnlineRecognizerResult(const SherpaOnnxOnlineRecognizerResult* result) { delete result; }
 int32_t SherpaOnnxOnlineStreamIsEndpoint(const SherpaOnnxOnlineRecognizer*, const SherpaOnnxOnlineStream* stream) {
     check(stream != nullptr, "callback destroyed active stream");
-    if (simulate_chunks) return stream->decoded;
+    if (simulate_chunks) return native_endpoints && stream->decoded;
     if (forced_endpoints > 0) {
         --forced_endpoints;
         return 1;
@@ -154,6 +155,24 @@ int main() {
             simulate_chunks = true;
             chunk_samples = 48 * 160;
             lookahead_samples = 13 * 160;
+            native_endpoints = false;
+            for (const char* suffix : {"价格3.", "OK!", "确定。", "下一步？", "3.14"}) {
+                first_piece = suffix;
+                unsigned cuts = 0;
+                LiveReviewQueue queue([](const auto&) { return LiveReviewResult{"", false, "streaming_final"}; },
+                                      [](const auto&) {});
+                StreamingTranscriber stream(model, queue, [&](const LiveEvent& e) {
+                    if (e.reason == "endpoint") ++cuts;
+                }, PreviewLevel::Original, EndpointMode::ContinuousSentence);
+                std::vector<float> samples(chunk_samples + lookahead_samples, .1f);
+                stream.push(samples.data(), samples.size());
+                const auto expected = std::string_view(suffix).find('.') == std::string_view::npos;
+                check(cuts == unsigned(expected), "avoid splitting decimals and support sentence punctuation");
+                stream.finish();
+                queue.finish();
+            }
+            native_endpoints = true;
+            first_piece = nullptr;
             for (size_t packet : {341, 2560}) {
                 preview_input.clear();
                 std::vector<float> source(2 * chunk_samples + lookahead_samples + 1);

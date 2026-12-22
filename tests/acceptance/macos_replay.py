@@ -55,11 +55,14 @@ async def replay(helper, audio):
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
     )
     try:
-        assert await receive(process, "ready", 90) == [{"type": "ready"}]
+        ready, = await receive(process, "ready", 90)
+        assert ready["profile"] == "dictation" and ready["review_engine"] == "whisper.cpp", ready
+        assert ready["stream_backend"] == "cpu" and ready["selection_reason"] == "configured", ready
         ready_seconds = time.monotonic() - started
         started = time.monotonic()
         await send(process, "START")
         full = await receive(process, "capture_stopped", 60)
+        assert full[0] == dict(ready, type="run_start"), full[0]
         # This 11 s fixture ends with a short packet. Review can take long
         # enough to mask premature delivery, so check before it drains.
         assert time.monotonic() - started >= 11

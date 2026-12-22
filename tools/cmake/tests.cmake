@@ -135,3 +135,7 @@ add_test(NAME cli_validation COMMAND ${CMAKE_COMMAND}
 add_executable(file_request_test src/domains/jobs/tests/file_request_test.cpp)
 target_include_directories(file_request_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME file_request COMMAND file_request_test)
+
+add_executable(inference_test src/domains/transcription/tests/inference_test.cpp)
+target_include_directories(inference_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME inference_selection COMMAND inference_test)

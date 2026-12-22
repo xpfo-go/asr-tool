@@ -9,7 +9,7 @@
 enum class StreamingModelKind { Bilingual, English, XAsr480 };
 enum class PreviewLevel { Original, BoostQuiet };
 // Continuous mode requires a verified encoder with a known frame shift.
-enum class EndpointMode { Restart, ContinuousBilingual };
+enum class EndpointMode { Restart, ContinuousBilingual, ContinuousSentence };
 
 // Loaded recognizer shared by successive sessions in one process.
 class StreamingModel {

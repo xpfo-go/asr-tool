@@ -14,7 +14,7 @@ public:
     explicit Transcriber(const std::string& model_path,
                          const std::string& language,
                          const std::string& prompt,
-                         Backend backend,
+                         DecoderAdapter adapter,
                          bool speakers = true,
                          std::unique_ptr<SpeechDetector> detector = nullptr,
                          std::unique_ptr<SpeechDecoder> decoder = nullptr,
@@ -31,6 +31,7 @@ public:
     // Realtime callers preload the decoder before admitting audio. File tasks
     // initialize it after preprocessing has released its working buffers.
     bool prepare_decoder();
+    asr::inference::Selection device() const;
     bool is_ready() const { return ready_; }
     std::string error_message() const { return error_message_; }
 

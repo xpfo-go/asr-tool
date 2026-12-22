@@ -1,4 +1,5 @@
 #include "src/domains/transcription/transcriber.hpp"
+#include "src/adapters/recognition/whisper/whisper_decoder.hpp"
 #include "src/domains/transcripts/text.hpp"
 #include "src/domains/transcription/speech_decoder.hpp"
 #include "src/domains/meetings/speaker_diarizer.hpp"
@@ -235,7 +236,7 @@ int main(int argc, char** argv) {
         auto decoder = std::make_unique<Decoder>(false, .9, .9);
         decoder->normalized_pcm = true;
         decoder->weak_tokens = true;
-        Transcriber file("fake", "auto", "", Backend::CPU, true,
+        Transcriber file("fake", "auto", "", {}, true,
                          std::make_unique<TrackingDetector>(), std::move(decoder),
                          std::make_unique<Diarizer>(false, false, .25f));
         const auto result = file.transcribe(dual_pcm);
@@ -247,14 +248,35 @@ int main(int argc, char** argv) {
     {
         int vad_calls = 0;
         Transcriber missing_decoder((directory.path() / "missing-model.bin").string(),
-                                    "auto", "", Backend::CPU, false,
+                                    "auto", "", whisper_decoder::adapter({}), false,
                                     std::make_unique<CountingDetector>(vad_calls));
         const auto result = missing_decoder.transcribe(audio);
         if (result.success || vad_calls != 2 || missing_decoder.is_ready() ||
             missing_decoder.error_message().find("missing-model.bin") == std::string::npos)
             throw std::runtime_error("Missing decoder model must fail after both file VAD passes");
     }
-    Transcriber with_diarizer("fake", "auto", "", Backend::CPU, true,
+    {
+        int loads = 0;
+        DecoderAdapter adapter{"test-engine", {Backend::CUDA, 2, "accelerator", true},
+            [&](const std::string&, const asr::inference::Selection& device, bool) -> std::unique_ptr<SpeechDecoder> {
+                ++loads;
+                if (loads == 1 && device.backend == Backend::CUDA && device.index == 2) return nullptr;
+                if (loads != 2 || device.backend != Backend::CPU) throw std::runtime_error("Wrong retry");
+                return std::make_unique<Decoder>();
+            }};
+        Transcriber automatic("fake", "auto", "", adapter, false, std::make_unique<Detector>());
+        if (loads) throw std::runtime_error("Loaded before VAD");
+        auto result = automatic.transcribe_samples(std::vector<float>(16000));
+        const auto& settings = result.decoding_settings;
+        if (!result.success || loads != 2 || settings.backend != "cuda" || settings.selected_backend != "cpu" ||
+            settings.selection_reason != "accelerator_load_failed" || settings.engine != "test-engine" ||
+            !automatic.prepare_decoder() || loads != 2) throw std::runtime_error("Adapter fallback");
+        loads = 0;
+        adapter.device.allow_cpu_retry = false;
+        Transcriber pinned("fake", "auto", "", adapter, false, std::make_unique<Detector>());
+        if (pinned.prepare_decoder() || loads != 1) throw std::runtime_error("Pinned accelerator replaced");
+    }
+    Transcriber with_diarizer("fake", "auto", "", {}, true,
                               std::make_unique<Detector>(), std::make_unique<Decoder>(),
                               std::make_unique<Diarizer>());
     const auto diarized = with_diarizer.transcribe_samples(std::vector<float>(16000));
@@ -276,14 +298,14 @@ int main(int argc, char** argv) {
         speaker_phase->completed != 3 || speaker_phase->total != 8 ||
         speaker_progress.back().phase != TranscriptionPhase::Transcribing)
         throw std::runtime_error("File progress must report actual speaker counts before decoding");
-    Transcriber failed_refinement("fake", "auto", "", Backend::CPU, true,
+    Transcriber failed_refinement("fake", "auto", "", {}, true,
                                  std::make_unique<Detector>(), std::make_unique<Decoder>(),
                                  std::make_unique<Diarizer>(true));
     const auto refinement_result = failed_refinement.transcribe_samples(std::vector<float>(16000));
     if (!refinement_result.success || refinement_result.speaker_turns.size() != 1 ||
         refinement_result.speaker_turns[0].speaker != 0 || refinement_result.warnings.size() < 2)
         throw std::runtime_error("Failed refinement must retain original speaker turns and warn");
-    Transcriber failed_analysis("fake", "auto", "", Backend::CPU, true,
+    Transcriber failed_analysis("fake", "auto", "", {}, true,
                                std::make_unique<Detector>(), std::make_unique<Decoder>(),
                                std::make_unique<Diarizer>(false, true));
     const auto analysis_result = failed_analysis.transcribe_samples(std::vector<float>(16000));
@@ -298,7 +320,7 @@ int main(int argc, char** argv) {
     };
     for (const auto& invalid : invalid_turns) {
         for (const bool during_refinement : {false, true}) {
-            Transcriber transcriber("fake", "auto", "", Backend::CPU, true,
+            Transcriber transcriber("fake", "auto", "", {}, true,
                                     std::make_unique<Detector>(), std::make_unique<Decoder>(),
                                     std::make_unique<InvalidDiarizer>(invalid, during_refinement));
             const auto result = transcriber.transcribe_samples(std::vector<float>(16000));
@@ -311,14 +333,14 @@ int main(int argc, char** argv) {
         }
     }
     bool refinement_received_ordered = false;
-    Transcriber unordered("fake", "auto", "", Backend::CPU, true,
+    Transcriber unordered("fake", "auto", "", {}, true,
                          std::make_unique<Detector>(), std::make_unique<Decoder>(),
                          std::make_unique<UnsortedDiarizer>(refinement_received_ordered));
     const auto ordered = unordered.transcribe_samples(std::vector<float>(16000));
     if (!ordered.success || !refinement_received_ordered || ordered.speaker_turns.size() != 2 ||
         ordered.speaker_turns[0].start_ms != 0 || ordered.speaker_turns[1].start_ms != 500)
         throw std::runtime_error("Speaker turns must be ordered after adapter analysis and refinement");
-    Transcriber empty_refinement("fake", "auto", "", Backend::CPU, true,
+    Transcriber empty_refinement("fake", "auto", "", {}, true,
                                 std::make_unique<Detector>(), std::make_unique<Decoder>(),
                                 std::make_unique<EmptyRefinementDiarizer>());
     const auto preserved = empty_refinement.transcribe_samples(std::vector<float>(16000));
@@ -327,7 +349,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("Empty refinement must retain the original speaker turns and warn");
     auto untimed_decoder = std::make_unique<Decoder>();
     untimed_decoder->invalid_timing_call = 1;
-    Transcriber untimed("fake", "auto", "", Backend::CPU, false,
+    Transcriber untimed("fake", "auto", "", {}, false,
                        std::make_unique<Detector>(), std::move(untimed_decoder));
     const auto repaired = untimed.transcribe_samples(std::vector<float>(16000));
     if (!repaired.success || repaired.full_text != "hello" || repaired.segments.size() != 1 ||
@@ -337,7 +359,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("Invalid adapter timing must retain text with approximate timing");
     auto broken_timing_decoder = std::make_unique<Decoder>();
     broken_timing_decoder->collapsed_tail_call = 1;
-    Transcriber broken_timing("fake", "auto", "", Backend::CPU, false,
+    Transcriber broken_timing("fake", "auto", "", {}, false,
                              std::make_unique<Detector>(), std::move(broken_timing_decoder));
     const auto tail_timing = broken_timing.transcribe_samples(std::vector<float>(16000));
     if (!tail_timing.success || tail_timing.full_text != "hello" || tail_timing.segments.empty() ||
@@ -345,7 +367,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("Collapsed tail must retain text and mark approximate timing");
     auto retry_timing_decoder = std::make_unique<Decoder>(true, 0.2, 0.9);
     retry_timing_decoder->collapsed_tail_call = 2;
-    Transcriber retry_timing("fake", "auto", "", Backend::CPU, false,
+    Transcriber retry_timing("fake", "auto", "", {}, false,
                             std::make_unique<Detector>(), std::move(retry_timing_decoder));
     const auto retained = retry_timing.transcribe_samples(std::vector<float>(16000));
     if (!retained.success || retained.full_text != "hullo" || retained.decoding_reviews.empty() ||
@@ -354,7 +376,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("Collapsed retry tail must preserve the selected transcript");
     auto decoder = std::make_unique<Decoder>();
     auto* observed = decoder.get();
-    Transcriber transcriber("fake", "auto", "", Backend::CPU, false,
+    Transcriber transcriber("fake", "auto", "", {}, false,
                             std::make_unique<Detector>(), std::move(decoder));
     if (!transcriber.is_ready()) throw std::runtime_error("Injected decoder must be usable");
     bool cancel_live = false;
@@ -376,7 +398,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("Unscored decoder result must remain visible and unscored");
 
     auto malformed_decoder = std::make_unique<Decoder>(false, std::nullopt, std::nullopt, 1);
-    Transcriber malformed("fake", "auto", "", Backend::CPU, false,
+    Transcriber malformed("fake", "auto", "", {}, false,
                           std::make_unique<Detector>(), std::move(malformed_decoder));
     const auto incomplete = malformed.transcribe_samples(std::vector<float>(16000));
     if (incomplete.success || malformed.error_message().empty())
@@ -384,7 +406,7 @@ int main(int argc, char** argv) {
 
     auto invalid_decoder = std::make_unique<Decoder>();
     invalid_decoder->invalid_utf8_call = 1;
-    Transcriber invalid("fake", "auto", "", Backend::CPU, false,
+    Transcriber invalid("fake", "auto", "", {}, false,
                         std::make_unique<Detector>(), std::move(invalid_decoder));
     const auto invalid_result = invalid.transcribe_samples(std::vector<float>(16000));
     if (invalid_result.success || invalid.error_message().empty())
@@ -392,7 +414,7 @@ int main(int argc, char** argv) {
 
     auto split_decoder = std::make_unique<Decoder>();
     split_decoder->split_utf8 = true;
-    Transcriber split("fake", "auto", "", Backend::CPU, false,
+    Transcriber split("fake", "auto", "", {}, false,
                       std::make_unique<Detector>(), std::move(split_decoder));
     const auto split_result = split.transcribe_samples(std::vector<float>(16000));
     if (!split_result.success || split_result.full_text != "你好")
@@ -404,7 +426,7 @@ int main(int argc, char** argv) {
     }
 
     auto malformed_retry = std::make_unique<Decoder>(true, .5, .9, 2);
-    Transcriber retry_failure("fake", "auto", "", Backend::CPU, false,
+    Transcriber retry_failure("fake", "auto", "", {}, false,
                               std::make_unique<Detector>(), std::move(malformed_retry));
     const auto incomplete_retry = retry_failure.transcribe_samples(std::vector<float>(16000));
     if (!incomplete_retry.success || incomplete_retry.full_text != "hello" ||
@@ -417,7 +439,7 @@ int main(int argc, char** argv) {
 
     auto invalid_retry_decoder = std::make_unique<Decoder>(true, .5, .9);
     invalid_retry_decoder->invalid_utf8_call = 2;
-    Transcriber invalid_retry("fake", "auto", "", Backend::CPU, false,
+    Transcriber invalid_retry("fake", "auto", "", {}, false,
                               std::make_unique<Detector>(), std::move(invalid_retry_decoder));
     const auto invalid_retry_result = invalid_retry.transcribe(audio);
     if (!invalid_retry_result.success || invalid_retry_result.full_text != "hello" ||
@@ -431,7 +453,7 @@ int main(int argc, char** argv) {
     auto invalid_local_decoder = std::make_unique<Decoder>(false, .9, .99);
     invalid_local_decoder->weak_tokens = true;
     invalid_local_decoder->invalid_utf8_call = 2;
-    Transcriber invalid_local("fake", "auto", "", Backend::CPU, false,
+    Transcriber invalid_local("fake", "auto", "", {}, false,
                               std::make_unique<Detector>(), std::move(invalid_local_decoder));
     const auto invalid_local_result = invalid_local.transcribe(audio);
     if (!invalid_local_result.success || invalid_local_result.full_text != "hello" ||
@@ -443,7 +465,7 @@ int main(int argc, char** argv) {
     auto invalid_first_decoder = std::make_unique<Decoder>(false, .5, .9);
     invalid_first_decoder->fail_first = true;
     invalid_first_decoder->invalid_utf8_call = 1;
-    Transcriber invalid_first("fake", "auto", "", Backend::CPU, false,
+    Transcriber invalid_first("fake", "auto", "", {}, false,
                               std::make_unique<Detector>(), std::move(invalid_first_decoder));
     const auto recovered_utf8 = invalid_first.transcribe(audio);
     if (!recovered_utf8.success || recovered_utf8.full_text != "hullo" ||
@@ -454,7 +476,7 @@ int main(int argc, char** argv) {
 
     auto throwing = std::make_unique<Decoder>(true, .5, .9);
     throwing->throw_retry = true;
-    Transcriber retry_error("fake", "auto", "", Backend::CPU, false,
+    Transcriber retry_error("fake", "auto", "", {}, false,
                             std::make_unique<Detector>(), std::move(throwing));
     const auto fallback = retry_error.transcribe(audio);
     if (!fallback.success || fallback.full_text != "hello" || fallback.decoding_reviews.size() != 1 ||
@@ -465,7 +487,7 @@ int main(int argc, char** argv) {
     auto cancelled_decoder = std::make_unique<Decoder>(true, .5, .9);
     auto* cancelled_observed = cancelled_decoder.get();
     cancelled_decoder->cancel_retry = true;
-    Transcriber cancelled("fake", "auto", "", Backend::CPU, false,
+    Transcriber cancelled("fake", "auto", "", {}, false,
                           std::make_unique<Detector>(), std::move(cancelled_decoder));
     bool cancellation_propagated = false;
     try { (void)cancelled.transcribe(audio); }
@@ -477,7 +499,7 @@ int main(int argc, char** argv) {
     auto* local_observed = local_throwing.get();
     local_throwing->weak_tokens = true;
     local_throwing->throw_retry = true;
-    Transcriber local_retry_error("fake", "auto", "", Backend::CPU, false,
+    Transcriber local_retry_error("fake", "auto", "", {}, false,
                                   std::make_unique<Detector>(), std::move(local_throwing));
     const auto local_fallback = local_retry_error.transcribe(audio);
     if (local_observed->same_window_retries != 0 || !local_fallback.success || local_fallback.full_text != "hello" ||
@@ -493,7 +515,7 @@ int main(int argc, char** argv) {
     auto* failed_observed = failed_throwing.get();
     failed_throwing->fail_first = true;
     failed_throwing->throw_retry = true;
-    Transcriber failed_retry("fake", "auto", "", Backend::CPU, false,
+    Transcriber failed_retry("fake", "auto", "", {}, false,
                              std::make_unique<Detector>(), std::move(failed_throwing));
     const auto failed_result = failed_retry.transcribe(audio);
     if (failed_observed->same_window_retries != 0 || failed_result.success ||
@@ -502,7 +524,7 @@ int main(int argc, char** argv) {
 
     auto no_original = std::make_unique<Decoder>(false, std::nullopt, .9, 2);
     no_original->fail_first = true;
-    Transcriber failed("fake", "auto", "", Backend::CPU, false,
+    Transcriber failed("fake", "auto", "", {}, false,
                        std::make_unique<Detector>(), std::move(no_original));
     const auto no_complete_result = failed.transcribe_samples(std::vector<float>(16000));
     if (no_complete_result.success || failed.error_message().empty())
@@ -510,7 +532,7 @@ int main(int argc, char** argv) {
 
     auto recoverable = std::make_unique<Decoder>(false, std::nullopt, .9);
     recoverable->fail_first = true;
-    Transcriber recovered("fake", "auto", "", Backend::CPU, false,
+    Transcriber recovered("fake", "auto", "", {}, false,
                           std::make_unique<Detector>(), std::move(recoverable));
     const auto recovered_result = recovered.transcribe_samples(std::vector<float>(16000));
     if (!recovered_result.success || recovered_result.full_text != "hullo" ||
@@ -518,7 +540,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("A complete retry must recover a failed initial decode");
 
     auto empty_decoder = std::make_unique<Decoder>(false, std::nullopt, std::nullopt, 0, true);
-    Transcriber empty("fake", "auto", "", Backend::CPU, false,
+    Transcriber empty("fake", "auto", "", {}, false,
                       std::make_unique<Detector>(), std::move(empty_decoder));
     const auto silence = empty.transcribe_samples(std::vector<float>(16000));
     if (!silence.success || !silence.full_text.empty())
@@ -527,7 +549,7 @@ int main(int argc, char** argv) {
     {
         auto local_decoder = std::make_unique<Decoder>(false, .9, .99, 2);
         local_decoder->weak_tokens = true;
-        Transcriber local("fake", "auto", "", Backend::CPU, false,
+        Transcriber local("fake", "auto", "", {}, false,
                           std::make_unique<Detector>(), std::move(local_decoder));
         std::vector<TranscriptionProgress> progress;
         const auto local_result = local.transcribe(audio, {}, [&](const TranscriptionProgress& item) {
@@ -555,7 +577,7 @@ int main(int argc, char** argv) {
                                {std::nullopt, .99}, {.5, std::nullopt}}) {
         auto retry_decoder = std::make_unique<Decoder>(true, scores.first, scores.second);
         auto* retry_observed = retry_decoder.get();
-        Transcriber retry_transcriber("fake", "auto", "", Backend::CPU, false,
+        Transcriber retry_transcriber("fake", "auto", "", {}, false,
                                       std::make_unique<Detector>(), std::move(retry_decoder));
         const auto retried = retry_transcriber.transcribe_samples(std::vector<float>(16000));
         if (!retried.success || retried.full_text != "hello" || retry_observed->calls != 2 ||

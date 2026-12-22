@@ -1,4 +1,5 @@
 #include <cctype>
+#include "src/apps/cli/hardware.hpp"
 #include "src/domains/dictation/live_review.hpp"
 #include "src/adapters/media/audio.hpp"
 #include "src/adapters/platform/live_capture.hpp"
@@ -7,14 +8,17 @@
 #include "src/adapters/platform/platform.hpp"
 #include "src/adapters/recognition/zipformer/streaming.hpp"
 #include "src/domains/transcription/transcriber.hpp"
+#include "src/adapters/recognition/whisper/whisper_decoder.hpp"
 #include "src/contracts/native/types.hpp"
 
 #include <whisper.h>
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
 #include "src/apps/cli/file_task_command.hpp"
 #include "src/adapters/platform/runtime_paths.hpp"
 #include "src/contracts/native/source_sha256.hpp"
+#ifdef __APPLE__
 #include "src/domains/models/x_asr_model.hpp"
+#endif
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -44,13 +48,13 @@
 
 namespace {
 
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
 static_assert(std::atomic<bool>::is_always_lock_free, "Signal cancellation requires a lock-free flag");
 std::atomic<bool> file_cancel_requested{false};
 
 int launch_agent(int argc, char* argv[]) {
     const auto script = asr::runtime::model_resources() / "apps/mcp/launch.sh";
-    const auto binary = asr::runtime::executable_directory() / "asr-tool";
+    const auto binary = asr::runtime::executable_path();
     if (!std::filesystem::is_regular_file(script)) {
         std::fprintf(stderr, "Missing MCP resources. Reinstall the complete CLI package.\n");
         return 1;
@@ -93,18 +97,27 @@ void print_help(const char* prog) {
                   "  -p, --prompt <文本>      行业术语、姓名等识别提示\n"
                   "  -m, --model-dir <路径>   指定 .bin 模型目录（默认使用共享模型缓存）\n"
                   "  -f, --format <格式>      text/json/srt/vtt (默认按 -o 扩展名选择)\n"
+#ifdef __APPLE__
                   "  --live                   使用默认麦克风实时转写，输出 JSONL\n"
+                  "  --sentence-endpoints     X-ASR 遇到明确句末标点时提前定稿（试用）\n"
                   "  --x-asr                  配合 --live 使用中英混说原稿模式，不加载 Whisper\n"
+#endif
                   "  -v, --verbose             显示详细日志\n"
                   "  --no-speakers             仅转写，跳过说话人分析\n"
 #ifdef __APPLE__
                   "  --qwen | --qwen-meeting   Apple Silicon 文件默认 Qwen，会议模式增加说话人分析\n"
                   "  --whisper                显式使用 Whisper，术语、其他语言或 -m 自动选用\n"
                   "  --meeting --review  中文会议，核对事实和说话人，输出 JSON\n"
+#elif defined(ASR_FILE_TASKS)
+                  "  --whisper                Linux 默认使用 Whisper\n"
+#endif
+#ifdef ASR_FILE_TASKS
                   "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
                   "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
+                  "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
+                  "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"
                   "  doctor [功能]             检查本机模型与运行环境，输出 JSON\n"
                   "  models list|status|plan|download|repair|verify|path|clean --dry-run\n"
                   "  --prepare-models          准备基础模型，缺失时自动下载\n"
@@ -135,9 +148,10 @@ bool parse_format(const std::string& s, OutputFormat* out) {
 
 int run_live(const std::string& output_path, const std::string& language,
              const std::string& prompt, const std::string& model_dir,
-             bool verbose, bool x_asr) {
+             bool verbose, bool x_asr, bool sentences) {
 #if !defined(__APPLE__)
     (void)x_asr;
+    (void)sentences;
     (void)output_path;
     (void)language;
     (void)prompt;
@@ -174,16 +188,17 @@ int run_live(const std::string& output_path, const std::string& language,
         }
     } else {
         if (model_dir.empty() && !prepare_profile(language == "en" ? "native-english" : "dictation")) return 3;
-        const Backend backend = detect_backend();
+
         const std::filesystem::path model_path =
             model_dir.empty() ? get_default_model_path() :
                                 get_default_model_path(std::filesystem::path(model_dir));
         if (!ensure_main_model(model_path)) return 3;
-        if (backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
+        const auto target = asr::inference::whisper_device("auto", std::filesystem::file_size(model_path));
+        if (target.backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
             (void)fprintf(stderr, "[INFO] CoreML 编码器不可用，继续使用 Metal\n");
         }
 
-        reviewer = std::make_unique<Transcriber>(model_path.string(), language, prompt, backend, false);
+        reviewer = std::make_unique<Transcriber>(model_path.string(), language, prompt, whisper_decoder::adapter(target), false);
         if (!reviewer->prepare_decoder()) {
             (void)fprintf(stderr, "[ERROR] 复核模型初始化失败: %s\n",
                           reviewer->error_message().c_str());
@@ -238,7 +253,7 @@ int run_live(const std::string& output_path, const std::string& language,
     std::ostringstream start;
     start << "{\"type\":\"run_start\",\"mode\":\"microphone\","
              "\"sample_rate\":16000,\"review_limit_seconds\":20,\"stream_model\":\""
-          << stream_name << "\"}\n";
+          << stream_name << "\",\"sentence_endpoints\":" << (sentences ? "true" : "false") << "}\n";
     write_line(start.str());
 
     std::atomic<bool> review_cancelled{false};
@@ -251,7 +266,7 @@ int run_live(const std::string& output_path, const std::string& language,
     };
     LiveReviewQueue review_queue(review, emit);
     StreamingTranscriber streaming(streaming_model, review_queue, emit, PreviewLevel::Original,
-        x_asr ? EndpointMode::ContinuousBilingual : EndpointMode::Restart);
+        sentences ? EndpointMode::ContinuousSentence : x_asr ? EndpointMode::ContinuousBilingual : EndpointMode::Restart);
     LiveCapture capture([&](const std::vector<float>& samples) {
         received_samples.fetch_add(static_cast<int64_t>(samples.size()));
         streaming.push(samples.data(), samples.size());
@@ -321,9 +336,17 @@ int run_live(const std::string& output_path, const std::string& language,
 }  // namespace
 
 int main(int argc, char* argv[]) try {
+    if (argc >= 2 && std::string_view(argv[1]) == "hardware") {
+        if (argc != 2) {
+            std::fprintf(stderr, "[ERROR] Usage: asr-tool hardware\n");
+            return 1;
+        }
+        print_hardware(asr::inference::probe_whisper_hardware());
+        return 0;
+    }
     if (argc >= 2 && (std::string_view(argv[1]) == "models" || std::string_view(argv[1]) == "doctor"))
         return run_model_command(argc, argv);
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     if (argc >= 2 && (std::string_view(argv[1]) == "mcp" || std::string_view(argv[1]) == "serve"))
         return launch_agent(argc, argv);
     const std::string_view subcommand = argc >= 3 ? argv[2] : "";
@@ -349,14 +372,15 @@ int main(int argc, char* argv[]) try {
     std::string model_dir;
     std::string format_str = "text";
     bool verbose = false;
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     asr::tasks::FileOptions options;
 #endif
     bool speakers = true;
     bool prepare_models = false;
     bool live = false;
-    bool x_asr = false;
+    bool x_asr = false, sentences = false;
     bool format_explicit = false;
+    std::string_view device;
     std::vector<std::string> positional_args;
 
     for (int i = 1; i < argc; ++i) {
@@ -383,7 +407,18 @@ int main(int argc, char* argv[]) try {
             options.check_speakers = true;
         } else if (arg == "--check-facts") {
             options.check_facts = true;
+#endif
+#ifdef ASR_FILE_TASKS
         } else if (arg == "--whisper") {
+            options.whisper = true;
+#endif
+        } else if (arg == "--whisper-device" && i + 1 < argc && device.empty()) {
+            device = argv[++i];
+            if (device != "cpu" && device != "auto" && device != "metal" && device != "cuda") {
+                std::fprintf(stderr, "[ERROR] Expected --whisper-device auto|cpu|metal|cuda\n");
+                return 1;
+            }
+#ifdef ASR_FILE_TASKS
             options.whisper = true;
 #endif
         } else if (arg == "--no-speakers") {
@@ -392,13 +427,15 @@ int main(int argc, char* argv[]) try {
             prepare_models = true;
         } else if (arg == "--live") {
             live = true;
+        } else if (arg == "--sentence-endpoints") {
+            sentences = true;
         } else if (arg == "--x-asr") {
             x_asr = true;
         } else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
             output_path = argv[++i];
         } else if ((arg == "-l" || arg == "--language") && i + 1 < argc) {
             language = argv[++i];
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
             options.language = language;
 #endif
         } else if ((arg == "-p" || arg == "--prompt") && i + 1 < argc) {
@@ -417,7 +454,7 @@ int main(int argc, char* argv[]) try {
         }
     }
 
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     if ((live || prepare_models) && (options.qwen || options.meeting || options.whisper || options.check_facts || options.check_speakers)) {
         std::fprintf(stderr, "[ERROR] --qwen, --qwen-meeting and --whisper are file options only\n");
         return 1;
@@ -433,6 +470,14 @@ int main(int argc, char* argv[]) try {
         }
     }
 #endif
+    if (!device.empty() && (live || prepare_models)) {
+        std::fprintf(stderr, "[ERROR] --whisper-device requires file transcription\n");
+        return 1;
+    }
+    if (sentences && !x_asr) {
+        std::fprintf(stderr, "[ERROR] --sentence-endpoints requires --live --x-asr\n");
+        return 1;
+    }
     if (x_asr && !live) {
         (void)fprintf(stderr, "[ERROR] --x-asr 仅用于 --live 中英混说实时转写\n");
         return 1;
@@ -495,7 +540,7 @@ int main(int argc, char* argv[]) try {
         return 0;
     }
     if (language != "auto" && whisper_lang_id(language.c_str()) < 0
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
         && !options.qwen
 #endif
     ) {
@@ -511,7 +556,7 @@ int main(int argc, char* argv[]) try {
             (void)fprintf(stderr, "[ERROR] --live 只输出 JSONL，请不要使用字幕格式\n");
             return 1;
         }
-        return run_live(output_path, language, prompt, model_dir, verbose, x_asr);
+        return run_live(output_path, language, prompt, model_dir, verbose, x_asr, sentences);
     }
     if (positional_args.size() > 1) {
         (void)fprintf(stderr, "[ERROR] 每次只支持一个输入文件\n");
@@ -546,7 +591,7 @@ int main(int argc, char* argv[]) try {
         (void)fprintf(stderr, "[ERROR] 不支持的输出格式: %s\n", format_str.c_str());
         return 1;
     }
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     if (options.check_facts || options.check_speakers) {
         if (!format_explicit && output_path.empty()) format = OutputFormat::Json;
         if (format != OutputFormat::Json) {
@@ -605,7 +650,7 @@ int main(int argc, char* argv[]) try {
     }
 
     CancellationCheck cancelled;
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     std::signal(SIGINT, request_file_cancel);
     std::signal(SIGTERM, request_file_cancel);
     // A task worker retains the lease after its controller dies until cancellation completes.
@@ -630,7 +675,6 @@ int main(int argc, char* argv[]) try {
             source_sha256, cancelled);
     }
 #endif
-    Backend backend = detect_backend();
 
     std::filesystem::path model_path;
     if (!model_dir.empty()) {
@@ -651,9 +695,13 @@ int main(int argc, char* argv[]) try {
     if (!ensure_main_model(model_path)) {
         return 3;
     }
-    if (backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
+    const auto target = asr::inference::whisper_device(device.empty() ? "auto" : device,
+                                                       std::filesystem::file_size(model_path));
+#ifdef __APPLE__
+    if (target.backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
         (void)fprintf(stderr, "[INFO] CoreML 编码器不可用，继续使用 Metal\n");
     }
+#endif
 
     (void)printf("[INFO] 模型路径: %s\n", model_path.string().c_str());
     (void)printf("[INFO] 输出格式: %s\n", format_str.c_str());
@@ -668,7 +716,7 @@ int main(int argc, char* argv[]) try {
     (void)fflush(stdout);
 
     check_cancelled(cancelled);
-    Transcriber transcriber(model_path.string(), language, prompt, backend, speakers);
+    Transcriber transcriber(model_path.string(), language, prompt, whisper_decoder::adapter(target), speakers);
     check_cancelled(cancelled);
     if (!transcriber.is_ready()) {
         (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
@@ -676,7 +724,7 @@ int main(int argc, char* argv[]) try {
         return 3;
     }
 
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     std::string source_hash;
     if (format == OutputFormat::Json) {
         source_hash = source_sha256(input_path, cancelled);
@@ -688,7 +736,7 @@ int main(int argc, char* argv[]) try {
 #endif
     TranscriptionProgressSink progress;
     std::filesystem::path scratch_directory;
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     if (task_parent != 0 && task_parent == getppid()) {
         progress = asr::tasks::task_progress_sink(output_path);
         // Keep worker PCM under the controller's staging directory so a
@@ -707,7 +755,7 @@ int main(int argc, char* argv[]) try {
         return 4;
     }
 
-#ifdef __APPLE__
+#ifdef ASR_FILE_TASKS
     if (!source_hash.empty()) {
         if (source_sha256(input_path, cancelled) != source_hash) {
             (void)fprintf(stderr, "[ERROR] 原录音在转写期间发生变更，请重新转写\n");

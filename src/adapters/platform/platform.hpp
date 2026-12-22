@@ -1,8 +1,8 @@
 #pragma once
 
-#include "src/contracts/native/types.hpp"
-#include <string>
+#include "src/domains/transcription/inference.hpp"
 
-Backend detect_backend();
-
-std::string backend_name(Backend b);
+namespace asr::inference {
+Hardware probe_whisper_hardware(bool include_gpu = true);
+Selection whisper_device(std::string_view request = "auto", uint64_t weight_bytes = 0);
+}  // namespace asr::inference

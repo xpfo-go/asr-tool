@@ -100,10 +100,12 @@ int main(int argc, char** argv) {
         if (argc != 4) throw std::runtime_error("Expected AUDIO MODEL_DIRECTORY OUTPUT.json");
         const std::filesystem::path models = argv[2];
         verify_models(models);
-        auto decoder = std::make_unique<FireRedDecoder>(models);
-        Transcriber transcriber(models.string(), "auto", "", Backend::CPU, false,
-                                make_whisper_speech_detector(models / "ggml-silero-v6.2.0.bin"),
-                                std::move(decoder));
+        DecoderAdapter firered{"sherpa-onnx", {Backend::CPU, 0, "explicit", false},
+            [](const std::string& path, const asr::inference::Selection&, bool) {
+                return std::make_unique<FireRedDecoder>(path);
+            }};
+        Transcriber transcriber(models.string(), "auto", "", std::move(firered), false,
+                                make_whisper_speech_detector(models / "ggml-silero-v6.2.0.bin"));
         if (!transcriber.is_ready()) throw std::runtime_error(transcriber.error_message());
         auto result = transcriber.transcribe(argv[1]);
         if (!result.success) throw std::runtime_error(transcriber.error_message());

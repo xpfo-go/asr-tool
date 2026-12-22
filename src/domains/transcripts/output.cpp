@@ -1,3 +1,4 @@
+#include "src/contracts/native/json_string.hpp"
 #include "src/domains/transcripts/output.hpp"
 
 #include "src/domains/dictation/live.hpp"
@@ -113,21 +114,6 @@ std::string trim_copy(const std::string& s) {
         --end;
     }
     return s.substr(begin, end - begin);
-}
-
-void write_json_string(std::ostream& os, const std::string& text) {
-    os << '"';
-    for (unsigned char c : text) {
-        if (c == '"' || c == '\\') {
-            os << '\\' << c;
-        } else if (c < 0x20) {
-            const char* hex = "0123456789abcdef";
-            os << "\\u00" << hex[c >> 4] << hex[c & 15];
-        } else {
-            os << c;
-        }
-    }
-    os << '"';
 }
 
 std::string speaker_label(int speaker, bool overlap, bool available) {
@@ -247,6 +233,16 @@ void write_to_stream(std::ostream& os, const TranscriptionResult& result,
             write_json_string(os, settings.requested_language);
             os << ", \"requested_backend\": ";
             write_json_string(os, settings.backend);
+            if (!settings.engine.empty()) {
+                os << ", \"engine\": ";
+                write_json_string(os, settings.engine);
+                os << ", \"selected_backend\": ";
+                write_json_string(os, settings.selected_backend);
+                os << ", \"selection_reason\": ";
+                write_json_string(os, settings.selection_reason);
+                if (settings.selected_backend != "cpu")
+                    os << ", \"gpu_index\": " << settings.device_index;
+            }
             os << "}";
             os << ",\n  \"decoding_stats\": {\"windows\": " << result.decoded_windows
                << ", \"retry_windows\": " << result.retried_windows

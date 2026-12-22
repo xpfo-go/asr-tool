@@ -17,8 +17,16 @@ constexpr double SAMPLE_RATE = 16000.0;
 
 namespace whisper_decoder {
 
-Decoder::Decoder(const std::string& model_path, Backend backend, bool acoustic_timestamps) {
+DecoderAdapter adapter(asr::inference::Selection device) {
+    return {"whisper.cpp", std::move(device),
+            [](const std::string& path, const asr::inference::Selection& target, bool timestamps) {
+                return std::make_unique<Decoder>(path, target.backend, timestamps, target.index);
+            }};
+}
+
+Decoder::Decoder(const std::string& model_path, Backend backend, bool acoustic_timestamps, int index) {
     auto params = whisper_context_default_params();
+    params.gpu_device = index;
     params.use_gpu = backend != Backend::CPU;
     if (acoustic_timestamps) {
         params.flash_attn = false;

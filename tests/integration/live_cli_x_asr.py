@@ -54,32 +54,37 @@ std::string LiveCapture::error_message() const { return {}; }
     return binary
 
 
-def replay(build, cli, env, audio, output):
+def replay(build, cli, env, audio, output, sentences):
     with wave.open(str(audio), "rb") as wav:
         assert wav.getparams()[:3] == (1, 2, 16000)
         samples = wav.getnframes()
     sandbox = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
-    args = sandbox + [cli, "--live", "--x-asr", "-o", output]
+    options = ["--x-asr"] + (["--sentence-endpoints"] if sentences else [])
+    args = sandbox + [cli, "--live", *options, "-o", output]
     result = subprocess.run(args, env=dict(env, ASR_TEST_AUDIO=str(audio)), text=True,
                             capture_output=True, timeout=180)
     assert result.returncode == 0 and not result.stdout, result.stderr
     events = list(map(json.loads, output.read_text().splitlines()))
     assert events[0]["type"] == "run_start"
+    assert events[0]["sentence_endpoints"] is sentences
     assert events[0]["stream_model"] == "x-asr-480ms-zh-en-punct-int8-2026-06-05"
     assert events[-1] == dict(type="run_end", status="completed", received_samples=samples,
                               pending_review_samples=0, utterance_count=sum(e["type"] == "final" for e in events))
     assert all(e["type"] in ("provisional", "final") for e in events[1:-1])
-    args = sandbox + [build / "asr_desktop_service", "--x-asr", "--replay", audio]
+    args = sandbox + [build / "asr_desktop_service", *options, "--replay", audio]
     with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as helper:
         try:
-            assert json.loads(helper.stdout.readline())["type"] == "ready"
+            ready = json.loads(helper.stdout.readline())
+            assert ready["type"] == "ready" and ready["profile"] == "x-asr"
+            assert ready["sentence_endpoints"] is sentences
             print("START", file=helper.stdin, flush=True)
             desktop = []
             for line in helper.stdout:
                 desktop.append(json.loads(line))
                 if desktop[-1]["type"] == "run_end":
                     break
+            assert desktop[0] == dict(ready, type="run_start")
             assert desktop[-1]["type"] == "run_end"
             print("QUIT", file=helper.stdin, flush=True)
             assert helper.wait(timeout=10) == 0
@@ -99,7 +104,7 @@ def replay(build, cli, env, audio, output):
     assert sorted(r["utterance_id"] for r in finals) == list(range(1, len(finals) + 1))
     assert any(e["text"] for e in finals)
     assert all(not e["reviewed"] and e["reason"] == "streaming_final" for e in finals)
-    print(audio, samples, len(finals), "finals matched")
+    print(audio, samples, len(finals), "finals matched", options)
 
 
 if __name__ == "__main__":
@@ -111,4 +116,5 @@ if __name__ == "__main__":
         cli = link_cli(build, work)
         env = dict(os.environ, ASR_X_ASR_HOME=str(models), HOME=tmp)
         for i, audio in enumerate(files):
-            replay(build, cli, env, audio, work / f"{i}.jsonl")
+            for sentences in (False, True):
+                replay(build, cli, env, audio, work / f"{i}-{sentences}.jsonl", sentences)

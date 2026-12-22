@@ -6,7 +6,6 @@
 #include "src/domains/transcripts/assembly.hpp"
 #include "src/domains/transcripts/text.hpp"
 #include "src/domains/transcription/speech_detector.hpp"
-#include "src/adapters/recognition/whisper/whisper_decoder.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -125,12 +124,12 @@ struct Transcriber::Impl {
     std::string prompt;
     std::filesystem::path model_path;
     bool speakers = true;
-    Backend backend = Backend::CPU;
+    DecoderAdapter adapter;
     DecodingSettings decoding_settings;
 };
 
 Transcriber::Transcriber(const std::string& model_path, const std::string& language,
-                         const std::string& prompt, Backend backend, bool speakers,
+                         const std::string& prompt, DecoderAdapter adapter, bool speakers,
                          std::unique_ptr<SpeechDetector> detector,
                          std::unique_ptr<SpeechDecoder> decoder,
                          std::unique_ptr<SpeakerDiarizer> diarizer)
@@ -139,21 +138,21 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
     impl_->prompt = prompt;
     impl_->model_path = model_path;
     impl_->speakers = speakers;
-    impl_->backend = backend;
+    impl_->adapter = std::move(adapter);
     if (speakers) {
         impl_->diarizer = diarizer ? std::move(diarizer)
                                    : std::make_unique<NativeSpeakerDiarizer>(impl_->model_path.parent_path());
     }
-    impl_->decoding_settings.threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 8);
+    const auto threads = impl_->adapter.device.threads;
+    impl_->decoding_settings.threads = std::clamp(threads ? threads : std::thread::hardware_concurrency(), 1u, 8u);
     impl_->decoding_settings.acoustic_timestamps = speakers;
     impl_->decoding_settings.requested_language = language;
     impl_->decoding_settings.vad_threshold = VAD_THRESHOLD;
 #ifdef ASR_EXPERIMENT_NO_HISTORY
     impl_->decoding_settings.history_prompt = false;
 #endif
-    impl_->decoding_settings.backend = backend == Backend::CPU ? "cpu" :
-                                      backend == Backend::CUDA ? "cuda" :
-                                      backend == Backend::CoreML ? "coreml+metal" : "metal";
+    impl_->decoding_settings.backend = asr::inference::name(impl_->adapter.device.backend);
+    impl_->decoding_settings.engine = impl_->adapter.engine;
     try {
         impl_->vad = detector ? std::move(detector) : make_whisper_speech_detector(
             impl_->model_path.parent_path() / "ggml-silero-v6.2.0.bin");
@@ -168,11 +167,23 @@ Transcriber::Transcriber(const std::string& model_path, const std::string& langu
 
 Transcriber::~Transcriber() = default;
 
+asr::inference::Selection Transcriber::device() const { return impl_->adapter.device; }
+
 bool Transcriber::prepare_decoder() {
     if (!ready_ || impl_->decoder) return ready_;
-    impl_->decoder = std::make_unique<whisper_decoder::Decoder>(
-        impl_->model_path.string(), impl_->backend, impl_->speakers);
-    ready_ = impl_->decoder->is_ready();
+    auto& adapter = impl_->adapter;
+    auto& target = adapter.device;
+    const auto load = [&] {
+        impl_->decoder = adapter.load ? adapter.load(impl_->model_path.string(), target, impl_->speakers) : nullptr;
+        return impl_->decoder && impl_->decoder->is_ready();
+    };
+    ready_ = load();
+    if (!ready_ && target.allow_cpu_retry && target.backend != Backend::CPU) {
+        impl_->decoder.reset();
+        target = {Backend::CPU, 0, "accelerator_load_failed", false, target.threads};
+        std::fprintf(stderr, "[WARN] %s: accelerator load failed, retrying on CPU\n", adapter.engine.c_str());
+        ready_ = load();
+    }
     if (!ready_) error_message_ = "无法加载模型: " + impl_->model_path.string();
     return ready_;
 }
@@ -274,10 +285,18 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
         original_mapping.reset();
         std::vector<float>().swap(buffered_samples);
     };
+    const auto prepare = [&] {
+        const bool ok = prepare_decoder();
+        const auto& target = impl_->adapter.device;
+        result.decoding_settings.selected_backend = asr::inference::name(target.backend);
+        result.decoding_settings.selection_reason = target.reason;
+        result.decoding_settings.device_index = target.index;
+        return ok;
+    };
     if (spans.empty()) {
         normalized.reset();
         release_original();
-        result.success = prepare_decoder();
+        result.success = prepare();
         check_cancelled(cancelled);
         if (result.success) result.warnings.push_back("未检测到语音");
         return result;
@@ -339,7 +358,7 @@ TranscriptionResult Transcriber::transcribe_impl(const std::vector<float>& live_
     // Decoding uses only the normalized temporary WAV, one window at a time.
     release_original();
     check_cancelled(cancelled);
-    const bool decoder_ready = prepare_decoder();
+    const bool decoder_ready = prepare();
     check_cancelled(cancelled);
     if (!decoder_ready) return result;
     result.language = impl_->language;

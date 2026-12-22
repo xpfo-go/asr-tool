@@ -1,65 +1,131 @@
 #include "src/adapters/platform/platform.hpp"
 
+#include "src/adapters/platform/runtime_paths.hpp"
 #include <ggml-backend.h>
-
 #include <cstdio>
+#include <fstream>
 #include <mutex>
+#include <thread>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
-Backend detect_backend() {
+namespace asr::inference {
+namespace {
+void read_memory(Hardware& hw) {
+#ifdef __APPLE__
+    uint64_t total = 0;
+    size_t size = sizeof(total);
+    if (!sysctlbyname("hw.memsize", &total, &size, nullptr, 0)) hw.memory_bytes = total;
+    int pressure = 0;
+    size = sizeof(pressure);
+    if (!sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &size, nullptr, 0)) {
+        if (pressure == 1) hw.pressure = "normal";
+        if (pressure == 2) hw.pressure = "warning";
+        if (pressure == 4) hw.pressure = "critical";
+    }
+    vm_statistics64_data_t vm{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    const auto host = mach_host_self();
+    if (host_statistics64(host, HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &count) == KERN_SUCCESS)
+        hw.available_bytes = (uint64_t(vm.free_count) + vm.inactive_count) * vm_kernel_page_size;
+    mach_port_deallocate(mach_task_self(), host);
+#elif defined(_WIN32)
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (GlobalMemoryStatusEx(&status)) {
+        hw.memory_bytes = status.ullTotalPhys;
+        hw.available_bytes = status.ullAvailPhys;
+    }
+#elif defined(__linux__)
+    std::ifstream info("/proc/meminfo");
+    std::string key, unit;
+    uint64_t value;
+    while (info >> key >> value >> unit) {
+        if (key == "MemTotal:") hw.memory_bytes = value * 1024;
+        if (key == "MemAvailable:") hw.available_bytes = value * 1024;
+        if (hw.memory_bytes && hw.available_bytes) break;
+    }
+    // Standard container cgroup namespace. "max" is unlimited.
+    uint64_t quota, period;
+    if ((std::ifstream("/sys/fs/cgroup/cpu.max") >> quota >> period) && quota && period) {
+        const auto workers = 1 + (quota - 1) / period;
+        if (workers < hw.threads) hw.threads = static_cast<unsigned>(workers);
+    }
+    uint64_t limit, used;
+    if ((std::ifstream("/sys/fs/cgroup/memory.max") >> limit) &&
+        (std::ifstream("/sys/fs/cgroup/memory.current") >> used))
+        apply_memory_limit(hw, limit, used);
+#endif
+}
+}  // namespace
+
+Hardware probe_whisper_hardware(bool include_gpu) {
 #if defined(__linux__) || defined(_WIN32)
     static std::once_flag initialized;
     std::call_once(initialized, [] {
-        const size_t before = ggml_backend_dev_count();
-        ggml_backend_load_all();
-        (void)fprintf(stderr, "[INFO] 后端加载: %zu -> %zu 个设备\n", before, ggml_backend_dev_count());
+        const auto directory = asr::runtime::executable_directory().u8string();
+        if (directory.empty()) throw std::runtime_error("Cannot locate inference plugins");
+        ggml_backend_load_all_from_path(directory.c_str());
     });
 #endif
-#if defined(__APPLE__)
-#if defined(ASR_USE_COREML)
-    (void)fprintf(stderr, "[INFO] 加速方案: macOS（请求 GPU 路径，CoreML 由运行时决定）\n");
-    return Backend::CoreML;
+    Hardware hw;
+    hw.threads = std::thread::hardware_concurrency();
+    read_memory(hw);
+    int ordinal = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        auto* dev = ggml_backend_dev_get(i);
+        const auto type = ggml_backend_dev_type(dev);
+        const auto* description = ggml_backend_dev_description(dev);
+        if (!description) description = "unknown";
+        if (type == GGML_BACKEND_DEVICE_TYPE_CPU) {
+            auto* cpu = ggml_backend_dev_init(dev, nullptr);
+            hw.devices.push_back({Backend::CPU, description, 0, cpu != nullptr, hw.available_bytes, hw.memory_bytes});
+            if (cpu) ggml_backend_free(cpu);
+            continue;
+        }
+        if (!include_gpu || (type != GGML_BACKEND_DEVICE_TYPE_GPU && type != GGML_BACKEND_DEVICE_TYPE_IGPU))
+            continue;
+        const int index = ordinal++;
+        const std::string_view reg = ggml_backend_reg_name(ggml_backend_dev_backend_reg(dev));
+        Backend backend;
+        if (reg == "CUDA") backend = Backend::CUDA;
+        else if (reg == "Metal") {
+#ifdef ASR_USE_COREML
+            backend = Backend::CoreML;
 #else
-    (void)fprintf(stderr, "[INFO] 加速方案: macOS Metal\n");
-    return Backend::Metal;
+            backend = Backend::Metal;
 #endif
-
-#elif defined(__linux__)
-    // Linux: 有可用 GPU backend 时使用 CUDA，否则回退 CPU。
-    (void)fprintf(stderr, "[INFO] 检测加速方案: Linux — ");
-    (void)fflush(stderr);
-
-    if (ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr ||
-        ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU) != nullptr) {
-        (void)fprintf(stderr, "检测到可用 GPU 后端\n");
-        return Backend::CUDA;
+        } else continue;
+        auto* instance = ggml_backend_dev_init(dev, nullptr);
+        Device device{backend, description, index, instance != nullptr, {}, {}};
+        if (instance) {
+            size_t free = 0, total = 0;
+            ggml_backend_dev_memory(dev, &free, &total);
+            ggml_backend_free(instance);
+            if (total) {
+                device.total_bytes = total;
+                device.free_bytes = free <= total ? free : 0;
+            }
+        }
+        hw.devices.push_back(std::move(device));
     }
-    (void)fprintf(stderr, "未检测到可用 GPU 后端，回退到 CPU 模式\n");
-    return Backend::CPU;
-
-#elif defined(_WIN32)
-    // Windows: 有可用 GPU backend 时使用 CUDA，否则回退 CPU。
-    (void)fprintf(stderr, "[INFO] 检测加速方案: Windows — ");
-    (void)fflush(stderr);
-
-    if (ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr ||
-        ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU) != nullptr) {
-        (void)fprintf(stderr, "检测到可用 GPU 后端\n");
-        return Backend::CUDA;
-    }
-    (void)fprintf(stderr, "未检测到可用 GPU 后端，回退到 CPU 模式\n");
-    return Backend::CPU;
-
-#else
-    return Backend::CPU;
-#endif
+    return hw;
 }
 
-std::string backend_name(Backend b) {
-    switch (b) {
-        case Backend::CoreML: return "CoreML";
-        case Backend::Metal:  return "Metal";
-        case Backend::CUDA:   return "CUDA";
-        case Backend::CPU:    return "CPU";
-    }
-    return "Unknown";
+Selection whisper_device(std::string_view request, uint64_t weight_bytes) {
+#ifdef ASR_USE_COREML
+    // In this build whisper.cpp may load a Core ML encoder even with use_gpu=false.
+    if (request != "auto") throw std::runtime_error("Device pinning requires a build without Core ML");
+#endif
+    const auto selection = select_device(probe_whisper_hardware(request != "cpu"), request, weight_bytes);
+    std::fprintf(stderr, "[INFO] whisper.cpp: %s (%s)\n", name(selection.backend), selection.reason.c_str());
+    return selection;
 }
+}  // namespace asr::inference

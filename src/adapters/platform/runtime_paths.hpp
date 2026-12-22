@@ -14,23 +14,27 @@
 
 namespace asr::runtime {
 
-inline std::filesystem::path executable_directory() {
+inline std::filesystem::path executable_path() {
     namespace fs = std::filesystem;
 #if defined(__APPLE__)
     std::uint32_t length = 0;
     _NSGetExecutablePath(nullptr, &length);
     std::vector<char> buffer(length);
     if (_NSGetExecutablePath(buffer.data(), &length) != 0) return {};
-    const auto bin = fs::canonical(buffer.data()).parent_path();
+    const auto bin = fs::canonical(buffer.data());
 #elif defined(_WIN32)
     std::vector<wchar_t> buffer(32768);
     const auto length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
     if (!length || length == buffer.size()) return {};
-    const auto bin = fs::path(buffer.data()).parent_path();
+    const auto bin = fs::path(buffer.data());
 #else
-    const auto bin = fs::canonical("/proc/self/exe").parent_path();
+    const auto bin = fs::canonical("/proc/self/exe");
 #endif
     return bin;
+}
+
+inline std::filesystem::path executable_directory() {
+    return executable_path().parent_path();
 }
 
 inline std::filesystem::path model_resources() {

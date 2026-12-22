@@ -1,6 +1,7 @@
 #include "src/domains/transcripts/output.hpp"
 #include "src/domains/transcription/speech_detector.hpp"
 #include "src/domains/transcription/transcriber.hpp"
+#include "src/adapters/recognition/whisper/whisper_decoder.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -43,7 +44,7 @@ int main(int argc, char** argv) {
             controlled = instance.get();
             detector = std::move(instance);
         } else throw std::runtime_error("Unknown detector");
-        Transcriber transcriber(argv[1], "auto", "", Backend::CPU, false, std::move(detector));
+        Transcriber transcriber(argv[1], "auto", "", whisper_decoder::adapter({}), false, std::move(detector));
         if (!transcriber.is_ready()) throw std::runtime_error(transcriber.error_message());
         try {
             const auto result = transcriber.transcribe(argv[3]);

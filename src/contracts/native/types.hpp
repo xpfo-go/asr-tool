@@ -57,6 +57,10 @@ struct DecodingSettings {
     bool volume_normalization = false;
     std::string strategy = "greedy_with_selective_beam_retry";
     std::string backend;
+    std::string engine;
+    std::string selected_backend;
+    std::string selection_reason;
+    int device_index = 0;
     std::string requested_language;
 };
 

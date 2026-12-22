@@ -12,9 +12,11 @@ namespace whisper_decoder {
 using PromptContext = SpeechPromptContext;
 using DecodeResult = SpeechDecodeResult;
 
+DecoderAdapter adapter(asr::inference::Selection device);
+
 class Decoder final : public SpeechDecoder {
 public:
-    Decoder(const std::string& model_path, Backend backend, bool acoustic_timestamps);
+    Decoder(const std::string& model_path, Backend backend, bool acoustic_timestamps, int index = 0);
     ~Decoder();
     Decoder(const Decoder&) = delete;
     Decoder& operator=(const Decoder&) = delete;

@@ -1,14 +1,7 @@
-#include "src/domains/dictation/live_review.hpp"
+#include "src/apps/engine/live_runtime.hpp"
 #include "src/adapters/media/audio.hpp"
 #include "src/adapters/platform/live_capture.hpp"
-#include "src/domains/models/model_manager.hpp"
 #include "src/domains/transcripts/output.hpp"
-#include "src/adapters/platform/platform.hpp"
-#include "src/adapters/recognition/qwen/qwen_live.hpp"
-#include "src/contracts/native/source_sha256.hpp"
-#include "src/adapters/recognition/zipformer/streaming.hpp"
-#include "src/domains/transcription/transcriber.hpp"
-#include "src/domains/models/x_asr_model.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -48,7 +41,7 @@ int main(int argc, char** argv) {
     try {
         std::string prompt;
         std::filesystem::path model_dir, replay;
-        bool replay_realtime = false, qwen_review = false, english = false, x_asr = false;
+        bool sentences = false, adaptive = false, replay_realtime = false, qwen_review = false, english = false, x_asr = false;
         auto level = PreviewLevel::Original;
         auto mode = EndpointMode::Restart;
         for (int i = 1; i < argc; ++i) {
@@ -56,6 +49,8 @@ int main(int argc, char** argv) {
             if (option == "--replay-realtime") { replay_realtime = true; continue; }
             if (option == "--qwen-review") { qwen_review = true; continue; }
             if (option == "--english-dictation") { english = true; continue; }
+            if (option == "--sentence-endpoints") { sentences = true; continue; }
+            if (option == "--adaptive") { adaptive = true; continue; }
             if (option == "--x-asr") { x_asr = true; continue; }
             if (option == "--continuous-speech") { mode = EndpointMode::ContinuousBilingual; continue; }
             if (option == "--boost-quiet") { level = PreviewLevel::BoostQuiet; continue; }
@@ -65,39 +60,33 @@ int main(int argc, char** argv) {
             else if (option == "--replay") replay = argv[i];
             else throw std::runtime_error("Unknown service option");
         }
-        if (x_asr && (qwen_review || english || mode != EndpointMode::Restart || !prompt.empty()))
-            throw std::runtime_error("X-ASR uses its own continuous stream without review or hotwords");
-        const auto profile = english ? "english" : qwen_review ? "bilingual" : "dictation";
-        if (x_asr && !std::getenv("ASR_X_ASR_HOME") && !prepare_profile("x-asr"))
-            throw std::runtime_error("Unable to prepare X-ASR");
-        if (!x_asr && model_dir.empty() && !prepare_profile(profile))
-            throw std::runtime_error("Unable to prepare speech models");
-        const auto model = x_asr ? std::filesystem::path{} : get_default_model_path(model_dir);
-        if (english && (!qwen_review || mode != EndpointMode::Restart))
-            throw std::runtime_error("English dictation requires Qwen review without bilingual continuity");
-        if (english && !english_streaming_model_ready(model.parent_path()))
-            throw std::runtime_error("Prepare the English streaming model before English dictation");
-        std::unique_ptr<Transcriber> reviewer;
-        std::unique_ptr<QwenLive> qwen;
-        if (!qwen_review && !x_asr) {
-            reviewer = std::make_unique<Transcriber>(model.string(), "auto", prompt, detect_backend(), false);
-            if (!reviewer->prepare_decoder()) throw std::runtime_error(reviewer->error_message());
+        using namespace asr::inference;
+        if ((x_asr && qwen_review) || (english && !qwen_review))
+            throw std::invalid_argument("Conflicting streaming and review options");
+        LivePlan plan{x_asr ? LiveProfile::XAsr : english ? LiveProfile::English :
+                      qwen_review ? LiveProfile::Bilingual : LiveProfile::Dictation, "configured"};
+        std::filesystem::path verified_stream;
+        if (adaptive) {
+            if (x_asr || qwen_review || !model_dir.empty() || mode != EndpointMode::Restart ||
+                level != PreviewLevel::Original)
+                throw std::invalid_argument("Adaptive mode cannot override an explicit profile");
+            const auto hardware = probe_whisper_hardware(false);
+            plan = select_mixed_dictation(hardware, !prompt.empty(), true);
+            if (plan.profile == LiveProfile::XAsr) {
+                try {
+                    if (!std::getenv("ASR_X_ASR_HOME") && !prepare_profile("x-asr"))
+                        throw std::runtime_error("Unable to prepare X-ASR");
+                    verified_stream = x_asr_directory();
+                } catch (const std::runtime_error&) {
+                    plan = select_mixed_dictation(hardware, false, false);
+                    plan.reason = "x_asr_unavailable";
+                }
+            }
         }
-        const auto streaming_dir = x_asr ? x_asr_directory() : model.parent_path() /
-            (english ? ENGLISH_STREAMING_MODEL_DIRECTORY : STREAMING_MODEL_DIRECTORY);
-        if (x_asr) {
-            mode = EndpointMode::ContinuousBilingual;
-        } else if (mode == EndpointMode::ContinuousBilingual) {
-            if (!qwen_review) throw std::runtime_error("Continuous dictation requires Qwen review");
-            // sherpa's C API does not expose ChunkShift. Only use the verified
-            // 32-frame step with the exact encoder we measured.
-            if (source_sha256(streaming_dir / "encoder-epoch-99-avg-1.int8.onnx", {}) !=
-                "8fa764187a261844f859d7143ebaa563af5d10adfece4c18a8f414c88cba2a9b")
-                throw std::runtime_error("Unsupported encoder for continuous dictation");
-        }
-        const StreamingModel streaming_model(streaming_dir, prompt,
-            x_asr ? StreamingModelKind::XAsr480 :
-            english ? StreamingModelKind::English : StreamingModelKind::Bilingual);
+        if (sentences && (!x_asr || mode != EndpointMode::Restart))
+            throw std::invalid_argument("Sentence endpoints require --x-asr only");
+        if (sentences) mode = EndpointMode::ContinuousSentence;
+        LiveRuntime runtime(plan, model_dir, prompt, mode, verified_stream);
         Commands commands;
         // This thread owns stdin and ends on QUIT/EOF; the UI always closes its pipe.
         std::thread input([&] {
@@ -122,13 +111,14 @@ int main(int argc, char** argv) {
         int status = 0;
         try {
             while (!quitting) {
-                if (qwen_review && (!qwen || !qwen->connected())) qwen = std::make_unique<QwenLive>(english);
+                runtime.prepare_session();
                 std::mutex output_mutex;
                 // IDs start at one in each session. Review callbacks may finish out of order.
                 uint64_t utterance_count = 0;
                 const auto emit_status = [&](std::string_view type, bool capture_failed = false) {
                     std::lock_guard<std::mutex> lock(output_mutex);
                     std::cout << "{\"type\":\"" << type << "\"";
+                    if (type == "ready" || type == "run_start") runtime.describe(std::cout);
                     if (capture_failed) std::cout << ",\"reason\":\"capture_failed\"";
                     if (type == "run_end") std::cout << ",\"utterance_count\":" << utterance_count;
                     std::cout << "}\n" << std::flush;
@@ -141,14 +131,9 @@ int main(int argc, char** argv) {
                 };
                 std::atomic<bool> review_cancelled{false};
                 LiveReviewQueue queue([&](const std::vector<float>& audio) {
-                    if (x_asr) return LiveReviewResult{"", false, "streaming_final"};
-                    if (qwen) return qwen->review(audio);
-                    const auto result = reviewer->transcribe_samples(
-                        audio, [&] { return review_cancelled.load(std::memory_order_relaxed); });
-                    if (!result.success) throw std::runtime_error(reviewer->error_message());
-                    return assess_live_review(result);
+                    return runtime.review(audio, review_cancelled);
                 }, emit);
-                StreamingTranscriber streaming(streaming_model, queue, emit, level, mode);
+                auto streaming = runtime.session(queue, emit, level);
                 emit_status("ready");
                 std::string command;
                 do { command = commands.next(std::chrono::milliseconds(100)); }

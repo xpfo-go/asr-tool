@@ -4,6 +4,8 @@
 #include "src/domains/transcription/windows.hpp"
 #include "src/domains/correction/review.hpp"
 
+#include "src/domains/transcription/inference.hpp"
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -44,4 +46,12 @@ public:
                                                      const CancellationCheck& cancelled) {
         return decode(samples, count, language, prompt, settings, settings.retry_beam_size, {}, cancelled);
     }
+};
+
+// Keep model loading lazy until file preprocessing has released its PCM buffers.
+struct DecoderAdapter {
+    std::string engine;
+    asr::inference::Selection device;
+    std::function<std::unique_ptr<SpeechDecoder>(
+        const std::string&, const asr::inference::Selection&, bool)> load;
 };
