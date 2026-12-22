@@ -1,6 +1,6 @@
 # Linux 服务和 Windows 听写预览
 
-以下命令用于 3.2.0 源码，从仓库根目录执行。模型首次使用时按需下载，构建目录不包含权重。
+以下命令用于 3.2.1 源码，从仓库根目录执行。模型首次使用时按需下载，构建目录不包含权重。
 
 Linux 和 Windows 的 x86-64 预编译包使用 CPU。要为 Whisper 启用 NVIDIA 加速，请安装 CUDA Toolkit，在下方对应平台的 CMake 命令中将 `-DASR_ENABLE_CUDA=OFF` 改为 `-DASR_ENABLE_CUDA=ON`，并使用新的构建目录。运行 `asr-tool hardware` 检查可用设备，用 `--whisper-device cuda` 指定 GPU。Linux ARM64 已实测 CPU 推理。
 

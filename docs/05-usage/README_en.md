@@ -22,13 +22,13 @@ On Windows (Git Bash) and Linux, use the public installer in step 1 and the firs
 
 ### 1. Codex and Claude Code Skills
 
-For the latest public CLI and Skill, run the installer, select your client and start a new session. Check `asr-tool --version`. If it predates 3.2.0, build from source to follow the examples below.
+For the latest public CLI and Skill, run the installer, select your client and start a new session. Check `asr-tool --version`.
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-For [3.2.0](../releases/v3.2.0.md), build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
+For [3.2.1](../releases/v3.2.1.md), build from source on an Apple Silicon Mac. Install the Xcode command line tools, Git and Python 3 first. Run the commands below at the repository root. The last line links the Skill for both clients in this project. Skip it if you only need the CLI or server.
 
 ```bash
 brew install cmake ffmpeg uv
@@ -86,11 +86,11 @@ See [JSON API and Streamable HTTP MCP](http.md). Both services load speech model
 
 ### 5. macOS apps
 
-Desktop apps require macOS 15 or later.
+On Apple Silicon with macOS 15 or later, download and unzip the [desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.2.1/asr-desktop-macos-arm64.zip) or build them from source.
 
 ```bash
 tools/dev package
-open "build/releases/v3.2.0/ASR 文件转写.app"
+open "build/releases/v3.2.1/ASR 文件转写.app"
 ```
 
 Select a timestamp to replay the original audio. For dictation, launch `ASR Dictation.app` and hold right Option while speaking. The dictation engine stays ready in the background until you quit the app.
@@ -107,7 +107,7 @@ On an M2 Pro with 16 GB of memory, the RC3.3 file pipeline used Qwen3-ASR 1.7B 8
 | ASCEND Mandarin and English | 11 | 10.82% CER |
 | CoVoST English reading | 6 | 4.50% WER |
 
-These recordings were used for development. See [benchmark details and model comparisons](../04-testing/results.md) and [3.2.0 verification](../releases/v3.2.0.md#本机验证) for the separate release checks.
+These recordings were used for development. See [benchmark details and model comparisons](../04-testing/results.md) and [3.2.1 verification](../releases/v3.2.1.md#本机验证) for the separate release checks.
 
 ## License and credits
 

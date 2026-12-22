@@ -31,7 +31,7 @@ bash install.sh --cli-only
 
 ## 注册本机 MCP
 
-以下命令适用于 macOS 和 [Linux](platforms.md#linux-服务) 上的 3.2.0 CLI。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
+以下命令适用于 macOS 和 [Linux](platforms.md#linux-服务) 上的 3.2.1 CLI。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
 
 **先确定允许读取的内容**。下面以一份录音为例，录音和文件夹需要已存在。执行前换成实际文件名。注册命令使用绝对路径，切换工作目录后仍可使用。
 

@@ -4,7 +4,7 @@
 
 ## 第一份稿件
 
-macOS 和 Linux 支持保存任务。Windows 请使用[直接转写](#原生文件转写)。在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.2.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+macOS 和 Linux 支持保存任务。Windows 请使用[直接转写](#原生文件转写)。在仓库根目录运行。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.2.1/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build

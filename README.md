@@ -104,7 +104,7 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## 快速开始
 
-以下示例使用 3.2.0。macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务) 支持任务管理、MCP 和 HTTP。Windows 用户可在 Git Bash 中安装 Skill 和 CLI，用第 3 节的前两条命令转写文件。
+以下示例使用 3.2.1。macOS 和 [Linux](docs/05-usage/platforms.md#linux-服务) 支持任务管理、MCP 和 HTTP。Windows 用户可在 Git Bash 中安装 Skill 和 CLI，用第 3 节的前两条命令转写文件。
 
 | 我想做什么 | 选择 | 模型什么时候加载 |
 | --- | --- | --- |
@@ -116,13 +116,13 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ### 1. 安装 Skill
 
-**使用 GitHub 公开版**，在终端运行安装脚本，选择 Codex 或 Claude Code。脚本同时安装共享 CLI。安装后重开终端和 Agent 会话。运行 `asr-tool --version` 核对版本。如果公开版低于 3.2.0，请按下方步骤从源码构建。
+**使用 GitHub 公开版**，在终端运行安装脚本，选择 Codex 或 Claude Code。脚本同时安装共享 CLI。安装后重开终端和 Agent 会话。运行 `asr-tool --version` 核对版本。
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
 ```
 
-**从源码构建 [3.2.0](docs/releases/v3.2.0.md)**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。Linux 和 Windows 用户请看[各平台构建说明](docs/05-usage/platforms.md)。
+**从源码构建 [3.2.1](docs/releases/v3.2.1.md)**，在 Apple Silicon Mac 上准备 Xcode 命令行工具、Git 和 Python 3，从仓库根目录运行。Linux 和 Windows 用户请看[各平台构建说明](docs/05-usage/platforms.md)。
 
 ```bash
 brew install cmake ffmpeg uv
@@ -202,11 +202,11 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: applicati
 
 ### 5. macOS App
 
-桌面版需要 macOS 15 或更新版本。在仓库根目录打包，已有交付目录时直接打开应用。
+在 Apple Silicon Mac 上使用 macOS 15 或更新版本。下载并解压[桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.2.1/asr-desktop-macos-arm64.zip)，或在仓库根目录从源码打包。
 
 ```bash
 tools/dev package
-open "build/releases/v3.2.0/ASR 文件转写.app"
+open "build/releases/v3.2.1/ASR 文件转写.app"
 ```
 
 选择录音后，点击段落时间戳回听。想边说边写，打开同目录的 `ASR Dictation.app`，授权麦克风和辅助功能，按住右 Option 说话，松开定稿。
