@@ -32,9 +32,12 @@ def package(build, output):
                     shutil.copyfile(lib, payload / lib.name)
         exe = payload / ("asr-tool.exe" if system == "windows" else "asr-tool")
         files = [exe, payload / "THIRD_PARTY_NOTICES.txt"]
+        if system == "windows":
+            files.append(payload / "asr_windows_dictation.exe")
         files.extend(payload.glob("*.dll" if system == "windows" else "*.so*"))
         resources = payload / "asr-resources"
-        for name in ("resource.key", "agent.py", "apps/mcp/launch.sh", "modelctl.py",
+        for name in ("resource.key", "agent.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
+                     "domains/models/portable.py", "adapters/recognition/qwen/transformers_task.py",
                      "domains/models/registry/models.json"):
             if not (resources / name).stat().st_size:
                 raise ValueError(f"Empty resource: {name}")
@@ -66,6 +69,9 @@ def package(build, output):
         actual = run("--version").strip()
         if actual != f"asr-tool {version}":
             raise ValueError(f"Expected asr-tool {version}, got {actual!r}")
+        env["ASR_TASK_DIRECTORY"] = str(prefix / "tasks")
+        if run("task", "list").strip():
+            raise ValueError("Expected a new task store")
         profiles = run("models", "list")
         if not profiles.strip():
             raise ValueError("models list returned no output")
