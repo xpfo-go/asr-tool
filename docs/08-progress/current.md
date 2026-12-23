@@ -1,10 +1,10 @@
 # 当前进度
 
-[3.4.3 版本说明](../releases/v3.4.3.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
+[3.9.0 版本说明](../releases/v3.9.0.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
 
-## 源码版 3.9.0
+## 3.9.0
 
-[产品迭代和验收记录](product.md)按版本列出变化。公开下载仍为 3.4.3。
+[产品迭代和验收记录](product.md)按版本列出变化。
 
 - [3.4.4](../releases/v3.4.4.md) 修复英文导出时相邻句子连写的问题。
 - [3.5.0](../releases/v3.5.0.md) 简化安装、模型准备和 Agent 接入。

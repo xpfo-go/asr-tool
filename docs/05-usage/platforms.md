@@ -1,6 +1,6 @@
 # Windows 和 Linux
 
-[3.4.3 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.3) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
+[3.9.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.9.0) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
 
 ## 各平台支持范围
 
@@ -10,7 +10,7 @@ Windows 和 Linux 与 Mac 共用文件任务、字幕导出、MCP 和 HTTP 接�
 
 从 3.4.3 起，Windows 安装脚本把 CLI、托盘程序、DLL 和资源安装到用户主目录下的 `.local/share/asr-tool/cli`。升级时保留原有的 Hugging Face 模型缓存。
 
-在 Git Bash 中运行以下命令，或下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.3/install.sh) 后运行 `bash install.sh --cli-only`。
+在 Git Bash 中运行以下命令，或下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/download/v3.9.0/install.sh) 后运行 `bash install.sh --cli-only`。
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash -s -- --cli-only
@@ -155,7 +155,7 @@ $asr = Join-Path $bin 'asr-tool.exe'
 
 ### PowerShell 远程转写
 
-用 3.8.0 在工作站[启动上传服务](http.md#上传文件)，建立 SSH 隧道后，在 Windows 上运行下面的命令。使用 3.4.3 时请先[配置访问令牌](http.md#可选的访问令牌)。
+在工作站[启动上传服务](http.md#上传文件)，建立 SSH 隧道后，在 Windows 上运行下面的命令。使用 3.4.3 时请先[配置访问令牌](http.md#可选的访问令牌)。
 
 ```powershell
 & $asr .\meeting.mp4 --server http://127.0.0.1:8765 -o .\meeting.srt

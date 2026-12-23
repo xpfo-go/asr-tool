@@ -71,15 +71,15 @@ On a Mac, open ASR Dictation and click in a draft email. Hold Right Option, say 
 
 [Skill](#1-install-the-skill) · [MCP](#2-connect-an-agent-over-mcp) · [CLI](#3-local-cli) · [HTTP](#4-remote-transcription) · [macOS apps](#5-macos-apps)
 
-The release installer provides 3.4.3. In a [3.9.0 source build](docs/05-usage/start.md#local-cli), you can also [transcribe a folder and search saved quotes](docs/05-usage/start.md#saved-tasks-and-batches), [time a recording or keep Qwen warm](docs/05-usage/start.md#model-selection-and-reuse), and [call the service from Python](docs/05-usage/start.md#python-client).
+[Install or upgrade](docs/05-usage/start.md#install-or-upgrade) · [Batch transcription and search](docs/05-usage/start.md#saved-tasks-and-batches) · [Model selection and timing](docs/05-usage/start.md#model-selection-and-reuse) · [Python client](docs/05-usage/start.md#python-client)
 
 ### 1. Install the Skill
 
-Install Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). The 3.4.3 Skill installer also needs Git. On Windows, run the installer in Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
+Install Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, run the installer in Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
 
-**Download models now or wait until your first transcription.** On a fresh install, the [3.9.0 installer](docs/05-usage/start.md#install-or-upgrade) lists missing models and the download size. Type `y` to download now or press Enter to wait.
+On a fresh install, the installer lists missing models and the download size. Type `y` to download now or press Enter to wait until your first transcription.
 
-The public 3.4.3 installer below skips all models, including Qwen3-ASR. When you transcribe a recording, asr-tool checks the Hugging Face cache and downloads only missing files. For remote transcription, the server handles downloads.
+For Qwen3-ASR and other Hugging Face models, asr-tool checks the shared cache and downloads only missing files. For remote transcription, the server handles downloads.
 
 <details>
 <summary>Choose a cache folder before installing</summary>
@@ -109,7 +109,7 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 Select Codex, Claude Code, or Hermes. All three share one CLI. For a CLI-only install, download [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run `bash install.sh --cli-only`.
 
-With the **3.9.0 installer scripts**, you can also choose when to download models on the command line. These examples install the CLI and the Skills for both Codex and Claude Code.
+You can also set the download preference in the [Bash](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) or [PowerShell](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1) installer. These examples install the CLI and both Skills.
 
 | Download models | Bash | Windows PowerShell |
 | --- | --- | --- |
@@ -141,10 +141,10 @@ The last command installs the Skill for this project. For a single client, run `
 
 ### 2. Connect an agent over MCP
 
-With a [source build](docs/05-usage/start.md#codex-and-claude-code), run `asr-tool mcp install codex --audio meeting.m4a` to share one recording. Replace `codex` with `claude` for Claude Code.
+Run `asr-tool mcp install codex --audio meeting.m4a` to share one recording. Replace `codex` with `claude` for Claude Code. [Manage MCP connections](docs/05-usage/start.md#codex-and-claude-code)
 
 <details>
-<summary>Manual setup for 3.4.3</summary>
+<summary>Manual setup</summary>
 
 Install the CLI, uv, and FFmpeg. The Skill is optional. The first run of `asr-tool mcp --help` installs the MCP dependencies through uv. [Windows PowerShell examples](docs/05-usage/platforms.md#powershell-接入-agent)
 
@@ -200,7 +200,7 @@ On a Mac, run `asr-tool --live` to transcribe your microphone in real time. Pres
 
 Run `asr-tool doctor` to check your setup. On Apple Silicon, `asr-tool models plan transcription` estimates the remaining download size.
 
-In 3.8.0, if a model download fails, your agent can read the cause and a recovery hint from the [task status](docs/05-usage/start.md#local-cli).
+If a model download fails, your agent can read the cause and a recovery hint from the [task status](docs/05-usage/start.md#local-cli).
 
 When upgrading, preview the [offline migration](docs/05-usage/cli.md#迁移旧版权重) with `asr-tool models migrate --dry-run`. Run `asr-tool models migrate` to share the weights with other Hugging Face clients.
 
@@ -208,7 +208,7 @@ When upgrading, preview the [offline migration](docs/05-usage/cli.md#迁移旧�
 
 ### 4. Remote transcription
 
-Start the server on your workstation with the [3.9.0 source build](docs/05-usage/start.md#local-cli), uv and FFmpeg. [Deploying 3.4.3](docs/05-usage/http.md#可选的访问令牌)
+Install asr-tool, uv and FFmpeg on your workstation, then start the service.
 
 ```bash
 asr-tool serve
@@ -225,7 +225,7 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ### 5. macOS apps
 
-[Download the desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.3/asr-desktop-macos-arm64.zip) for Apple Silicon running macOS 15 or later.
+[Download the desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.9.0/asr-desktop-macos-arm64.dmg) for Apple Silicon running macOS 15 or later.
 
 - Open an audio or video file in `ASR 文件转写.app` and click a timestamp to replay the original audio. Press ⇧⌘G and paste a `transcriptID#paragraphNumber` reference from your agent to jump to a passage.
 - Launch `ASR Dictation.app` and grant Microphone and Accessibility permissions. The app runs in the menu bar. Hold the right Option key to speak and release it to insert the text. Quitting the app unloads the model.
@@ -244,7 +244,7 @@ open "build/releases/v3.9.0/ASR 文件转写.app"
 
 ## Platforms and hardware
 
-[Download 3.4.3](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.3) · [Release notes](docs/releases/v3.4.3.md) · [Windows and Linux setup](docs/05-usage/platforms.md)
+[Download 3.9.0](https://github.com/xpfo-go/asr-tool/releases/tag/v3.9.0) · [Release notes](docs/releases/v3.9.0.md) · [Windows and Linux setup](docs/05-usage/platforms.md)
 
 | Platform | File transcription | Desktop apps |
 | --- | --- | --- |

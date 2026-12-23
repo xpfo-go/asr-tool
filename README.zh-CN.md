@@ -70,15 +70,15 @@ Please send the slides to David by noon.
 
 [Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-在另一台电脑上转写) · [macOS App](#5-macos-app)
 
-安装脚本下载公开版 3.4.3。[3.9.0 源码版](docs/04-testing/development.md)还可以[整批转写、搜索原话](docs/05-usage/library.md)、[用自己的录音测速](docs/05-usage/cli.md#选模型和测速)，或[让服务预热模型，用 Python 取回字幕](docs/05-usage/http.md#模型预热和-python-客户端)。
+[安装与升级](docs/05-usage/install.md) · [批量转写和查稿](docs/05-usage/library.md) · [选模型和测速](docs/05-usage/cli.md#选模型和测速) · [Python 客户端](docs/05-usage/http.md#模型预热和-python-客户端)
 
 ### 1. 安装 Skill
 
-安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。3.4.3 的 Skill 安装还需要 Git。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
+安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
 
-**模型可以现在下，也可以用到时再下。** [3.9.0 安装脚本](docs/05-usage/install.md#安装时下载模型)第一次安装时会列出缺少的模型和下载量。输入 `y` 立即下载，直接回车就留到第一次转写。
+首次安装时，脚本会列出要下载的模型和大小。输入 `y` 立即下载，直接回车就等到第一次转写。
 
-下面的公开版 3.4.3 安装时不下载模型，包括 Qwen3-ASR。转写时会先查 Hugging Face 缓存，只下载缺少的文件。用远程服务时，模型由服务器下载。
+Qwen3-ASR 等模型会优先使用 Hugging Face 缓存，只下载缺少的文件。用远程服务时，模型由服务器下载。
 
 <details>
 <summary>想把模型放到 D 盘或其他目录？安装前可以先改这里</summary>
@@ -108,7 +108,7 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 勾选 Codex、Claude Code 或 Hermes，多个客户端共用一份 CLI。单独安装 CLI 可下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh)，运行 `bash install.sh --cli-only`。
 
-使用 **3.9.0 的安装脚本**时，也可以直接指定下载方式。下面的命令会安装 CLI、Codex 和 Claude Code Skill。
+也可以直接指定下载方式。以下示例使用 [Bash 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh)或 [PowerShell 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1)安装 CLI 和两个 Skill。
 
 | 何时下载模型 | Bash | Windows PowerShell |
 | --- | --- | --- |
@@ -140,10 +140,10 @@ tools/dev skill codex claude
 
 ### 2. 让 Agent 通过 MCP 调用
 
-[源码版](docs/05-usage/agents.md#一条命令注册-mcp)运行 `asr-tool mcp install codex --audio meeting.m4a` 即可共享单个文件。Claude Code 用户将 `codex` 换为 `claude`。
+运行 `asr-tool mcp install codex --audio meeting.m4a` 即可共享单个文件。Claude Code 用户将 `codex` 换为 `claude`。[注册和移除 MCP](docs/05-usage/agents.md#一条命令注册-mcp)
 
 <details>
-<summary>3.4.3 手动接入</summary>
+<summary>手动接入</summary>
 
 MCP 需要 CLI、uv 和 FFmpeg，Skill 可选。首次运行 `asr-tool mcp --help` 时，uv 会安装依赖。[Windows PowerShell 示例](docs/05-usage/platforms.md#powershell-接入-agent)
 
@@ -199,7 +199,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 运行 `asr-tool doctor` 检查环境。在 Mac 上，用 `asr-tool models plan transcription` 估算还要下载多少数据。
 
-在 3.8.0 中，下载失败后，Agent 能从任务状态里看到[失败原因和处理建议](docs/05-usage/agents.md#模型下载失败时)。
+模型下载失败后，Agent 能从任务状态里看到[失败原因和处理建议](docs/05-usage/agents.md#模型下载失败时)。
 
 从旧版升级时，先用 `asr-tool models migrate --dry-run` 预览[离线迁移](docs/05-usage/cli.md#迁移旧版权重)结果。迁移后，其他 Hugging Face 客户端也能使用这些权重。
 
@@ -207,7 +207,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. 在另一台电脑上转写
 
-在工作站上用 [3.9.0 源码版](docs/04-testing/development.md)启动服务，需安装 uv 和 FFmpeg。[3.4.3 部署说明](docs/05-usage/http.md#可选的访问令牌)
+在工作站上安装 asr-tool、uv 和 FFmpeg，然后启动服务。
 
 ```bash
 asr-tool serve
@@ -224,7 +224,7 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ### 5. macOS App
 
-[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.3/asr-desktop-macos-arm64.zip)（Apple Silicon，macOS 15 及以上）
+[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.9.0/asr-desktop-macos-arm64.dmg)（Apple Silicon，macOS 15 及以上）
 
 - `ASR 文件转写.app` 导入录音或视频后，点击时间戳回听。按 ⇧⌘G 粘贴 Agent 返回的 `稿件ID#段落编号`，可跳到指定段落。
 - `ASR Dictation.app` 启动后常驻菜单栏。授权麦克风和辅助功能，按住右 Option 说话，松开后定稿。退出应用即释放模型。
@@ -243,7 +243,7 @@ open "build/releases/v3.9.0/ASR 文件转写.app"
 
 ## 平台与硬件
 
-[3.4.3 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.3) · [版本说明](docs/releases/v3.4.3.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
+[3.9.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.9.0) · [版本说明](docs/releases/v3.9.0.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
 
 | 平台 | 文件转写 | 桌面应用 |
 | --- | --- | --- |

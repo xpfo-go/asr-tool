@@ -1,6 +1,6 @@
 # 安装与升级
 
-从同一版本选择一种安装方式，升级也沿用原渠道。安装包只带程序和运行脚本，模型放在共享缓存。3.9.0 源码构建可生成下列安装文件，公开下载以 [Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 的附件为准。
+从同一版本选择一种安装方式，升级也沿用原渠道。安装包只带程序和运行脚本，模型放在共享缓存。从 [GitHub Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 下载对应平台的文件。
 
 | 使用环境 | 安装方式 |
 | --- | --- |

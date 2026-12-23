@@ -4,14 +4,14 @@
 
 ## Install or upgrade
 
-Download [the installer](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run it with Bash. Use Python 3.11 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg including ffprobe. Use Git Bash on Windows. The 3.4.3 installer needs Git for Skills. From 3.5.0 onward, the installer verifies each download and installs the Skills without Git.
+Download [the installer](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run it with Bash. Use Python 3.11 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg including ffprobe. Use Git Bash on Windows. The installer verifies each download and installs the Skills without Git.
 
 ```bash
 bash install.sh --both
 asr-tool --version
 ```
 
-Choose `--codex`, `--claude` or `--cli-only` for a smaller install. Run the same command to upgrade. Restart the client after changing a Skill. Use `bash install.sh --uninstall` with the 3.5.0 installer to remove managed files. Local edits, model caches, task history and recordings stay in place.
+Choose `--codex`, `--claude` or `--cli-only` for a smaller install. Run the same command to upgrade. Restart the client after changing a Skill. Use `bash install.sh --uninstall` with the same installer to remove managed files. Local edits, model caches, task history and recordings stay in place.
 
 [Choose a cache folder](../../README.md#1-install-the-skill) before installing. The 3.9.0 installer shows how much it needs to download for local transcription. Type `y` to download now or press Enter to defer until you transcribe a file. Upgrades and unattended installs skip this prompt.
 
@@ -19,7 +19,7 @@ With the 3.9.0 scripts, use `bash install.sh --both --download-models` or `.\ins
 
 ## Local CLI
 
-The setup and client management commands below require 3.5.0. In a checkout, run `tools/dev build` and add the directory printed by `tools/dev path` to PATH.
+If you build from source, run `tools/dev build` and add the directory printed by `tools/dev path` to PATH.
 
 ```bash
 asr-tool setup --dry-run
@@ -54,7 +54,7 @@ Substitute `claude` for a project-local Claude Code registration. Codex stores t
 
 ## HTTP
 
-Start the 3.9.0 source build on the machine running the models. For 3.4.3, follow the [token setup instructions](http.md#可选的访问令牌).
+Start the server on the machine running the models. For 3.4.3, follow the [token setup instructions](http.md#可选的访问令牌).
 
 ```bash
 asr-tool serve
