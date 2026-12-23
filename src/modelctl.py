@@ -178,7 +178,8 @@ def main():
     cache = cache_home() / "asr-tool"
     view = resource_view()
     if args.action == "path":
-        print(json.dumps(dict(hub=str(hub_cache()), models=str(cache / "models"), view=str(view))))
+        print(json.dumps(dict(hub=str(hub_cache()), models=str(cache / "models"), view=str(view),
+                              resources=str(ROOT))))
         return
     if args.action == "clean":
         if not args.dry_run:

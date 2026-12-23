@@ -214,6 +214,29 @@ def _plan_record(spec, variants):
     )
 
 
+def resource_identity(binary):
+    """Ask the CLI which modelctl.py it actually launched, including multi-config builds."""
+    from lab.validation.provenance import sha256
+
+    paths = json.loads(subprocess.check_output([binary, "models", "path"]))
+    if paths.get("resources"):
+        root = Path(paths["resources"])
+    else:
+        # Compatibility with releases predating the resources field in models path.
+        folder = binary.resolve().parent
+        root = folder / "asr-resources"
+        if sys.platform == "darwin" and folder.name == "MacOS":
+            root = folder.parent / "Resources/asr-resources"
+        elif not root.is_dir():
+            root = folder.parent / "asr-resources"
+    key = root / "resource.key"
+    if not key.is_file() or not key.read_bytes().strip():
+        raise ValueError("Missing runtime resource.key. Rebuild or re-extract the complete CLI package.")
+    # A locally edited worker can differ even when the CMake-generated key is stale.
+    return {p.relative_to(root).as_posix(): sha256(p) for p in root.rglob("*")
+            if p.is_file() and (p == key or p.suffix in (".py", ".sh", ".json"))}
+
+
 def _prepare_runners(spec, variants, adapters, output, resume):
     from lab.validation.provenance import sha256
 
@@ -244,9 +267,9 @@ def _prepare_runners(spec, variants, adapters, output, resume):
                     raise ValueError(f"Unavailable Whisper device: {variant.device}")
         plan_record["version"] = subprocess.check_output([binary, "--version"], text=True).strip()
         plan_record["runners"] = {v.label: sha256(runner.binary) for v, runner in runners.items()}
-        resources = binary.parent / "asr-resources" / "resource.key"
-        if resources.is_file():
-            plan_record["runners"]["resource_key"] = sha256(resources)
+        plan_record["resources"] = resource_identity(binary)
+        if resume and previous.get("resources") != plan_record["resources"]:
+            raise ValueError("Cannot resume with changed or unverified runtime resources (resource.key or scripts)")
         if resume and previous.get("runners") != plan_record["runners"]:
             raise ValueError("Cannot resume with different executables")
         if not resume:

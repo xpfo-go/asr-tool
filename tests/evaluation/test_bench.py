@@ -17,6 +17,30 @@ def parse(*args):
 
 
 class PlanTests(unittest.TestCase):
+    def test_runtime_resources_follow_product_layout_and_detect_stale_key(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(
+                cli.subprocess, "check_output", return_value=b"{}") as paths:
+            root = Path(temp)
+            binary = root / "Release/asr-tool.exe"
+            binary.parent.mkdir()
+            key = root / "asr-resources/resource.key"
+            key.parent.mkdir()
+            key.write_bytes(b"first")
+            before = cli.resource_identity(binary)
+            self.assertEqual(before, cli.resource_identity(root / "asr-tool"))
+            key.write_bytes(b"second")
+            self.assertNotEqual(before, cli.resource_identity(binary))
+            local = binary.parent / "asr-resources"
+            local.mkdir()
+            with self.assertRaisesRegex(ValueError, "resource.key"):
+                cli.resource_identity(binary)
+            (local / "resource.key").write_bytes(b"first")
+            self.assertEqual(before, cli.resource_identity(binary))
+            (local / "worker.py").write_bytes(b"changed")
+            self.assertNotEqual(before, cli.resource_identity(binary))
+            paths.return_value = json.dumps({"resources": str(key.parent)})
+            self.assertEqual(cli.resource_identity(binary), cli.resource_identity(root / "asr-tool"))
+
     def test_transformers_matrix_uses_product_cli_and_checks_device(self):
         _, variants, _ = parse("compare", "--models", "qwen-0.6b,qwen-1.7b",
                                "--devices", "cuda,cpu", "--language", "en")
@@ -53,12 +77,16 @@ class PlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
                 cli, "_plan_record", side_effect=lambda *_: record.copy()), patch.object(
                 cli, "setup", return_value=(runners, binary)), patch.object(
+                cli, "resource_identity", return_value={"resource.key": "first"}) as resources, patch.object(
                 cli.subprocess, "check_output", side_effect=probe):
             output = Path(tmp)
             cli._prepare_runners(spec, variants, adapters, output, resume=False)
             original = (output / "plan.json").read_bytes()
             device["free_bytes"] = 50
             cli._prepare_runners(spec, variants, adapters, output, resume=True)
+            resources.return_value = {"resource.key": "changed"}
+            with self.assertRaisesRegex(ValueError, "runtime resources"):
+                cli._prepare_runners(spec, variants, adapters, output, resume=True)
             device["name"] = "second"
             with self.assertRaisesRegex(ValueError, "different inference devices"):
                 cli._prepare_runners(spec, variants, adapters, output, resume=True)
