@@ -1,3 +1,4 @@
+#include "src/contracts/native/messages.hpp"
 #include "src/contracts/native/json_string.hpp"
 #include "src/domains/transcripts/output.hpp"
 
@@ -370,19 +371,19 @@ bool save_transcript(const std::filesystem::path& output_path, OutputDestination
         const auto staged_path = staging.path() / "transcript";
         std::ofstream file(staged_path);
         if (!file.is_open()) {
-            (void)fprintf(stderr, "[ERROR] 无法写入输出文件: %s\n",
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 无法写入输出文件: %s\n" : "[ERROR] Cannot write output file: %s\n"),
                            output_path.string().c_str());
             return false;
         }
         write(file);
         if (!file.good()) {
-            (void)fprintf(stderr, "[ERROR] 写入输出文件失败: %s\n",
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 写入输出文件失败: %s\n" : "[ERROR] Failed to write output file: %s\n"),
                            output_path.string().c_str());
             return false;
         }
         file.close();
         if (!file.good()) {
-            (void)fprintf(stderr, "[ERROR] 关闭输出文件失败: %s\n",
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 关闭输出文件失败: %s\n" : "[ERROR] Failed to close output file: %s\n"),
                            output_path.string().c_str());
             return false;
         }
@@ -391,7 +392,7 @@ bool save_transcript(const std::filesystem::path& output_path, OutputDestination
             check_cancelled(cancelled);
             if (publish_output(staged_path, target)) break;
             if (destination == OutputDestination::Exact) {
-                (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", target.string().c_str());
+                (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出文件已存在: %s\n" : "[ERROR] Output file already exists: %s\n"), target.string().c_str());
                 return false;
             }
             auto name = output_path.stem();
@@ -399,12 +400,12 @@ bool save_transcript(const std::filesystem::path& output_path, OutputDestination
             name += output_path.extension();
             target.replace_filename(name);
         }
-        (void)printf("[DONE] 输出已保存: %s\n", target.string().c_str());
+        (void)printf((asr::ui::chinese() ? "[DONE] 输出已保存: %s\n" : "[DONE] Saved: %s\n"), target.string().c_str());
         return true;
     } catch (const OperationCancelled&) {
         throw;
     } catch (const std::exception& error) {
-        (void)fprintf(stderr, "[ERROR] 无法保存输出: %s\n", error.what());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 无法保存输出: %s\n" : "[ERROR] Cannot save output: %s\n"), error.what());
         return false;
     } catch (...) {
         (void)fprintf(stderr, "[ERROR] Could not save output; check directory permissions and free space\n");
@@ -419,7 +420,7 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
                   const CancellationCheck& cancelled) {
     check_cancelled(cancelled);
     if (!valid_numbers(result)) {
-        (void)fprintf(stderr, "[ERROR] 输出包含无效时间或非有限数值\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出包含无效时间或非有限数值\n" : "[ERROR] Invalid timestamp or non-finite value in transcript\n"));
         return false;
     }
     if (format == OutputFormat::Json) {
@@ -438,7 +439,7 @@ bool write_output(const TranscriptionResult& result, OutputFormat format,
         // 输出到 stdout
         write_to_stream(std::cout, result, format);
         if (!std::cout.flush()) {
-            (void)fprintf(stderr, "[ERROR] 无法写入 stdout\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 无法写入 stdout\n" : "[ERROR] Cannot write to stdout\n"));
             return false;
         }
         return true;

@@ -61,6 +61,7 @@ jobs:
             cp "build/ci-artifacts/asr-tool-$platform/asr-tool-$platform.zip" "$dest/"
           done
           cp build/ci-artifacts/asr-tool-macos-arm64/asr-desktop-macos-arm64.zip "$dest/"
+          python3 tools/packaging/package-skill.py "$dest"
           cp install.sh docs/06-licensing/THIRD_PARTY_NOTICES.txt "$dest/"
           git archive --format=zip --prefix="asr-tool-$TAG/" -o "$dest/asr-tool-$TAG-source.zip" HEAD
           cd "$dest"

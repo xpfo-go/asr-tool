@@ -31,36 +31,16 @@ if (selected_skill_targets --unknown) 2>/dev/null; then exit 1; fi
   resolve_latest_release_tag() { echo vtest; }
   ensure_path_configuration() { :; }
   ensure_ffmpeg() { :; }
+  link_cli() { :; }
   install_or_update_binary() { echo 'CLI installed'; }
   install_or_update_skill() { echo 'Unexpected skill'; exit 1; }
   main --cli-only
 ) | grep 'CLI installed' >/dev/null
 
 stdin_home="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-stdin-home.XXXXXX")"
-stdin_status=0
-stdin_output="$(HOME="$stdin_home" ASR_TOOL_RELEASE_TAG=vtest bash < "$script_path" 2>&1)" || stdin_status=$?
+assert_eq "" "$(HOME="$stdin_home" selected_skill_targets "")"
+HOME="$stdin_home" bash < "$script_path" -s -- --help | grep 'Usage: bash install.sh' >/dev/null
 rm -rf "$stdin_home"
-assert_eq "1" "$stdin_status"
-[[ "$stdin_output" == *'[INFO] Latest release: vtest'* ]] || {
-  echo "stdin execution did not enter main"
-  echo "$stdin_output"
-  exit 1
-}
-[[ "$stdin_output" == *'No supported skill roots detected'* ]] || {
-  echo "stdin execution did not reach skill-root detection"
-  echo "$stdin_output"
-  exit 1
-}
-[[ "$stdin_output" != *'Ensured PATH contains'* ]] || {
-  echo "stdin execution continued after target detection failure"
-  echo "$stdin_output"
-  exit 1
-}
-[[ "$stdin_output" != *'unbound variable'* ]] || {
-  echo "stdin execution hit an unbound variable after target detection failure"
-  echo "$stdin_output"
-  exit 1
-}
 
 legacy_root="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-legacy.XXXXXX")"
 legacy_skill_dir="$legacy_root/asr-tool"
@@ -69,7 +49,7 @@ mkdir -p "$legacy_skill_dir/src" "$unrelated_dir"
 touch "$legacy_skill_dir/SKILL.md" "$legacy_skill_dir/README.md" "$legacy_skill_dir/CMakeLists.txt" "$legacy_skill_dir/src/main.cpp"
 looks_like_legacy_skill_dir "$legacy_skill_dir"
 ! looks_like_legacy_skill_dir "$unrelated_dir"
-legacy_backup_dir="$(backup_legacy_skill_dir "$legacy_skill_dir")"
+legacy_backup_dir="$(HOME="$legacy_root" backup_legacy_skill_dir "$legacy_skill_dir")"
 [[ ! -e "$legacy_skill_dir" ]] || {
   echo "legacy skill dir was not moved away"
   exit 1
@@ -209,49 +189,68 @@ assert_eq "$temp_home/windows user/.cache/asr-tool/models" "$(
   export HUGGINGFACE_HUB_CACHE="$temp_home/older"
   assert_eq "$temp_home/older" "$(hub_cache_dir)"
   assert_eq "$temp_home/preferred" "$(HF_HUB_CACHE="$temp_home/preferred" hub_cache_dir)"
-  REPO_URL="$temp_home/source"
-  git init -q "$REPO_URL"
-  git -C "$REPO_URL" config user.email test@example.org
-  git -C "$REPO_URL" config user.name test
-  echo first > "$REPO_URL/SKILL.md"
-  git -C "$REPO_URL" add SKILL.md
-  git -C "$REPO_URL" commit -qm first
-  git -C "$REPO_URL" tag -a v1 -m release
-  git -C "$REPO_URL" commit --allow-empty -qm second
-  git -C "$REPO_URL" tag v2
-  managed_remote_matches() { [[ "$1" == "$REPO_URL" ]]; }
+  python3 "$repo_root/tools/packaging/package-skill.py" "$temp_home"
+  package="$temp_home/asr-tool-skill.zip"
+  python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()," asr-tool-skill.zip")' "$package" > "$temp_home/SHA256SUMS"
+  download_file() { cp "$temp_home/${1##*/}" "$2"; }
+  new="$temp_home/new skills/asr-tool"
+  other="$temp_home/second skills/asr-tool"
   for tag in v1 v2 v2; do
-    install_or_update_skill Test "$temp_home/new skills" "$tag" 2>"$temp_home/log"
-    assert_eq "$(git -C "$REPO_URL" rev-parse "$tag^{commit}")" "$(git -C "$temp_home/new skills/asr-tool" rev-parse HEAD)"
-    if grep -i 'warning:' "$temp_home/log"; then exit 1; fi
+    ( git() { exit 1; }; install_skills "$tag" "Test|$temp_home/new skills" "Other|$temp_home/second skills" )
+    for skill in "$new" "$other"; do
+      cmp "$repo_root/SKILL.md" "$skill/SKILL.md"
+      cmp "$repo_root/docs/05-usage/skill/examples.md" "$skill/docs/05-usage/skill/examples.md"
+      [[ ! -e "$skill/.git" && ! -d "$skill/src" ]]
+      grep -F "$tag" "$skill/.asr-tool-skill" >/dev/null
+    done
   done
+  echo 'user text' >> "$new/SKILL.md"
+  if install_skills v3 "Test|$temp_home/new skills"; then exit 1; fi
+  grep 'user text' "$new/SKILL.md" >/dev/null
+  git init -q "$temp_home/old/asr-tool"
+  git -C "$temp_home/old/asr-tool" remote add origin "$REPO_URL"
+  install_skills v3 "Test|$temp_home/old"
+  cmp "$repo_root/SKILL.md" "$temp_home/old/asr-tool/SKILL.md"
+  test -d "$temp_home"/.local/share/asr-tool/backups/skill.*/asr-tool/.git
+  echo invalid > "$temp_home/SHA256SUMS"
+  if install_skills v4 "Other|$temp_home/second skills"; then exit 1; fi
+  grep -F v2 "$other/.asr-tool-skill" >/dev/null
+
 )
 mkdir -p "$temp_home/.local/bin"
 (
   detect_os_arch() { printf 'macOS arm64\n'; }
   install_dir="$(binary_install_dir)"
+  mkdir -p "$install_dir"
   marker="$(binary_release_marker)"
   printf 'old binary\n' > "$install_dir/asr-tool"
   printf 'old notices\n' > "$install_dir/THIRD_PARTY_NOTICES.txt"
   printf 'vold\n' > "$marker"
-  download_file() { return 1; }
+  download_asset() { return 1; }
   if install_or_update_binary vnew; then
     echo 'failed download unexpectedly succeeded'
     exit 1
   fi
   assert_eq 'old binary' "$(cat "$install_dir/asr-tool")"
   assert_eq 'vold' "$(cat "$marker")"
-  download_file() {
-    python3 - "$2" <<'PYTHON'
+  download_asset() {
+    python3 - "$3" <<'PYTHON'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'w') as archive:
     for path in ['asr-tool', 'THIRD_PARTY_NOTICES.txt', 'asr-resources/modelctl.py',
                  'asr-resources/resource.key', 'asr-resources/domains/models/registry/models.json']:
-        archive.writestr(path, 'new payload')
+        text = 'new payload'
+        if path == "asr-tool":
+            text = """#!/bin/sh
+if [ "$1" = "--version" ]; then echo asr-tool new
+else echo '{"devices":[{"backend":"cpu","ready":true}]}'
+fi
+"""
+        archive.writestr(path, text)
 PYTHON
   }
   install_or_update_binary vnew
-  assert_eq 'new payload' "$(cat "$install_dir/asr-tool")"
+  assert_eq 'asr-tool new' "$("$install_dir/asr-tool" --version)"
   assert_eq 'vnew' "$(cat "$marker")"
   : > "$install_dir/asr-resources/resource.key"
   install_or_update_binary vnew
@@ -259,13 +258,22 @@ PYTHON
   : > "$install_dir/THIRD_PARTY_NOTICES.txt"
   install_or_update_binary vnew
   assert_eq 'new payload' "$(cat "$install_dir/THIRD_PARTY_NOTICES.txt")"
-  download_file() { : > "$2"; }
+  download_asset() { : > "$3"; }
   if install_or_update_binary vempty; then
     echo 'empty payload unexpectedly succeeded'
     exit 1
   fi
-  assert_eq 'new payload' "$(cat "$install_dir/asr-tool")"
+  assert_eq 'asr-tool new' "$("$install_dir/asr-tool" --version)"
   assert_eq 'vnew' "$(cat "$marker")"
+  link_cli
+  echo unrelated > "$HOME/.local/bin/libggml.so"
+  echo custom > "$install_dir/user.txt"
+  mkdir -p "$HOME/.cache/huggingface/hub"
+  touch "$HOME/.cache/huggingface/hub/model" "$HOME/.local/share/asr-tool/tasks.sqlite"
+  CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude" main --uninstall
+  [[ ! -e "$install_dir/asr-tool" && ! -L "$HOME/.local/bin/asr-tool" ]]
+  [[ -f "$HOME/.cache/huggingface/hub/model" && -f "$HOME/.local/share/asr-tool/tasks.sqlite" ]]
+  [[ -f "$HOME/.local/bin/libggml.so" && -f "$install_dir/user.txt" ]]
 )
 
 assert_eq "$temp_home/.zshrc" "$(choose_shell_rc_file /bin/zsh)"

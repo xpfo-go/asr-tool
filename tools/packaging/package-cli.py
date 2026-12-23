@@ -40,7 +40,7 @@ def package(build, output):
                         raise ValueError(f"Missing {name}. Install the x64 MSVC redistributable build components.")
         files.extend(payload.glob("*.dll" if system == "windows" else "*.so*"))
         resources = payload / "asr-resources"
-        for name in ("resource.key", "agent.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
+        for name in ("resource.key", "agent.py", "apps/cli/setup.py", "apps/mcp/registration.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
                      "domains/models/portable.py", "adapters/recognition/qwen/transformers_task.py",
                      "apps/mcp/remote_cli.py", "apps/mcp/hosted_tasks.py", "apps/mcp/remote_api.py",
                      "apps/mcp/hosting.py", "apps/mcp/remote_proxy.py", "apps/mcp/live_server.py",
@@ -98,6 +98,12 @@ def package(build, output):
         if "native-meeting" not in json.loads(profiles):
             raise ValueError("Missing native-meeting in model registry")
         env["XDG_CACHE_HOME"] = str(prefix / "empty-cache")
+        env["HF_HOME"] = str(prefix / "empty-cache/huggingface")
+        env.pop("HF_HUB_CACHE", None)
+        env.pop("HUGGINGFACE_HUB_CACHE", None)
+        report = json.loads(run("setup", "native", "--dry-run", "--json"))
+        if report["ready"] or not report["missing_bytes"] or not report["offline"]:
+            raise ValueError("Empty cache should need offline preparation")
         plan = json.loads(run("models", "migrate", "--dry-run"))
         if plan["files"] or plan["errors"] or (prefix / "empty-cache").exists():
             raise ValueError("Cache migration preview must be read-only")

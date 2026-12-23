@@ -365,7 +365,8 @@ bool portable_qwen_available() {
 
 int run_model_command(int argc, char* argv[]) {
     std::vector<std::filesystem::path> args;
-    if (std::string(argv[1]) == "doctor") args.emplace_back("doctor");
+    if (std::string(argv[1]) != "models")
+        args = {"--cli", asr::runtime::executable_path(), argv[1]};
     for (int i = 2; i < argc; ++i) args.emplace_back(argv[i]);
     if (args.empty()) args.emplace_back("list");
     return invoke_models(args);

@@ -101,11 +101,7 @@ release_binary_name() {
 }
 
 binary_install_dir() {
-  if is_windows; then
-    printf '%s\n' "$HOME/.local/share/asr-tool/cli"
-  else
-    printf '%s\n' "$HOME/.local/bin"
-  fi
+  printf '%s\n' "$HOME/.local/share/asr-tool/cli"
 }
 
 binary_release_marker() {
@@ -296,7 +292,8 @@ prompt_for_targets() {
     detected+=("$selection")
   done < <(detect_skill_roots)
   if (( ${#detected[@]} == 0 )); then
-    die "No supported skill roots detected under ~/.claude/skills, ~/.codex/skills, ~/.agents/skills, ~/.gemini/skills, ~/.openclaw/skills, or ~/.hermes/skills"
+    log "No Skill folders found. Installing the CLI only." >&2
+    return 0
   fi
 
   if [[ "${ASR_TOOL_ASSUME_YES:-0}" == "1" ]]; then
@@ -425,7 +422,7 @@ ensure_clean_managed_repo() {
   managed_remote_matches "$remote_url" || \
     die "$repo_dir exists but origin is not ${REPO_URL}"
 
-  git -C "$repo_dir" update-index -q --refresh
+  git -C "$repo_dir" update-index -q --refresh || die "Check local changes in $repo_dir before upgrading."
   if [[ -n "$(git -C "$repo_dir" status --porcelain)" ]]; then
     die "$repo_dir has local changes; please clean it before running install.sh"
   fi
@@ -443,71 +440,120 @@ looks_like_legacy_skill_dir() {
 }
 
 backup_legacy_skill_dir() {
-  local skill_dir backup_dir stamp suffix
-  skill_dir="$1"
-  stamp="$(date +%Y%m%d%H%M%S 2>/dev/null || printf '%s' "$$")"
-  backup_dir="${skill_dir}.backup-${stamp}"
-  suffix=0
-
-  while [[ -e "$backup_dir" ]]; do
-    suffix=$((suffix + 1))
-    backup_dir="${skill_dir}.backup-${stamp}-${suffix}"
-  done
-
+  local skill_dir="$1" backup_dir
+  mkdir -p "$HOME/.local/share/asr-tool/backups"
+  backup_dir="$(mktemp -d "$HOME/.local/share/asr-tool/backups/skill.XXXXXX")/asr-tool"
   mv "$skill_dir" "$backup_dir"
   printf '%s\n' "$backup_dir"
 }
 
-fetch_skill_release() {
-  local ref="refs/tags/$2"
-  git -C "$1" fetch --depth=1 --no-tags origin "$ref:$ref"
-  git -C "$1" checkout --quiet --detach "$ref^{commit}"
+# Use the release checksum for both the CLI and the small, shared Skill download.
+installer_python() {
+  if is_windows; then python -I -X utf8 -B "$@"; else python3 -I -X utf8 -B "$@"; fi
+}
+
+download_asset() {
+  local tag="$1" asset="$2" target="$3"
+  download_file "$(release_download_url "$tag" "$asset")" "$target" || return 1
+  download_file "$(release_download_url "$tag" SHA256SUMS)" "$target.sha256" || return 1
+  installer_python - "$target" "$asset" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+path, name = Path(sys.argv[1]), sys.argv[2]
+lines = Path(str(path) + ".sha256").read_text().splitlines()
+expected = [row.split()[0] for row in lines if row.split()[1:] == [name]]
+with path.open("rb") as source:
+    if expected != [hashlib.file_digest(source, "sha256").hexdigest()]:
+        sys.exit(f"SHA-256 verification failed: {name}")
+PY
 }
 
 install_or_update_skill() {
-  local label root_dir release_tag skill_dir current_tag backup_dir
-  label="$1"
-  root_dir="$2"
-  release_tag="$3"
-  skill_dir="$root_dir/$REPO_NAME"
-
-  if [[ -e "$skill_dir" && ! -d "$skill_dir" ]]; then
-    die "$skill_dir exists but is not a directory"
+  local label="$1" root_dir="$2" release_tag="$3" package="$4"
+  local skill_dir="$root_dir/$REPO_NAME" backup_dir
+  [[ ! -L "$skill_dir" ]] || die "Refusing to overwrite a linked Skill: $skill_dir"
+  if [[ -d "$skill_dir/.git" ]]; then
+    command_exists git || die "Move your old Git checkout aside before installing: $skill_dir"
+    ensure_clean_managed_repo "$skill_dir"
   fi
-
-  if [[ -d "$skill_dir" ]] && ! git -C "$skill_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    if looks_like_legacy_skill_dir "$skill_dir"; then
-      backup_dir="$(backup_legacy_skill_dir "$skill_dir")"
-      warn "$skill_dir is a legacy non-git install; backed it up to $backup_dir"
-    else
-      die "$skill_dir exists but is not a git repository"
-    fi
+  if [[ -d "$skill_dir/.git" ]] || looks_like_legacy_skill_dir "$skill_dir"; then
+    backup_dir="$(backup_legacy_skill_dir "$skill_dir")" || return 1
+    log "Previous Skill saved at $backup_dir"
   fi
+  if ! installer_python - "$package" "$skill_dir" "$release_tag" <<'PY'
+from pathlib import Path
+import hashlib, json, sys, tempfile, zipfile
 
-  if [[ ! -d "$skill_dir" ]]; then
-    log "Installing ${label} Skill into $skill_dir"
-    mkdir -p "$root_dir"
-    (
-      stage="$(mktemp -d "$root_dir/.asr-install.XXXXXX")"
-      trap 'rm -rf "$stage"' EXIT
-      git init -q "$stage"
-      git -C "$stage" remote add origin "$REPO_URL"
-      fetch_skill_release "$stage" "$release_tag"
-      mv "$stage" "$skill_dir"
-    )
-    return
+package, folder, tag = sys.argv[1:]
+dest = Path(folder)
+dest.parent.mkdir(parents=True, exist_ok=True)
+marker = ".asr-tool-skill"
+names = ["SKILL.md", "docs/05-usage/skill/examples.md", "docs/05-usage/skill/transcription.zh-CN.md"]
+
+
+def contents(folder):
+    files = list(folder.rglob("*"))
+    if any(f.is_symlink() or not (f.is_dir() or f.is_file()) for f in files):
+        sys.exit(f"Linked or special file in {folder}")
+    return {f.relative_to(folder).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in files if f.is_file() and f != folder / marker}
+
+
+with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+    stage = Path(tmp) / "new"
+    prefix = "asr-tool/"
+    if tag.startswith("v3.4."):
+        names = ["SKILL.md"]
+        prefix = f"asr-tool-{tag}/"
+    with zipfile.ZipFile(package) as archive:
+        if prefix == "asr-tool/" and sorted(archive.namelist()) != sorted("asr-tool/" + n for n in names):
+            sys.exit("Unexpected Skill package contents")
+        for name in names:
+            data = archive.read(prefix + name)
+            path = stage / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    stamp = dict(tag=tag, files=contents(stage))
+    (stage / marker).write_text(json.dumps(stamp))
+    previous = Path(tmp) / "previous"
+    if dest.exists():
+        record = dest / marker
+        if not record.is_file() or record.is_symlink():
+            sys.exit(f"Unmanaged Skill left untouched: {dest}")
+        saved = json.loads(record.read_text())
+        if saved.get("files") != contents(dest):
+            sys.exit(f"Local changes found. Back up your edited Skill first: {dest}")
+        if saved == stamp:
+            sys.exit(0)
+        dest.rename(previous)
+    try:
+        stage.rename(dest)
+    except OSError:
+        if previous.exists():
+            previous.rename(dest)
+        raise
+PY
+  then
+    if [[ -n "${backup_dir:-}" && ! -e "$skill_dir" ]]; then mv "$backup_dir" "$skill_dir"; fi
+    return 1
   fi
-
-  ensure_clean_managed_repo "$skill_dir"
-  current_tag="$(git -C "$skill_dir" describe --tags --exact-match HEAD 2>/dev/null || true)"
-  if [[ "$current_tag" == "$release_tag" ]]; then
-    log "${label} Skill already at ${release_tag}"
-    return
-  fi
-
-  log "Updating ${label} Skill to ${release_tag}"
-  fetch_skill_release "$skill_dir" "$release_tag"
+  log "$label Skill $release_tag: $skill_dir"
 }
+
+install_skills() (
+  local tag="$1" tmp entry
+  shift
+  [[ $# -gt 0 ]] || return 0
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-skill.XXXXXX")"
+  trap 'rm -rf "$tmp"' EXIT
+  local archive=asr-tool-skill.zip
+  if [[ "$tag" == v3.4.* ]]; then archive="asr-tool-$tag-source.zip"; fi
+  download_asset "$tag" "$archive" "$tmp/skill.zip" || return 1
+  for entry in "$@"; do
+    install_or_update_skill "${entry%%|*}" "${entry#*|}" "$tag" "$tmp/skill.zip" || return 1
+  done
+)
 
 download_file() {
   local url destination
@@ -535,62 +581,10 @@ to_windows_path() {
   esac
 }
 
-extract_zip_archive() {
-  local archive_path destination_dir win_archive win_destination
-  archive_path="$1"
-  destination_dir="$2"
-
-  mkdir -p "$destination_dir"
-  if command_exists unzip; then
-    unzip -oq "$archive_path" -d "$destination_dir"
-    return
-  fi
-
-  if command_exists python3; then
-    python3 - "$archive_path" "$destination_dir" <<'PY'
-import sys
-import zipfile
-
-archive_path, destination_dir = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(archive_path) as archive:
-    archive.extractall(destination_dir)
-PY
-    return
-  fi
-
-  if is_windows && command_exists powershell.exe; then
-    win_archive="$(to_windows_path "$archive_path")"
-    win_destination="$(to_windows_path "$destination_dir")"
-    ASR_TOOL_WIN_ARCHIVE="$win_archive" \
-    ASR_TOOL_WIN_DESTINATION="$win_destination" \
-      powershell.exe -NoProfile -NonInteractive -Command '
-        Expand-Archive -Path $env:ASR_TOOL_WIN_ARCHIVE -DestinationPath $env:ASR_TOOL_WIN_DESTINATION -Force
-      '
-    return
-  fi
-
-  if command_exists bsdtar; then
-    bsdtar -xf "$archive_path" -C "$destination_dir"
-    return
-  fi
-
-  die "Need unzip, python3, powershell, or bsdtar to extract $archive_path"
-}
-
-remove_old_binary_payload() {
-  local install_dir
-  install_dir="$1"
-  mkdir -p "$install_dir"
-
-  find "$install_dir" -maxdepth 1 -type f \
-    \( -name 'asr-tool' -o -name 'asr-tool.exe' -o -name 'asr_windows_dictation.exe' -o \
-       -name 'libwhisper*.so*' -o -name 'libggml*.so*' -o \
-       -name 'libsherpa-onnx*.so*' -o -name 'libonnxruntime*.so*' \) -delete
-}
-
-install_windows_payload() {
+install_payload() {
   # Keep staging and rollback on the destination volume. Windows may lock a running EXE.
-  python -I -X utf8 -B - "$1" "$2" "$3" <<'PY'
+  installer_python - "$1" "$2" "$3" <<'PY'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -603,25 +597,40 @@ archive, destination, tag = sys.argv[1:]
 target = Path(destination)
 target.parent.mkdir(parents=True, exist_ok=True)
 marker = ".asr-tool-release"
-if target.exists() and (target.is_symlink() or not (target / marker).is_file()):
+if target.is_symlink() or (target.exists() and not (target / marker).is_file()):
     sys.exit(f"Refusing to replace unmanaged installation: {target}")
 with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
     stage = Path(tmp) / "payload"
+    if not zipfile.is_zipfile(archive):
+        sys.exit("Invalid CLI archive")
     with zipfile.ZipFile(archive) as package:
         package.extractall(stage)
-    for name in ("asr-tool.exe", "asr_windows_dictation.exe", "THIRD_PARTY_NOTICES.txt",
-                 "asr-resources/modelctl.py", "asr-resources/resource.key",
-                 "asr-resources/domains/models/registry/models.json"):
+    win = sys.platform == "win32"
+    exe = stage / ("asr-tool.exe" if win else "asr-tool")
+    required = [exe.name, "THIRD_PARTY_NOTICES.txt", "asr-resources/modelctl.py",
+                "asr-resources/resource.key", "asr-resources/domains/models/registry/models.json"]
+    if win:
+        required.append("asr_windows_dictation.exe")
+    for name in required:
         if not (stage / name).is_file() or not (stage / name).stat().st_size:
-            sys.exit(f"Incomplete Windows package: {name}")
-    env = dict(os.environ, PATH=str(Path(os.environ["SystemRoot"]) / "System32"), ASR_OFFLINE="1")
+            sys.exit(f"Incomplete package: {name}")
+    env = dict(os.environ, ASR_OFFLINE="1")
+    if win:
+        env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
+    else:
+        exe.chmod(0o755)
     def run(command):
-        return subprocess.check_output([stage / "asr-tool.exe", command], cwd=stage, env=env, timeout=30)
+        return subprocess.check_output([exe, command], cwd=stage, env=env, timeout=60, stderr=subprocess.PIPE)
     if run("--version").decode().strip() != "asr-tool " + tag.removeprefix("v"):
-        sys.exit("Windows package version mismatch")
+        sys.exit("Package version mismatch")
     if not any(d["backend"] == "cpu" and d["ready"] for d in json.loads(run("hardware"))["devices"]):
-        sys.exit("Windows CPU backend unavailable")
+        sys.exit("CPU backend unavailable")
     (stage / marker).write_bytes((tag + "\n").encode())
+    def digest(path):
+        with path.open("rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest()
+    files = {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob("*") if p.is_file()}
+    (stage / ".asr-tool-files").write_text(json.dumps(dict(files=files)))
     # Keep the previous tree outside the temporary directory, even if rollback fails.
     backup = target.with_name("previous-" + Path(tmp).name)
     if target.exists():
@@ -637,9 +646,65 @@ with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
 PY
 }
 
+link_cli() {
+  local link="$HOME/.local/bin/asr-tool" target="$(binary_install_dir)/asr-tool"
+  mkdir -p "$HOME/.local/bin"
+  if [[ -L "$link" ]]; then
+    [[ "$(readlink "$link")" == "$target" ]] || die "Unrelated link at $link"
+    return 0
+  fi
+  if [[ -e "$link" ]]; then
+    [[ -f "$link" && -f "$HOME/.local/bin/.asr-tool-release" ]] || die "Move the existing $link aside first"
+    mkdir -p "$HOME/.local/share/asr-tool/backups"
+    mv "$link" "$(mktemp -d "$HOME/.local/share/asr-tool/backups/cli.XXXXXX")/asr-tool"
+  fi
+  ln -s "$target" "$link"
+}
+
+uninstall_cli() {
+  local roots=() entry
+  while IFS= read -r entry; do roots+=("${entry#*|}/asr-tool"); done < <(detect_skill_roots)
+  installer_python - "$(binary_install_dir)" "$HOME/.local/bin/asr-tool"     "${CODEX_HOME:-$HOME/.codex}/skills/asr-tool" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/asr-tool"     ${roots[@]+"${roots[@]}"} <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+
+cli, link, *skills = map(Path, sys.argv[1:])
+for folder in dict.fromkeys([cli, *skills]):
+    marker = folder / (".asr-tool-files" if folder == cli else ".asr-tool-skill")
+    if folder.is_symlink() or marker.is_symlink() or not marker.is_file():
+        continue
+    files = json.loads(marker.read_text())["files"]
+    kept = []
+    # Walk the actual installation. Never follow file links or delete paths from a manifest.
+    for path in sorted(folder.rglob("*"), reverse=True):
+        if path.is_symlink() or path == marker:
+            continue
+        if path.is_dir():
+            if not any(path.iterdir()):
+                path.rmdir()
+            continue
+        expected = files.get(path.relative_to(folder).as_posix())
+        if expected and path.is_file():
+            with path.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() == expected:
+                    path.unlink()
+                    continue
+        kept.append(path)
+    if not kept:
+        marker.unlink()
+        if not any(folder.iterdir()):
+            folder.rmdir()
+    else:
+        print("Preserved user files:", *kept)
+    if folder == cli and link.is_symlink() and link.readlink() == cli / "asr-tool" and not link.exists():
+        link.unlink()
+print("Uninstall complete. Recordings, transcripts, model caches and backups retained.")
+PY
+}
+
 install_or_update_binary() (
   local os_name arch_name asset_name binary_name install_dir marker_path marker_tag
-  local temp_dir archive_path extract_dir download_url
+  local temp_dir archive_path
 
   read -r os_name arch_name < <(detect_os_arch)
   asset_name="$(release_asset_name "$os_name" "$arch_name")"
@@ -648,7 +713,7 @@ install_or_update_binary() (
   marker_path="$(binary_release_marker)"
   marker_tag="$(cat "$marker_path" 2>/dev/null || true)"
 
-  if [[ "$marker_tag" == "$1" && -f "$install_dir/$binary_name" &&
+  if [[ ! -L "$install_dir" && "$marker_tag" == "$1" && -f "$install_dir/$binary_name" &&
         -s "$install_dir/asr-resources/modelctl.py" &&
         -s "$install_dir/asr-resources/domains/models/registry/models.json" &&
         -s "$install_dir/asr-resources/resource.key" && -s "$install_dir/THIRD_PARTY_NOTICES.txt" ]]; then
@@ -663,27 +728,11 @@ install_or_update_binary() (
 
   temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-installer.XXXXXX")"
   trap 'rm -rf "$temp_dir"' EXIT
-  download_url="$(release_download_url "$1" "$asset_name")"
-  extract_dir="$temp_dir/extracted"
-  mkdir -p "$extract_dir"
 
   archive_path="$temp_dir/$asset_name"
   log "Downloading ${asset_name}"
-  download_file "$download_url" "$archive_path" || return 1
-  if [[ "$os_name" == 'Windows' ]]; then
-    install_windows_payload "$archive_path" "$install_dir" "$1" || return 1
-    log "Installed shared binary into $install_dir"
-    return
-  fi
-  extract_zip_archive "$archive_path" "$extract_dir" || return 1
-  [[ -s "$extract_dir/$binary_name" && -s "$extract_dir/THIRD_PARTY_NOTICES.txt" &&
-     -s "$extract_dir/asr-resources/modelctl.py" && -s "$extract_dir/asr-resources/resource.key" &&
-     -s "$extract_dir/asr-resources/domains/models/registry/models.json" ]] ||
-    die 'Release payload is missing its binary, notices or model resources'
-  chmod +x "$extract_dir/asr-tool"
-  remove_old_binary_payload "$install_dir"
-  cp -fR "$extract_dir"/. "$install_dir"/ || return 1
-  printf '%s\n' "$1" > "$marker_path"
+  download_asset "$1" "$asset_name" "$archive_path" || return 1
+  install_payload "$archive_path" "$install_dir" "$1" || return 1
   log "Installed shared binary into $install_dir"
 )
 
@@ -798,6 +847,7 @@ ensure_path_configuration() {
   local install_dir rc_file
   install_dir="$(binary_install_dir)"
 
+  if ! is_windows; then install_dir="$HOME/.local/bin"; fi
   if ! path_contains_dir "$install_dir"; then
     export PATH="$install_dir:${PATH:-}"
   fi
@@ -826,18 +876,16 @@ selected_skill_targets() {
 }
 
 main() {
-  local latest_tag prompt_output target_entry label root_dir
+  local latest_tag prompt_output target_entry
   if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-    echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only]'
+    echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only | --uninstall]'
     echo 'Install the published CLI plus selected Skills. No options opens the interactive selector.'
     return 0
   fi
   [[ $# -le 1 ]] || die "Use --both for Codex and Claude Code."
   local -a targets=()
 
-  if [[ "${1:-}" != --cli-only ]]; then
-    command_exists git || die 'git is required to install or update Skill directories'
-  fi
+  if [[ "${1:-}" == --uninstall ]]; then uninstall_cli; return; fi
   command_exists curl || die 'curl is required to download release assets'
 
   latest_tag="$(resolve_latest_release_tag)"
@@ -853,25 +901,32 @@ main() {
   else
     command_exists python3 || die 'Python 3 is required for model preparation'
   fi
+  installer_python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' ||
+    die 'Python 3.11 or later is required. Check your Python installation.'
   command_exists uv || log 'Install uv for automatic Hugging Face downloads and macOS MLX runtime setup.'
   if ! is_windows; then ensure_path_configuration; fi
   ensure_ffmpeg
 
-  for target_entry in ${targets[@]+"${targets[@]}"}; do
-    label="${target_entry%%|*}"
-    root_dir="${target_entry#*|}"
-    install_or_update_skill "$label" "$root_dir" "$latest_tag"
-  done
-
   install_or_update_binary "$latest_tag"
+  if ! is_windows; then link_cli; fi
+  install_skills "$latest_tag" ${targets[@]+"${targets[@]}"}
   if is_windows; then ensure_path_configuration; fi
 
-  printf '\nInstall complete.\n'
+  printf '\nCLI installed.\n'
   printf '  Skills installed: %d\n' "${#targets[@]}"
   printf '  Shared binary: %s\n' "$(binary_install_dir)/$(release_binary_name "$(normalized_os)")"
   printf '  Hugging Face Hub: %s\n' "$(hub_cache_dir)"
   printf '  Other sources and legacy models: %s\n' "$(model_cache_dir)"
-  printf '  Missing models download on first use. Preview offline import with asr-tool models migrate --dry-run.\n'
+  if command_exists uv && command_exists ffmpeg && command_exists ffprobe; then
+    printf '  Dependencies: uv, FFmpeg and ffprobe found.\n'
+  else
+    warn 'Setup incomplete. Install uv and FFmpeg (including ffprobe) before first use.'
+  fi
+  if [[ "$latest_tag" == v3.4.* ]]; then
+    echo '  Run asr-tool doctor to check models.'
+  else
+    echo '  Run asr-tool doctor to check models or asr-tool setup to prepare transcription.'
+  fi
   printf 'Open a new terminal or source your shell rc file if the PATH change is not visible yet.\n'
 }
 

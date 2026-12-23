@@ -1,4 +1,6 @@
+#include "src/contracts/native/messages.hpp"
 #include <cctype>
+#include "src/apps/engine/progress.hpp"
 #include "src/apps/cli/hardware.hpp"
 #include "src/domains/dictation/live_review.hpp"
 #include "src/adapters/media/audio.hpp"
@@ -66,7 +68,7 @@ int launch_agent(int argc, char* argv[], bool remote_cli = false) {
         if (const auto* value = std::getenv(name); value && std::string_view(value) == "1")
             _putenv_s("UV_OFFLINE", "1");
     }
-    std::vector<std::filesystem::path> args{"uv", "run", "--script",
+    std::vector<std::filesystem::path> args{"uv", "run", "--quiet", "--python", "3.12", "--script",
         asr::runtime::model_resources() / "agent.py", "--asr", asr::runtime::executable_path()};
     if (http) args.emplace_back("--http");
     if (remote_cli) args.emplace_back("--remote-cli");
@@ -107,6 +109,40 @@ void request_live_stop(int) {
 #endif
 
 void print_help(const char* prog) {
+    if (!asr::ui::chinese()) {
+        std::fprintf(stderr, "Usage: %s [options] FILE\n"
+            "  asr-tool meeting.mp4 -l auto -o meeting.srt\n\n"
+            "First run\n"
+            "  setup [PROFILE] [--dry-run]    Prepare transcribe, meeting, dictation or native\n"
+            "  doctor [PROFILE] [--json]      Check hardware, dependencies, storage and models\n"
+            "  hardware                       List available Whisper devices as JSON\n"
+            "  models list|status|plan|download|repair|verify|path|migrate|clean --dry-run\n"
+            "  --prepare-models               Prepare basic offline models\n\n"
+            "Transcription\n"
+            "  -o, --output PATH              Default: a .txt beside the recording\n"
+            "  -f, --format txt|json|srt|vtt  Default: infer from the output extension\n"
+            "  -l, --language CODE            auto, zh, en, ja, ... (Qwen defaults to zh)\n"
+            "  -p, --prompt TEXT              Names and terminology for Whisper\n"
+            "  -m, --model-dir PATH           Use a local Whisper model directory\n"
+            "  --no-speakers                  Skip speaker analysis\n"
+            "  --whisper-device DEVICE        auto, cpu, metal or cuda\n"
+#ifdef __APPLE__
+            "  --live [--x-asr] [--sentence-endpoints]  Microphone to JSONL\n"
+            "  --meeting [--review]           Mandarin meeting with speaker labels and optional review (JSON)\n"
+            "  --qwen-meeting                 Alias for --meeting\n"
+#endif
+#ifdef ASR_FILE_TASKS
+            "  --qwen | --whisper             Choose an engine\n"
+            "  task run FILE                  Save a task. See task --help.\n"
+            "  mcp install|status|remove      Manage Codex or Claude Code\n"
+            "  mcp [JSON] [--audio FILE]      Start a local stdio server\n"
+            "  serve                          Start HTTP and MCP with ASR_HTTP_TOKEN\n"
+            "  --server URL                   Upload for transcription using ASR_TOKEN\n"
+#endif
+            "  -v, --verbose                  Show diagnostic logs\n"
+            "  -h, --help | --version         Show help or version\n", prog);
+        return;
+    }
     (void)fprintf(stderr,
                   "用法: %s [选项] <输入文件>\n"
 #ifdef __APPLE__
@@ -141,6 +177,7 @@ void print_help(const char* prog) {
 #endif
 #ifdef ASR_FILE_TASKS
                   "  task run FILE       提交文件任务，另见 task --help\n"
+                  "  mcp install|status|remove   管理 Codex 和 Claude Code 接入\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
                   "  serve [JSON] [--audio FILE]  HTTP 上传与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
@@ -149,7 +186,8 @@ void print_help(const char* prog) {
                   "  models plan portable     查看 Transformers 将使用的模型和设备\n"
                   "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
                   "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"
-                  "  doctor [功能]             检查本机模型与运行环境，输出 JSON\n"
+                  "  setup [功能] [--dry-run]   准备转写、会议或听写所需的模型和环境\n"
+                  "  doctor [功能] [--json]     检查设备、模型和运行环境\n"
                   "  models list|status|plan|download|repair|verify|path|clean --dry-run\n"
                   "  --prepare-models          准备基础模型，缺失时自动下载\n"
                   "  -h, --help                显示帮助\n"
@@ -188,7 +226,7 @@ int run_live(const std::string& output_path, const std::string& language,
     (void)prompt;
     (void)model_dir;
     (void)verbose;
-    (void)fprintf(stderr, "[ERROR] --live 当前仅支持 macOS\n");
+    (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --live 当前仅支持 macOS\n" : "[ERROR] --live requires macOS\n"));
     return 1;
 #else
     try {
@@ -196,15 +234,15 @@ int run_live(const std::string& output_path, const std::string& language,
         std::error_code error;
         const auto parent = std::filesystem::absolute(output_path, error).parent_path();
         if (error || !std::filesystem::is_directory(parent, error)) {
-            (void)fprintf(stderr, "[ERROR] 输出目录不可用: %s\n", output_path.c_str());
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出目录不可用: %s\n" : "[ERROR] Output directory unavailable: %s\n"), output_path.c_str());
             return 4;
         }
         if (std::filesystem::exists(std::filesystem::symlink_status(output_path, error))) {
-            (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", output_path.c_str());
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出文件已存在: %s\n" : "[ERROR] Output file already exists: %s\n"), output_path.c_str());
             return 4;
         }
     }
-    if (verbose) (void)fprintf(stderr, "[INFO] verbose 日志已启用\n");
+    if (verbose) (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] verbose 日志已启用\n" : "[INFO] Verbose logging enabled\n"));
     std::unique_ptr<Transcriber> reviewer;
     std::filesystem::path stream_path;
     const char* stream_name = X_ASR_STREAM_MODEL;
@@ -226,19 +264,19 @@ int run_live(const std::string& output_path, const std::string& language,
         if (!ensure_main_model(model_path)) return 3;
         const auto target = asr::inference::whisper_device("auto", std::filesystem::file_size(model_path));
         if (target.backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
-            (void)fprintf(stderr, "[INFO] CoreML 编码器不可用，继续使用 Metal\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] CoreML 编码器不可用，继续使用 Metal\n" : "[INFO] CoreML encoder unavailable, using Metal\n"));
         }
 
         reviewer = std::make_unique<Transcriber>(model_path.string(), language, prompt, whisper_decoder::adapter(target), false);
         if (!reviewer->prepare_decoder()) {
-            (void)fprintf(stderr, "[ERROR] 复核模型初始化失败: %s\n",
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 复核模型初始化失败: %s\n" : "[ERROR] Cannot start review model: %s\n"),
                           reviewer->error_message().c_str());
             return 3;
         }
 
         const bool english_stream = language == "en" && english_streaming_model_ready(model_path.parent_path());
         if (language == "en" && !english_stream) {
-            (void)fprintf(stderr, "[INFO] 英文流式模型未就绪，使用中英双语模型。运行 models download english-stream 可准备英文模型\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] 英文流式模型未就绪，使用中英双语模型。运行 models download english-stream 可准备英文模型\n" : "[INFO] Using the bilingual model. Run asr-tool models download english-stream to prepare the English model.\n"));
         }
         stream_name = english_stream ? ENGLISH_STREAMING_MODEL_DIRECTORY : STREAMING_MODEL_DIRECTORY;
         stream_kind = english_stream ? StreamingModelKind::English : StreamingModelKind::Bilingual;
@@ -249,21 +287,21 @@ int run_live(const std::string& output_path, const std::string& language,
     if (!output_path.empty()) {
         const int descriptor = open(output_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
         if (descriptor < 0) {
-            const auto message = errno == EEXIST ? "输出文件已存在" : "无法写入输出文件";
+            const auto message = errno == EEXIST ? (asr::ui::chinese() ? "输出文件已存在" : "Output file already exists") : (asr::ui::chinese() ? "无法写入输出文件" : "Cannot write output file");
             (void)fprintf(stderr, "[ERROR] %s: %s\n", message, output_path.c_str());
             return 4;
         }
         file.reset(fdopen(descriptor, "w"));
         if (!file) {
             close(descriptor);
-            (void)fprintf(stderr, "[ERROR] 无法写入输出文件: %s\n", output_path.c_str());
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 无法写入输出文件: %s\n" : "[ERROR] Cannot write output file: %s\n"), output_path.c_str());
             return 4;
         }
     }
     FILE* output = file ? file.get() : stdout;
     const auto write_line = [output](std::string_view line) {
         if (fwrite(line.data(), 1, line.size(), output) != line.size() || fflush(output) != 0)
-            throw std::runtime_error("实时 JSONL 输出失败");
+            throw std::runtime_error((asr::ui::chinese() ? "实时 JSONL 输出失败" : "Cannot write live JSONL"));
     };
     std::mutex output_mutex;
     uint64_t utterance_count = 0;
@@ -307,7 +345,7 @@ int run_live(const std::string& output_path, const std::string& language,
     std::signal(SIGINT, request_live_stop);
     const bool capture_started = capture.start();
     if (capture_started) {
-        (void)fprintf(stderr, "[INFO] 正在实时转写，按 Ctrl-C 结束\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] 正在实时转写，按 Ctrl-C 结束\n" : "[INFO] Listening. Press Ctrl-C to stop.\n"));
         while (!live_stop_requested && !capture.failed()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
@@ -320,13 +358,13 @@ int run_live(const std::string& output_path, const std::string& language,
         outcome = capture.sink_failed() ? LiveRunOutcome::TranscriptionFailed
                                         : LiveRunOutcome::CaptureFailed;
         (void)fprintf(stderr, "[ERROR] %s: %s\n",
-                      capture.sink_failed() ? "实时转写失败" : "实时采集失败",
+                      capture.sink_failed() ? (asr::ui::chinese() ? "实时转写失败" : "Live transcription failed") : (asr::ui::chinese() ? "实时采集失败" : "Live capture failed"),
                       capture.error_message().c_str());
     }
     try {
         streaming.finish();
     } catch (const std::exception& error) {
-        (void)fprintf(stderr, "[ERROR] 实时转写失败: %s\n", error.what());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 实时转写失败: %s\n" : "[ERROR] Live transcription failed: %s\n"), error.what());
         if (!failed) outcome = LiveRunOutcome::TranscriptionFailed;
         failed = true;
     } catch (...) {
@@ -337,7 +375,7 @@ int run_live(const std::string& output_path, const std::string& language,
     try {
         review_queue.finish_until(review_deadline);
     } catch (const std::exception& error) {
-        (void)fprintf(stderr, "[ERROR] 实时复核失败: %s\n", error.what());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 实时复核失败: %s\n" : "[ERROR] Live review failed: %s\n"), error.what());
         if (!failed) outcome = LiveRunOutcome::ReviewFailed;
         failed = true;
     } catch (...) {
@@ -350,12 +388,12 @@ int run_live(const std::string& output_path, const std::string& language,
     write_live_end(end, received_samples.load(), review_queue.pending_samples(), utterance_count, outcome);
     write_line(end.str());
     if (file && fclose(file.release()) != 0) {
-        (void)fprintf(stderr, "[ERROR] 关闭实时输出文件失败: %s\n", output_path.c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 关闭实时输出文件失败: %s\n" : "[ERROR] Cannot close live output: %s\n"), output_path.c_str());
         failed = true;
     }
     return failed ? 4 : 0;
     } catch (const std::exception& error) {
-        (void)fprintf(stderr, "[ERROR] 实时转写初始化失败: %s\n", error.what());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 实时转写初始化失败: %s\n" : "[ERROR] Failed to start live transcription: %s\n"), error.what());
         return 4;
     } catch (...) {
         (void)fprintf(stderr, "[ERROR] Live transcription initialization failed\n");
@@ -375,7 +413,8 @@ int main(int argc, char* argv[]) try {
         print_hardware(asr::inference::probe_whisper_hardware());
         return 0;
     }
-    if (argc >= 2 && (std::string_view(argv[1]) == "models" || std::string_view(argv[1]) == "doctor"))
+    if (argc >= 2 && (std::string_view(argv[1]) == "models" || std::string_view(argv[1]) == "setup" ||
+                      std::string_view(argv[1]) == "doctor"))
         return run_model_command(argc, argv);
 #ifdef ASR_FILE_TASKS
     if (argc >= 2 && (std::string_view(argv[1]) == "mcp" || std::string_view(argv[1]) == "serve"))
@@ -438,6 +477,11 @@ int main(int argc, char* argv[]) try {
         }
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
+#ifdef _WIN32
+            _putenv_s("ASR_VERBOSE", "1");
+#else
+            setenv("ASR_VERBOSE", "1", 1);
+#endif
 #ifdef ASR_FILE_TASKS
         } else if (arg == "--qwen") {
             options.qwen = true;
@@ -492,7 +536,7 @@ int main(int argc, char* argv[]) try {
         } else if (!arg.empty() && arg[0] != '-') {
             positional_args.push_back(arg);
         } else {
-            (void)fprintf(stderr, "[ERROR] 未知选项: %s\n\n", arg.c_str());
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 未知选项: %s\n\n" : "[ERROR] Unknown option: %s\n\n"), arg.c_str());
             print_help(argv[0]);
             return 1;
         }
@@ -523,20 +567,20 @@ int main(int argc, char* argv[]) try {
         return 1;
     }
     if (x_asr && !live) {
-        (void)fprintf(stderr, "[ERROR] --x-asr 仅用于 --live 中英混说实时转写\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --x-asr 仅用于 --live 中英混说实时转写\n" : "[ERROR] Use --x-asr with --live for mixed Mandarin and English\n"));
         return 1;
     }
     if (x_asr && (!prompt.empty() || !model_dir.empty() || language != "auto")) {
-        (void)fprintf(stderr, "[ERROR] --x-asr 自动识别中英混说，不支持指定语言、术语或 Whisper 模型目录\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --x-asr 自动识别中英混说，不支持指定语言、术语或 Whisper 模型目录\n" : "[ERROR] --x-asr detects Mandarin and English automatically. Omit -l, -p and -m.\n"));
         return 1;
     }
     if (prepare_models && live) {
-        (void)fprintf(stderr, "[ERROR] --live 不能与 --prepare-models 同时使用\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --live 不能与 --prepare-models 同时使用\n" : "[ERROR] Run --prepare-models separately from --live\n"));
         return 1;
     }
     if (prepare_models) {
         if (!positional_args.empty()) {
-            (void)fprintf(stderr, "[ERROR] --prepare-models 不接受录音文件，请单独运行\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --prepare-models 不接受录音文件，请单独运行\n" : "[ERROR] Run --prepare-models without a recording\n"));
             return 1;
         }
         try {
@@ -565,10 +609,10 @@ int main(int argc, char* argv[]) try {
             try {
                 english_ready = prepare_english_streaming_model(model_path.parent_path());
             } catch (const std::exception& error) {
-                (void)fprintf(stderr, "[INFO] 英文流式模型准备失败: %s\n", error.what());
+                (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] 英文流式模型准备失败: %s\n" : "[INFO] Cannot prepare English streaming model: %s\n"), error.what());
             }
             if (!english_ready) {
-                (void)fprintf(stderr, "[INFO] 英文流式模型未就绪，可稍后重新运行 --prepare-models\n");
+                (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] 英文流式模型未就绪，可稍后重新运行 --prepare-models\n" : "[INFO] English streaming model unavailable. Retry --prepare-models later.\n"));
             }
 #if defined(ASR_USE_COREML)
             (void)ensure_coreml_encoder_model(model_path, true);
@@ -580,7 +624,7 @@ int main(int argc, char* argv[]) try {
             (void)fprintf(stderr, "[ERROR] Model preparation failed; check cache permissions and free space\n");
             return 3;
         }
-        (void)printf("[DONE] 基础本地模型已就绪，转写时不会联网\n");
+        (void)printf((asr::ui::chinese() ? "[DONE] 基础本地模型已就绪，转写时不会联网\n" : "[DONE] Local models ready for offline transcription\n"));
         return 0;
     }
     if (language != "auto" && whisper_lang_id(language.c_str()) < 0
@@ -588,38 +632,38 @@ int main(int argc, char* argv[]) try {
         && !options.qwen
 #endif
     ) {
-        (void)fprintf(stderr, "[ERROR] 不支持的语言: %s\n", language.c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 不支持的语言: %s\n" : "[ERROR] Unsupported language: %s\n"), language.c_str());
         return 1;
     }
     if (live) {
         if (!positional_args.empty()) {
-            (void)fprintf(stderr, "[ERROR] --live 不接受输入文件\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --live 不接受输入文件\n" : "[ERROR] --live uses the microphone. Omit the input file.\n"));
             return 1;
         }
         if (format_str != "text" && format_str != "json") {
-            (void)fprintf(stderr, "[ERROR] --live 只输出 JSONL，请不要使用字幕格式\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --live 只输出 JSONL，请不要使用字幕格式\n" : "[ERROR] --live writes JSONL. Omit the subtitle format.\n"));
             return 1;
         }
         return run_live(output_path, language, prompt, model_dir, verbose, x_asr, sentences);
     }
     if (positional_args.size() > 1) {
-        (void)fprintf(stderr, "[ERROR] 每次只支持一个输入文件\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 每次只支持一个输入文件\n" : "[ERROR] Expected one input file\n"));
         return 1;
     }
     if (positional_args.empty()) {
-        (void)fprintf(stderr, "[ERROR] 缺少输入文件\n\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 缺少输入文件\n\n" : "[ERROR] Missing input file\n\n"));
         print_help(argv[0]);
         return 1;
     }
 
     std::filesystem::path input_path(positional_args[0]);
     if (verbose) {
-        (void)printf("[INFO] verbose 日志已启用\n");
+        (void)printf((asr::ui::chinese() ? "[INFO] verbose 日志已启用\n" : "[INFO] Verbose logging enabled\n"));
     }
 
     std::error_code path_error;
     if (!std::filesystem::is_regular_file(input_path, path_error)) {
-        (void)fprintf(stderr, "[ERROR] 输入必须是本地文件: %s\n",
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输入必须是本地文件: %s\n" : "[ERROR] Expected a local audio or video file: %s\n"),
                       input_path.string().c_str());
         return 1;
     }
@@ -632,14 +676,14 @@ int main(int argc, char* argv[]) try {
     }
     OutputFormat format = OutputFormat::Text;
     if (!parse_format(format_str, &format)) {
-        (void)fprintf(stderr, "[ERROR] 不支持的输出格式: %s\n", format_str.c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 不支持的输出格式: %s\n" : "[ERROR] Unsupported format. Use txt, json, srt or vtt: %s\n"), format_str.c_str());
         return 1;
     }
 #ifdef ASR_FILE_TASKS
     if (options.check_facts || options.check_speakers) {
         if (!format_explicit && output_path.empty()) format = OutputFormat::Json;
         if (format != OutputFormat::Json) {
-            std::fprintf(stderr, "[ERROR] 核听提示需要 JSON 输出，请使用 -o FILE.json 或 -f json\n");
+            std::fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 核听提示需要 JSON 输出，请使用 -o FILE.json 或 -f json\n" : "[ERROR] Review requires JSON. Use -o FILE.json or -f json\n"));
             return 1;
         }
     }
@@ -656,43 +700,44 @@ int main(int argc, char* argv[]) try {
     }
 
     if (!automatic_output && std::filesystem::equivalent(input_path, output_path, path_error)) {
-        (void)fprintf(stderr, "[ERROR] 输出不能覆盖原始录音: %s\n", output_path.c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出不能覆盖原始录音: %s\n" : "[ERROR] Cannot overwrite the recording: %s\n"), output_path.c_str());
         return 1;
     }
     const auto output_parent = std::filesystem::absolute(output_path, path_error).parent_path();
     if (path_error) {
-        (void)fprintf(stderr, "[ERROR] 无法解析输出路径: %s\n", path_error.message().c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 无法解析输出路径: %s\n" : "[ERROR] Cannot resolve output path: %s\n"), path_error.message().c_str());
         return 4;
     }
     if (!std::filesystem::is_directory(output_parent, path_error) ||
         (!automatic_output && std::filesystem::is_directory(output_path, path_error))) {
-        (void)fprintf(stderr, "[ERROR] 输出目录不存在或输出路径是目录: %s\n", output_path.c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出目录不存在或输出路径是目录: %s\n" : "[ERROR] Missing output directory or output path is a directory: %s\n"), output_path.c_str());
         return 4;
     }
     if (!automatic_output && std::filesystem::exists(std::filesystem::symlink_status(output_path, path_error))) {
-        (void)fprintf(stderr, "[ERROR] 输出文件已存在: %s\n", output_path.c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 输出文件已存在: %s\n" : "[ERROR] Output file already exists: %s\n"), output_path.c_str());
         return 4;
     }
 
     if (!check_ffmpeg()) {
         (void)fprintf(stderr, "\n");
-        (void)fprintf(stderr, "[ERROR] FFmpeg 未安装\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] FFmpeg 未安装\n" : "[ERROR] FFmpeg not found\n"));
         (void)fprintf(stderr, "\n");
 #if defined(__APPLE__)
-        (void)fprintf(stderr, "请安装 FFmpeg:\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "请安装 FFmpeg:\n" : "Install FFmpeg:\n"));
         (void)fprintf(stderr, "  brew install ffmpeg\n");
 #elif defined(_WIN32)
-        (void)fprintf(stderr, "请安装 FFmpeg:\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "请安装 FFmpeg:\n" : "Install FFmpeg:\n"));
         (void)fprintf(stderr, "  choco install ffmpeg\n");
-        (void)fprintf(stderr, "  或: winget install ffmpeg\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "  或: winget install ffmpeg\n" : "  or: winget install ffmpeg\n"));
 #else
-        (void)fprintf(stderr, "请安装 FFmpeg:\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "请安装 FFmpeg:\n" : "Install FFmpeg:\n"));
         (void)fprintf(stderr, "  sudo apt install ffmpeg\n");
 #endif
         (void)fprintf(stderr, "\n");
         return 2;
     }
 
+    const auto started = std::chrono::steady_clock::now();
     CancellationCheck cancelled;
 #ifdef ASR_FILE_TASKS
     std::signal(SIGINT, request_file_cancel);
@@ -717,10 +762,14 @@ int main(int argc, char* argv[]) try {
     };
 #endif
     if (options.qwen || options.meeting) {
-        std::printf("[INFO] Qwen3-ASR (%s)\n", options.effective_language().c_str());
-        return asr::tasks::transcribe_to_file(input_path, options, format, output_path,
+        std::fprintf(stderr, "Qwen3-ASR · %s · %s\n", options.transformers ? "Transformers" : "MLX",
+                     options.effective_language().c_str());
+        const int result = asr::tasks::transcribe_to_file(input_path, options, format, output_path,
             automatic_output ? OutputDestination::NextAvailable : OutputDestination::Exact,
             source_sha256, cancelled);
+        if (!result) std::fprintf(stderr, "%s %.1fs\n", asr::ui::text("Elapsed", "耗时"),
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
+        return result;
     }
 #endif
 
@@ -730,7 +779,7 @@ int main(int argc, char* argv[]) try {
         std::error_code ec;
         if (std::filesystem::exists(model_dir_path, ec) && !ec &&
             !std::filesystem::is_directory(model_dir_path, ec)) {
-            (void)fprintf(stderr, "[ERROR] --model-dir 不是目录: %s\n",
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] --model-dir 不是目录: %s\n" : "[ERROR] Expected a directory for --model-dir: %s\n"),
                           model_dir_path.string().c_str());
             return 1;
         }
@@ -747,14 +796,14 @@ int main(int argc, char* argv[]) try {
                                                        std::filesystem::file_size(model_path));
 #ifdef __APPLE__
     if (target.backend == Backend::CoreML && !ensure_coreml_encoder_model(model_path)) {
-        (void)fprintf(stderr, "[INFO] CoreML 编码器不可用，继续使用 Metal\n");
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] CoreML 编码器不可用，继续使用 Metal\n" : "[INFO] CoreML encoder unavailable, using Metal\n"));
     }
 #endif
 
-    (void)printf("[INFO] 模型路径: %s\n", model_path.string().c_str());
-    (void)printf("[INFO] 输出格式: %s\n", format_str.c_str());
+    (void)printf((asr::ui::chinese() ? "[INFO] 模型路径: %s\n" : "[INFO] Model: %s\n"), model_path.string().c_str());
+    (void)printf((asr::ui::chinese() ? "[INFO] 输出格式: %s\n" : "[INFO] Format: %s\n"), format_str.c_str());
     if (language != "auto") {
-        (void)printf("[INFO] 强制语言: %s\n", language.c_str());
+        (void)printf((asr::ui::chinese() ? "[INFO] 强制语言: %s\n" : "[INFO] Language: %s\n"), language.c_str());
     }
     if (!prompt.empty()) {
         (void)printf("[INFO] Prompt: %s\n", prompt.c_str());
@@ -767,7 +816,7 @@ int main(int argc, char* argv[]) try {
     Transcriber transcriber(model_path.string(), language, prompt, whisper_decoder::adapter(target), speakers);
     check_cancelled(cancelled);
     if (!transcriber.is_ready()) {
-        (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 转写器初始化失败: %s\n" : "[ERROR] Cannot initialize transcription: %s\n"),
                       transcriber.error_message().c_str());
         return 3;
     }
@@ -777,7 +826,7 @@ int main(int argc, char* argv[]) try {
     if (format == OutputFormat::Json) {
         source_hash = source_sha256(input_path, cancelled);
         if (source_hash.empty()) {
-            (void)fprintf(stderr, "[ERROR] 无法读取原录音以生成引用\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 无法读取原录音以生成引用\n" : "[ERROR] Cannot read recording for source attribution\n"));
             return 4;
         }
     }
@@ -796,21 +845,25 @@ int main(int argc, char* argv[]) try {
         if (progress) scratch_directory = std::filesystem::path(output_path).parent_path();
     }
 #endif
+    if (!progress) {
+        std::fprintf(stderr, "Whisper · %s\n", asr::inference::name(target.backend));
+        progress = asr::ui::console_progress();
+    }
     TranscriptionResult result = transcriber.transcribe(input_path, cancelled, progress, scratch_directory);
     if (!transcriber.is_ready()) {
-        (void)fprintf(stderr, "[ERROR] 转写器初始化失败: %s\n",
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 转写器初始化失败: %s\n" : "[ERROR] Cannot initialize transcription: %s\n"),
                       transcriber.error_message().c_str());
         return 3;
     }
     if (!result.success) {
-        (void)fprintf(stderr, "[ERROR] 转写失败: %s\n", transcriber.error_message().c_str());
+        (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 转写失败: %s\n" : "[ERROR] Transcription failed: %s\n"), transcriber.error_message().c_str());
         return 4;
     }
 
 #ifdef ASR_FILE_TASKS
     if (!source_hash.empty()) {
         if (source_sha256(input_path, cancelled) != source_hash) {
-            (void)fprintf(stderr, "[ERROR] 原录音在转写期间发生变更，请重新转写\n");
+            (void)fprintf(stderr, (asr::ui::chinese() ? "[ERROR] 原录音在转写期间发生变更，请重新转写\n" : "[ERROR] Recording changed during transcription. Try again.\n"));
             return 4;
         }
         result.source_sha256 = std::move(source_hash);
@@ -821,17 +874,19 @@ int main(int argc, char* argv[]) try {
         return 4;
     }
 
-    (void)printf("[INFO] 转写完成: %zu 个片段, 时长 %.1f 秒\n",
+    (void)printf((asr::ui::chinese() ? "[INFO] 转写完成: %zu 个片段, 时长 %.1f 秒\n" : "[INFO] Transcribed %zu segments, %.1f seconds of audio\n"),
                  result.segments.size(), result.duration_seconds);
     if (!result.language.empty()) {
-        (void)printf("[INFO] 检测语言: %s\n", result.language.c_str());
+        (void)printf((asr::ui::chinese() ? "[INFO] 检测语言: %s\n" : "[INFO] Detected language: %s\n"), result.language.c_str());
     }
 
+    std::fprintf(stderr, "%s %.1fs\n", asr::ui::text("Elapsed", "耗时"),
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
     // 使用 _Exit 避免 ggml-metal 退出时的断言问题
     (void)fflush(nullptr);
     _Exit(0);
 } catch (const OperationCancelled&) {
-    (void)fprintf(stderr, "[INFO] 文件转写已取消\n");
+    (void)fprintf(stderr, (asr::ui::chinese() ? "[INFO] 文件转写已取消\n" : "[INFO] Transcription cancelled\n"));
     return 130;
 } catch (const std::exception& error) {
     (void)fprintf(stderr, "[ERROR] %s\n", error.what());

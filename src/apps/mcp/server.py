@@ -489,7 +489,9 @@ def _parse_options():
     parser = argparse.ArgumentParser(
         prog=command,
         description="Use --server URL for remote MCP. Bare serve accepts uploads. Local grants disable uploads.",
-        epilog=(f"Example: {command} --audio meeting.m4a" if command else None),
+        epilog=("Manage clients with asr-tool mcp install codex|claude [--audio FILE | --inbox DIR | --task ID], "
+                "asr-tool mcp status, or asr-tool mcp remove codex|claude." if entry == "mcp" else
+                f"Example: {command} --audio meeting.m4a" if command else None),
     )
     parser.add_argument("transcript", type=Path, nargs="*", help="CLI JSON or desktop .asr.json")
     parser.add_argument("--http", action="store_true",

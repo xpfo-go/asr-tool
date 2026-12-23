@@ -681,6 +681,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
         elif fingerprint(args.audio) != original_hash:
             raise ValueError("Recording changed during recognition")
     _store_draft(parser, args, output, progress)
+    if not benchmark and os.environ.get("ASR_VERBOSE") != "1":
+        return
     print(
         f"mlx_model_load_seconds={runtime.load_seconds:.3f} "
         f"mlx_inference_seconds={elapsed_seconds:.3f} "

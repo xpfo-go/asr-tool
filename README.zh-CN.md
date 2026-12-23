@@ -2,7 +2,13 @@
   <img src="docs/05-usage/assets/asr-tool.svg" alt="asr-tool" width="100%">
 </h1>
 
-<p align="center">多语言语音识别与实时听写，支持 macOS、Windows 和 Linux。</p>
+<p align="center"><strong>把会议录音转成文字，给视频配字幕，让 Agent 找到原话。</strong></p>
+
+<p align="center">
+  <a href="https://github.com/xpfo-go/asr-tool/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/xpfo-go/asr-tool?color=147b68"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-14648c"></a>
+  <a href="#benchmark"><img alt="MLX, CUDA and CPU" src="https://img.shields.io/badge/MLX%20%C2%B7%20CUDA%20%C2%B7%20CPU-202f45"></a>
+</p>
 
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
@@ -16,7 +22,37 @@
 
 ## About
 
-asr-tool 是一款基于 Qwen3-ASR 和 Whisper 的开源多语言语音识别工具。在普通笔记本上就能离线转写会议录音、生成视频字幕，也能用消费级 NVIDIA 显卡加速。部署到服务器后，命令行、脚本和 Agent 都能跨平台调用。
+asr-tool 支持 macOS、Windows 和 Linux。用笔记本就能离线转写多语言录音，也可以把 Qwen3-ASR 或 Whisper 部署在有消费级显卡的电脑上，供团队通过 HTTP 和 MCP 调用。
+
+[**M2 Pro** 处理 46 分 27 秒录音，用时 **4 分 31 秒** · **RTX 3060** 处理 308 秒普通话录音，用时 **10.66 秒**](#benchmark)
+
+> **问 Agent**　“项目评审改到了几点？把原话也给我。”
+>
+> **周五下午 3 点** · `00:00.000–00:02.720`<br>
+> “The project review has moved to Friday at 3 p.m.”
+
+<details>
+<summary>看同一段录音的字幕，或试试 Mac 听写</summary>
+
+下面是用合成语音在本机转写得到的两条字幕。
+
+```bash
+asr-tool meeting.wav -l auto -o meeting.srt
+```
+
+```srt
+1
+00:00:00,000 --> 00:00:02,720
+The project review has moved to Friday at 3 p.m.
+
+2
+00:00:02,720 --> 00:00:04,865
+Please send the slides to David by noon.
+```
+
+在 Mac 上打开 ASR 听写，点进邮件正文，按住右 Option 说“请在中午前把幻灯片发给 David”，松键后在光标处核对文字。
+
+</details>
 
 ## 功能
 
@@ -36,7 +72,7 @@ asr-tool 是一款基于 Qwen3-ASR 和 Whisper 的开源多语言语音识别工
 
 ### 1. 安装 Skill
 
-依赖 Git、Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
+安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。3.4.3 的 Skill 安装还需要 Git。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -69,6 +105,11 @@ tools/dev skill codex claude
 
 ### 2. 让 Agent 通过 MCP 调用
 
+[3.5.0 源码版](docs/05-usage/agents.md#一条命令注册-mcp)运行 `asr-tool mcp install codex --audio meeting.m4a` 即可共享单个文件。Claude Code 用户将 `codex` 换为 `claude`。
+
+<details>
+<summary>3.4.3 手动接入</summary>
+
 MCP 需要 CLI、uv 和 FFmpeg，Skill 可选。首次运行 `asr-tool mcp --help` 时，uv 会安装依赖。[Windows PowerShell 示例](docs/05-usage/platforms.md#powershell-接入-agent)
 
 ```bash
@@ -91,6 +132,8 @@ claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" m
 ```
 
 客户端自动启动和关闭本机 MCP 服务，查稿时接收所请求的文字或音频片段。[只读查稿、取消授权和工具参数](docs/05-usage/agents.md)
+
+</details>
 
 ### 3. 本机 CLI
 

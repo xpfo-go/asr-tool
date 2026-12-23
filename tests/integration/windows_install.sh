@@ -14,7 +14,7 @@ public="$HOME/.local/bin"
 private="$(binary_install_dir)"
 mkdir -p "$public"
 export PATH="$public:$PATH"
-download_file() { cp "$archive" "$2"; }
+download_asset() { cp "$archive" "$3"; }
 ensure_windows_user_path() {
   [[ "$1" == "$private" ]] || exit 1
 }
@@ -42,7 +42,7 @@ for cmd in (["asr-tool", "--version"], ["cmd.exe", "/d", "/c", "asr-tool --versi
     assert subprocess.check_output(cmd, timeout=30).decode().strip() == "asr-tool " + sys.argv[2]' "$private" "${version#v}"
 }
 check_entry
-( download_file() { die "Repeat install attempted a download"; }; install_or_update_binary "$version" )
+( download_asset() { die "Repeat install attempted a download"; }; install_or_update_binary "$version" )
 [[ "$before" == "$(digest)" ]]
 # Simulate an older installer with a shared executable, shim and marker.
 printf 'legacy' > "$public/asr-tool"

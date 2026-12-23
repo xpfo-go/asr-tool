@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import platform
@@ -121,12 +122,19 @@ def inspect_installation(profiles, keys, *, doctor):
             except (OSError, subprocess.TimeoutExpired):
                 runtime = "broken"
     actions = []
+    missing = [MODELS[key] for key, state in report["weights"].items() if not state["ready"]]
+    blockers = []
+    if any("repo" in model for model in missing) and not tools["uv"] and not importlib.util.find_spec("huggingface_hub"):
+        blockers.append("Install uv or huggingface_hub to download models.")
+    if any("url" in model for model in missing) and not tools["curl"]:
+        blockers.append("Install curl to download external models.")
+    if runtime == "missing" and not tools["uv"]:
+        blockers.append("Install uv for the MLX runtime.")
+    actions.extend(blockers)
     if runtime == "unsupported":
         actions.append("Choose native on this platform. MLX requires Apple Silicon.")
     if runtime == "broken":
         actions.append("Check the pinned MLX environment at " + str(mlx_runtime_path()))
-    if runtime == "missing" and not tools["uv"]:
-        actions.append("Install uv for the MLX runtime.")
     if report["space_shortfall"]:
         actions.append("Free space on the affected cache volume before downloading.")
     if runtime != "unsupported" and (report["missing_bytes"] or runtime == "missing"):
@@ -135,13 +143,11 @@ def inspect_installation(profiles, keys, *, doctor):
         actions.append("asr-tool models repair " + " ".join(profiles))
     if not (tools["ffmpeg"] and tools["ffprobe"]):
         actions.append("Install FFmpeg including ffprobe for media decoding and playback.")
-    report.update(profiles=profiles, offline=offline(), tools=tools, mlx=runtime, actions=actions,
+    report.update(profiles=profiles, blockers=blockers, offline=offline(), tools=tools, mlx=runtime, actions=actions,
                   needs_download=bool(report["missing_bytes"] or runtime == "missing"))
     if doctor:
         report["ready"] = not actions
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    if doctor and actions:
-        raise SystemExit(3)
+    return report
 
 
 def _install_models(cache, view, keys):
@@ -164,6 +170,9 @@ def _install_models(cache, view, keys):
 
 
 def main():
+    if sys.argv[1:2] == ["--cli"]:
+        from apps.cli.setup import main as setup
+        raise SystemExit(setup(sys.argv[2], sys.argv[3:], inspect_installation, required))
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["list", "status", "verify", "path", "clean", "download", "ensure",
                                             "doctor", "plan", "repair", "migrate"])
@@ -206,7 +215,11 @@ def main():
         profiles = list(MODELS)
     keys = required(profiles)
     if args.dry_run or args.action in ("plan", "doctor"):
-        return inspect_installation(profiles, keys, doctor=args.action == "doctor")
+        report = inspect_installation(profiles, keys, doctor=args.action == "doctor")
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if args.action == "doctor" and not report["ready"]:
+            raise SystemExit(3)
+        return
     if args.action in ("status", "verify"):
         missing = []
         for key in keys:

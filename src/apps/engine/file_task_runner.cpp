@@ -1,3 +1,4 @@
+#include "src/apps/engine/progress.hpp"
 #include "src/apps/engine/file_task_runner.hpp"
 #include "src/adapters/platform/worker_process.hpp"
 #include "src/adapters/platform/runtime_paths.hpp"
@@ -322,14 +323,16 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
 }
 
 int wait_for_worker(Worker pid, FileTaskStore& store, const std::string& id,
-                    const CancellationCheck& cancelled, const std::filesystem::path& progress_directory) {
+                    const CancellationCheck& cancelled, const std::filesystem::path& progress_directory, bool direct) {
+    const auto console = asr::ui::console_progress();
     std::optional<TranscriptionProgress> last_progress;
     const auto emit_progress = [&](const FileTask& task) {
         if (task.state != FileTaskState::Running || progress_directory.empty()) return;
         const auto current = read_progress(progress_directory);
         if (current && (!last_progress || current->phase != last_progress->phase ||
                         current->completed != last_progress->completed || current->total != last_progress->total)) {
-            print_status(task, current);
+            if (direct) console(*current);
+            else print_status(task, current);
             last_progress = current;
         }
     };
@@ -437,7 +440,7 @@ int execute(FileTaskStore& store, const std::filesystem::path& directory, const 
             auto args = worker_arguments(task, target, checkpoint);
             const auto status = args.empty() ? 3 :
                 wait_for_worker(start_transcriber(std::move(args), lease), store, id, cancelled,
-                stream_progress ? staging.path() : std::filesystem::path{});
+                (stream_progress || direct) ? staging.path() : std::filesystem::path{}, direct);
             if (cancelled() || status == 130) store.cancel(id);
             if (status == 0 && store.find(id).value().state == FileTaskState::Running) {
                 publish_draft(store, id, target);

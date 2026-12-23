@@ -1,5 +1,6 @@
 #pragma once
 
+#include "src/contracts/native/messages.hpp"
 #include <optional>
 #include <string>
 
@@ -46,7 +47,7 @@ struct FileOptions {
             (!bilingual && code != "auto" && code != "en" && code != "zh")))
             return "For Qwen use auto, zh or en without a prompt. zh-en requires --qwen.";
         if (!bilingual && code != "auto" && (code == "zh-en" || !supports_language(code.c_str())))
-            return "不支持的语言: " + code;
+            return (asr::ui::chinese() ? "不支持的语言: " : "Unsupported language: ") + code;
         return std::nullopt;
     }
 

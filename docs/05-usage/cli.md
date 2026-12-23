@@ -2,6 +2,12 @@
 
 [macOS 操作](macOS.md) · [模型](#模型) · [Agent](#agent-访问) · [实时转写](#实时转写) · [实时翻译](#实验性实时翻译)
 
+## 首次准备
+
+从 3.5.0 起，运行 `asr-tool setup --dry-run` 可预览设备、待下载的模型和剩余空间。`asr-tool setup` 准备文件转写，会议用 `asr-tool setup meeting`，听写用 `asr-tool setup dictation`。离线检查可用 `asr-tool setup --offline`。权重沿用 Hugging Face 共享缓存。
+
+`asr-tool doctor --human` 显示诊断和修复建议。脚本用 `--json`，未就绪时返回 3。终端语言跟随系统，可用 `ASR_UI_LANGUAGE=zh` 或 `en` 指定，录音语种由 `-l` 控制。
+
 ## 在服务器上转写
 
 远程转写需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。

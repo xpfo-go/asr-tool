@@ -184,7 +184,9 @@ def resolve(model, directory, stamps):
             raise RuntimeError(f"Insufficient space for {source} ({size} bytes)")
         print(f"Preparing {source} ({size / 1048576:.1f} MiB)", file=sys.stderr, flush=True)
         if "repo" in model:
-            for name in missing:
+            for index, name in enumerate(missing, 1):
+                print(f"[{index}/{len(missing)}] {name} ({model['files'][name][0] / 1048576:.1f} MiB)",
+                      file=sys.stderr, flush=True)
                 path = next(candidates(model, name))
                 hub_download(model["repo"], model["revision"], [name], force=path.exists())
         else:

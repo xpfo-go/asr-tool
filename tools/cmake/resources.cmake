@@ -1,7 +1,7 @@
 # Build the same runtime payload for CLI installs and both macOS apps.
 set(resources "${CMAKE_CURRENT_BINARY_DIR}/asr-resources")
 set(index "")
-set(scripts portable_qwen.py domains/models/portable.py agent.py apps/mcp/launch.sh modelctl.py live_translation.py
+set(scripts apps/cli/setup.py portable_qwen.py domains/models/portable.py agent.py apps/mcp/launch.sh modelctl.py live_translation.py
     adapters/translation/__init__.py adapters/translation/live_translation.py
     domains/translation/__init__.py domains/translation/delivery.py domains/translation/quality.py
     apps/__init__.py domains/__init__.py domains/transcripts/__init__.py

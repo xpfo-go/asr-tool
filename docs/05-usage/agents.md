@@ -12,7 +12,7 @@ Skill 告诉 Codex 或 Claude Code 如何调用本机 CLI 转写文件。macOS�
 
 Windows 下 Codex、Claude Code 和 Hermes 通过 PATH 访问同一份 CLI。升级到 3.4.3 的[独立安装目录](platforms.md#windows-安装和升级)后，重启客户端。如果 MCP 配置里写了可执行文件的完整路径，也要改成新路径。
 
-在仓库根目录先运行 `tools/dev build`。项目级安装只在当前仓库为选定客户端链接 [SKILL.md](../../SKILL.md)，源码更新后重开会话即可。
+在仓库根目录先运行 `tools/dev build`。项目级安装只在当前仓库为选定客户端链接 [SKILL.md](../../SKILL.md) 和[示例](skill/examples.md)，源码更新后重开会话即可。
 
 | 使用范围 | 命令 |
 | --- | --- |
@@ -30,6 +30,22 @@ bash install.sh --cli-only
 ```
 
 执行 `asr-tool --version` 确认当前终端使用的版本。若要使用源码构建的 MCP 或 HTTP 功能，先执行 `export PATH="$(tools/dev path):$PATH"`，再用 `asr-tool mcp --help` 检查环境。
+
+从 3.5.0 起，安装脚本共用一次 `asr-tool-skill.zip` 下载。新装 Skill 无需 Git。压缩包包含英文入口、[中文说明](skill/transcription.zh-CN.md)和使用示例。原先克隆的仓库在升级时会检查未提交的改动，并保留备份。手动编辑过的 Skill 需要先另存。
+
+重复执行安装命令可升级。3.5.0 的 `bash install.sh --uninstall` 按清单移除本次安装的 CLI 和 Skill，保留用户改动、旧版备份、模型和稿件。已注册的 MCP 先用下方命令移除。
+
+## 一条命令注册 MCP
+
+3.5.0 起可直接管理客户端。以下示例只共享一份录音。
+
+```bash
+asr-tool mcp install codex --audio meeting.m4a
+asr-tool mcp status
+asr-tool mcp remove codex
+```
+
+把 `codex` 换成 `claude` 即可在当前项目注册 Claude Code。Codex 使用用户级配置。可用 `--task TASK_ID` 共享已有任务，或用 `--inbox DIR` 共享目录中现有和后续添加的录音。省略授权参数会创建专用空目录并显示位置。修改范围时先移除再注册，关闭旧会话后重开客户端。
 
 ## 录音在客户端，模型在服务器
 
