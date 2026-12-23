@@ -447,7 +447,106 @@ backup_legacy_skill_dir() {
   printf '%s\n' "$backup_dir"
 }
 
-# Use the release checksum for both the CLI and the small, shared Skill download.
+# Reuse a previous bootstrap without changing the system Python installation.
+use_private_tools() {
+  local root="$HOME/.local/share/asr-tool/bootstrap" scripts=bin
+  if is_windows; then scripts=Scripts; fi
+  local dir
+  for dir in "$root/bin" "$root/python/$scripts"; do
+    if [[ -d "$dir" ]] && ! path_contains_dir "$dir"; then export PATH="$dir:$PATH"; fi
+  done
+}
+
+offline_install() {
+  local flag
+  for flag in "${ASR_OFFLINE:-}" "${HF_HUB_OFFLINE:-}" "${UV_OFFLINE:-}"; do
+    case "$(printf '%s' "$flag" | tr '[:lower:]' '[:upper:]')" in 1|TRUE|ON|YES) return 0 ;; esac
+  done
+  return 1
+}
+
+# Pinned official archives from github.com/astral-sh/uv/releases/tag/0.14.0.
+fetch_private_uv() (
+  local dest="$HOME/.local/share/asr-tool/bootstrap/bin" file hash tmp actual exe=uv
+  case "$(detect_os_arch)" in
+    "macOS arm64")
+      file=uv-aarch64-apple-darwin.tar.gz
+      hash=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1 ;;
+    "Linux x86_64")
+      file=uv-x86_64-unknown-linux-gnu.tar.gz
+      hash=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9 ;;
+    "Windows x86_64")
+      file=uv-x86_64-pc-windows-msvc.zip
+      hash=4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f
+      exe=uv.exe ;;
+    *) return 1 ;;
+  esac
+  mkdir -p "$dest" || return 1
+  tmp="$(mktemp -d "$dest/tmp.XXXXXX")" || return 1
+  trap 'rm -rf "$tmp"' EXIT
+  log "Downloading $file for asr-tool"
+  download_file "https://github.com/astral-sh/uv/releases/download/0.14.0/$file" "$tmp/$file" || return 1
+  cd "$tmp" || return 1
+  if command_exists sha256sum; then
+    actual="$(sha256sum "$file")" || return 1
+  else
+    actual="$(shasum -a 256 "$file")" || return 1
+  fi
+  [[ "${actual%% *}" == "$hash" ]] || { error "SHA-256 verification failed: $file"; return 1; }
+  if is_windows; then
+    "$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe" -xf "$file" "$exe" || return 1
+  else
+    tar -xzf "$file" --strip-components=1 "${file%.tar.gz}/uv" || return 1
+  fi
+  chmod +x "$exe" && mv "$exe" "$dest/$exe"
+)
+
+ensure_uv() {
+  if command_exists uv; then return 0; fi
+  if offline_install || ! fetch_private_uv; then
+    error 'Install uv and retry: https://docs.astral.sh/uv/getting-started/installation/'
+    return 1
+  fi
+  use_private_tools
+  if [[ -f "$(binary_release_marker)" ]]; then persist_bootstrap; fi
+  uv --version
+}
+
+python_ready() {
+  local python=python3
+  if is_windows; then python=python; fi
+  command_exists "$python" && installer_python -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null 2>/dev/null
+}
+
+ensure_python() {
+  use_private_tools
+  if python_ready; then return 0; fi
+  if offline_install; then die 'Offline install requires Python 3.11 or later.'; fi
+  ensure_uv || die 'Python 3.11+ or uv is required to install asr-tool.'
+  log 'Preparing a private Python 3.12 environment'
+  uv venv --no-project --python 3.12 "$HOME/.local/share/asr-tool/bootstrap/python" </dev/null ||
+    die 'Could not prepare Python. Install Python 3.11 or later and retry.'
+  use_private_tools
+  python_ready || die 'Could not start Python 3.11 or later.'
+}
+
+prepare_local_tools() {
+  local binary="$1"
+  if offline_install || [[ ! -s "$(binary_release_marker)" ]]; then return 0; fi
+  if ! command_exists uv; then
+    local need
+    need="$("$binary" setup --dry-run --json | installer_python -c 'import json,sys; print(any("Install uv" in reason for reason in json.load(sys.stdin)["blockers"]))')" ||
+      { error 'Could not check local dependencies. Run asr-tool doctor.'; return 1; }
+    if [[ "$need" == True ]]; then
+      ensure_uv || return 1
+    elif [[ "$(normalized_os)" != macOS ]] && "$binary" models plan portable 2>/dev/null |
+        installer_python -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["runtime_ready"] is False else 1)' 2>/dev/null; then
+      ensure_uv || return 1
+    fi
+  fi
+  ensure_ffmpeg
+}
+
 installer_python() {
   if is_windows; then python -I -X utf8 -B "$@"; else python3 -I -X utf8 -B "$@"; fi
 }
@@ -649,9 +748,12 @@ PY
 link_cli() {
   local link="$HOME/.local/bin/asr-tool" target="$(binary_install_dir)/asr-tool"
   mkdir -p "$HOME/.local/bin"
+  local launcher="$HOME/.local/share/asr-tool/bootstrap/asr-tool"
   if [[ -L "$link" ]]; then
-    [[ "$(readlink "$link")" == "$target" ]] || die "Unrelated link at $link"
-    return 0
+    case "$(readlink "$link")" in
+      "$target"|"$launcher") return 0 ;;
+      *) die "Unrelated link at $link" ;;
+    esac
   fi
   if [[ -e "$link" ]]; then
     [[ -f "$link" && -f "$HOME/.local/bin/.asr-tool-release" ]] || die "Move the existing $link aside first"
@@ -659,6 +761,27 @@ link_cli() {
     mv "$link" "$(mktemp -d "$HOME/.local/share/asr-tool/backups/cli.XXXXXX")/asr-tool"
   fi
   ln -s "$target" "$link"
+}
+
+# The released binary starts Python by name. Only asr-tool needs this PATH.
+persist_bootstrap() {
+  local root="$HOME/.local/share/asr-tool/bootstrap" link="$HOME/.local/bin/asr-tool" tmp
+  [[ -x "$root/bin/uv" || -x "$root/python/bin/python3" || -x "$root/python/Scripts/python.exe" ]] || return 0
+  if is_windows; then
+    if [[ -d "$root/bin" ]]; then ensure_windows_user_path "$root/bin"; fi
+    if [[ -d "$root/python/Scripts" ]]; then ensure_windows_user_path "$root/python/Scripts"; fi
+    return 0
+  fi
+  # During Python bootstrap the CLI link has not been installed yet.
+  [[ -L "$link" && "$(readlink "$link")" == "$(binary_install_dir)/asr-tool" ]] || return 0
+  tmp="$(mktemp "$root/launcher.XXXXXX")" || return 1
+  cat > "$tmp" <<'SH'
+#!/bin/sh
+base="$HOME/.local/share/asr-tool"
+export PATH="$base/bootstrap/python/bin:$base/bootstrap/bin:$PATH"
+exec "$base/cli/asr-tool" "$@"
+SH
+  chmod 755 "$tmp" && mv "$tmp" "$root/asr-tool" && ln -sfn "$root/asr-tool" "$link"
 }
 
 uninstall_cli() {
@@ -698,7 +821,8 @@ for folder in dict.fromkeys([cli, *skills]):
             folder.rmdir()
     else:
         print("Preserved user files:", *kept)
-    if folder == cli and link.is_symlink() and link.readlink() == cli / "asr-tool" and not link.exists():
+    if (folder == cli and link.is_symlink() and not (cli / "asr-tool").exists()
+            and link.readlink() in (cli / "asr-tool", cli.parent / "bootstrap/asr-tool")):
         link.unlink()
 print("Uninstall complete. Recordings, transcripts, model caches and backups retained.")
 PY
@@ -790,8 +914,8 @@ install_ffmpeg_windows() {
 
 ensure_ffmpeg() {
   local os_name arch_name
-  if command_exists ffmpeg; then
-    log 'ffmpeg already installed'
+  if command_exists ffmpeg && command_exists ffprobe; then
+    log 'FFmpeg and ffprobe already installed'
     return
   fi
 
@@ -812,10 +936,10 @@ ensure_ffmpeg() {
       ;;
   esac
 
-  if command_exists ffmpeg; then
+  if command_exists ffmpeg && command_exists ffprobe; then
     log 'ffmpeg is ready'
   else
-    warn 'Continuing without ffmpeg. Install it manually before transcribing audio.'
+    warn 'Install FFmpeg including ffprobe before local transcription.'
   fi
 }
 
@@ -879,6 +1003,11 @@ selected_skill_targets() {
 
 prepare_install_models() {
   local binary="$1" mode="$2" tag="$3" input output
+  if [[ "$mode" == remote ]]; then
+    ensure_uv || return 3
+    echo 'Remote client ready. Set ASR_SERVER or use --server to select your server.'
+    return 0
+  fi
   if [[ "$tag" == v3.4.* ]]; then
     if [[ "$mode" == now ]]; then
       local profile=portable
@@ -898,6 +1027,7 @@ prepare_install_models() {
     input="$(prompt_input_path)"
     output="$(prompt_output_path)"
     if [[ -n "$input" && -n "$output" && ( -t 1 || -n "${ASR_TOOL_PROMPT_OUTPUT:-}" ) ]]; then
+      prepare_local_tools "$binary" || return 3
       # With curl | bash, stdin contains the installer, not the user's reply.
       "$binary" setup --ask < "$input" > "$output" && return 0
       error "CLI installed. Retry model setup with asr-tool setup."
@@ -905,12 +1035,13 @@ prepare_install_models() {
     fi
   fi
   if [[ "$mode" == now ]]; then
+    prepare_local_tools "$binary" || return 3
     "$binary" setup || {
       error "CLI installed. Retry model setup with asr-tool setup."
       return 3
     }
   else
-    echo '  Missing models will download on first use. To prepare them now, run asr-tool setup.'
+    echo 'Skipped local setup. To prepare local transcription, rerun with --download-models.'
   fi
 }
 
@@ -920,18 +1051,25 @@ main() {
   for option in "$@"; do
     case "$option" in
       --help|-h)
-        echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only] [--download-models | --skip-models]'
+        echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only] [--download-models | --skip-models | --remote-only]'
         echo 'First interactive install asks whether to download the default transcription models.'
         echo 'Press Enter to defer. Upgrades and unattended installs defer unless --download-models is set.'
+        echo '--skip-models skips local setup. --remote-only prepares the remote CLI client without FFmpeg or models.'
         echo 'Run bash install.sh --uninstall to remove the CLI and Skills.'
         return 0 ;;
       --uninstall)
         [[ $# -eq 1 ]] || die "Use --uninstall on its own."
+        use_private_tools
+        python_ready || die "Uninstall requires Python 3.11 or later."
         uninstall_cli
         return ;;
-      --download-models|--skip-models)
+      --download-models|--skip-models|--remote-only)
         [[ "$models" == auto ]] || die "Choose one model download option."
-        if [[ "$option" == --download-models ]]; then models=now; else models=skip; fi ;;
+        case "$option" in
+          --download-models) models=now ;;
+          --remote-only) models=remote ;;
+          --skip-models) models=skip ;;
+        esac ;;
       --codex|--claude|--both|--cli-only)
         [[ -z "$client" ]] || die "Use --both for Codex and Claude Code."
         client="$option" ;;
@@ -949,34 +1087,24 @@ main() {
     [[ -n "$target_entry" ]] || continue
     targets+=("$target_entry")
   done <<< "$prompt_output"
-  if is_windows; then
-    command_exists python || die 'Python 3 is required for model preparation'
-  else
-    command_exists python3 || die 'Python 3 is required for model preparation'
-  fi
-  installer_python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' ||
-    die 'Python 3.11 or later is required. Check your Python installation.'
-  command_exists uv || log 'Install uv for automatic Hugging Face downloads and macOS MLX runtime setup.'
+  detect_os_arch >/dev/null
+  ensure_python
   if ! is_windows; then ensure_path_configuration; fi
-  ensure_ffmpeg
 
   binary="$(binary_install_dir)/$(release_binary_name "$(normalized_os)")"
+  if [[ "$models" == auto && -n "${ASR_SERVER:-}" ]]; then models=remote; fi
   if [[ "$models" == auto && -f "$binary" ]]; then models=skip; fi
   install_or_update_binary "$latest_tag"
   if ! is_windows; then link_cli; fi
   install_skills "$latest_tag" ${targets[@]+"${targets[@]}"}
   if is_windows; then ensure_path_configuration; fi
+  persist_bootstrap
 
   printf '\nCLI installed.\n'
   printf '  Skills installed: %d\n' "${#targets[@]}"
   printf '  Shared binary: %s\n' "$binary"
   printf '  Hugging Face Hub: %s\n' "$(hub_cache_dir)"
   printf '  Other sources and legacy models: %s\n' "$(model_cache_dir)"
-  if command_exists uv && command_exists ffmpeg && command_exists ffprobe; then
-    printf '  Dependencies: uv, FFmpeg and ffprobe found.\n'
-  else
-    warn 'Setup incomplete. Install uv and FFmpeg (including ffprobe) before first use.'
-  fi
   printf 'Open a new terminal or source your shell rc file if the PATH change is not visible yet.\n'
   prepare_install_models "$binary" "$models" "$latest_tag"
 }

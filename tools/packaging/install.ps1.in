@@ -4,11 +4,12 @@ param(
     [ValidateSet("CLI","Codex","Claude","Both")][string]$Client = "CLI",
     [switch]$DownloadModels,
     [switch]$SkipModels,
+    [switch]$RemoteOnly,
     [switch]$Uninstall
 )
 $ErrorActionPreference = "Stop"
-if (($DownloadModels -and $SkipModels) -or ($Uninstall -and ($DownloadModels -or $SkipModels))) {
-    throw "Choose only one of -DownloadModels, -SkipModels and -Uninstall."
+if (@(@($DownloadModels, $SkipModels, $RemoteOnly, $Uninstall) | Where-Object { $_ }).Count -gt 1) {
+    throw "Choose only one of -DownloadModels, -SkipModels, -RemoteOnly and -Uninstall."
 }
 $tag = '@TAG@'
 $base = "https://github.com/xpfo-go/asr-tool/releases/download/$tag"
@@ -18,8 +19,86 @@ $claude = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Pat
 $codex = Join-Path $codex "skills/asr-tool"
 $claude = Join-Path $claude "skills/asr-tool"
 if (![Environment]::Is64BitOperatingSystem) { throw "Requires 64-bit Windows" }
-python -I -c "import sys; sys.exit(sys.version_info < (3, 11))"
-if ($LASTEXITCODE -ne 0) { throw "Install Python 3.11 or newer" }
+$bootstrap = Join-Path $HOME ".local/share/asr-tool/bootstrap"
+$privatePython = Join-Path $bootstrap "python/Scripts/python.exe"
+$privateUv = Join-Path $bootstrap "bin/uv.exe"
+$offline = @($env:ASR_OFFLINE, $env:HF_HUB_OFFLINE, $env:UV_OFFLINE) -match '^(1|true|on|yes)$'
+
+function Set-AsrPath {
+    $paths = @($cli)
+    foreach ($tool in @($privatePython, $privateUv)) {
+        if (Test-Path -LiteralPath $tool -PathType Leaf) { $paths += Split-Path $tool }
+    }
+    [Environment]::SetEnvironmentVariable("Path", (($paths + $rest) -join ";"), "User")
+    $env:Path = ($paths -join ";") + ";" + $processPath
+}
+
+function Get-AsrUv {
+    if (Test-Path -LiteralPath $privateUv -PathType Leaf) { return $privateUv }
+    $existing = Get-Command uv.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($existing) { return $existing.Source }
+    if ($offline) { throw "Offline install requires an existing uv executable." }
+    $temp = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+    try {
+        $archive = Join-Path $temp.FullName 'uv.zip'
+        $url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip"
+        Write-Host "Downloading uv for asr-tool."
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f') {
+            throw "Download verification failed for uv."
+        }
+        Expand-Archive -LiteralPath $archive -DestinationPath $temp.FullName
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path $privateUv)
+        Move-Item -LiteralPath (Join-Path $temp.FullName 'uv.exe') -Destination $privateUv
+        return $privateUv
+    } finally {
+        Remove-Item -LiteralPath $temp.FullName -Recurse -Force
+    }
+}
+
+function Get-AsrPython {
+    $system = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue
+    foreach ($candidate in @($privatePython, $system.Source)) {
+        if (!$candidate -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        if ($candidate -like '*\Microsoft\WindowsApps\python.exe' -and !(Get-Item -LiteralPath $candidate).Length) { continue }
+        & $candidate -I -c "import sys; sys.exit(sys.version_info < (3, 11))"
+        if ($LASTEXITCODE -eq 0) { return $candidate }
+    }
+    if ($Uninstall -or $offline) { throw "Python 3.11 or newer is required." }
+    $uv = Get-AsrUv
+    & $uv venv --no-project --python 3.12 (Join-Path $bootstrap "python") | Out-Host
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $privatePython)) {
+        throw "Could not prepare a private Python environment. Install Python 3.11 or newer and retry."
+    }
+    return $privatePython
+}
+
+function Initialize-AsrLocalTools {
+    if ($offline) { return }
+    if (!(Test-Path -LiteralPath $privateUv) -and !(Get-Command uv.exe -ErrorAction SilentlyContinue)) {
+        $plan = & $binary setup --dry-run --json | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or !$plan) { throw "Run asr-tool doctor to check local dependencies." }
+        $needsUv = $plan.blockers -like "Install uv*"
+        if (!$needsUv) {
+            $portable = & $binary models plan portable 2>$null
+            if ($LASTEXITCODE -eq 0) { $needsUv = !($portable | ConvertFrom-Json).runtime_ready }
+        }
+        if ($needsUv) {
+            $null = Get-AsrUv
+            Set-AsrPath
+        }
+    }
+    if ((Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -and (Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) { return }
+    if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+        winget.exe install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements
+        $env:Path += ";" + [Environment]::GetEnvironmentVariable('Path', 'User')
+    }
+    if (!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {
+        throw "CLI installed. Install FFmpeg including ffprobe, reopen the terminal and run asr-tool setup."
+    }
+}
+
+$installerPython = Get-AsrPython
 
 function Get-AsrPackage($Name, $Hash) {
     $path = Join-Path $work $Name
@@ -30,7 +109,7 @@ function Get-AsrPackage($Name, $Hash) {
     return $path
 }
 function Invoke-AsrInstaller([string]$Code, [string[]]$Arguments) {
-    $Code | python -I -X utf8 -B - @Arguments
+    $Code | & $installerPython -I -X utf8 -B - @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Could not update asr-tool. Close running instances and check the error above." }
 }
 $payload = @'
@@ -43,7 +122,9 @@ $remove = @'
 @UNINSTALL_CLI@
 '@
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$rest = @($userPath -split ";" | Where-Object { $_ -and $_ -ne $cli })
+$processPath = $env:Path
+$managed = @($cli, (Split-Path $privatePython), (Split-Path $privateUv))
+$rest = @($userPath -split ";" | Where-Object { $_ -and $_ -notin $managed })
 if ($Uninstall) {
     Invoke-AsrInstaller $remove @($cli, (Join-Path $HOME ".local/bin/asr-tool"), $codex, $claude)
     if (!(Test-Path -LiteralPath $cli)) {
@@ -58,8 +139,7 @@ try {
     $archive = Get-AsrPackage "asr-tool-windows-x86_64.zip" '@CLI_SHA@'
     if ($Client -ne "CLI") { $skills = Get-AsrPackage "asr-tool-skill.zip" '@SKILL_SHA@' }
     Invoke-AsrInstaller $payload @($archive, $cli, $tag)
-    [Environment]::SetEnvironmentVariable("Path", ((@($cli) + $rest) -join ";"), "User")
-    $env:Path = "$cli;$env:Path"
+    Set-AsrPath
     if ($Client -in @("Codex","Both")) { Invoke-AsrInstaller $skill @($skills, $codex, $tag) }
     if ($Client -in @("Claude","Both")) { Invoke-AsrInstaller $skill @($skills, $claude, $tag) }
     Write-Host "Installed asr-tool $tag."
@@ -67,14 +147,22 @@ try {
     Remove-Item -LiteralPath $work.FullName -Recurse -Force
 }
 
+if ($RemoteOnly -or ($env:ASR_SERVER -and !$DownloadModels -and !$SkipModels)) {
+    $null = Get-AsrUv
+    Set-AsrPath
+    Write-Host "Remote client ready. Set ASR_SERVER or use --server to select your server."
+    return
+}
 if ($DownloadModels) {
+    Initialize-AsrLocalTools
     & $binary setup
 } elseif ($firstInstall -and !$SkipModels -and !$env:CI -and $env:ASR_TOOL_ASSUME_YES -ne "1" -and
           [Environment]::UserInteractive -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected -and
           !([Environment]::GetCommandLineArgs() -match '^-(NonI|NonInteractive)$')) {
+    Initialize-AsrLocalTools
     & $binary setup --ask
 } else {
-    Write-Host "Missing models will download on first use. To prepare them now, run asr-tool setup."
+    Write-Host "Skipped local setup. To prepare local transcription, rerun with -DownloadModels."
     return
 }
 if ($LASTEXITCODE -ne 0) {
