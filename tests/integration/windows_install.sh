@@ -57,4 +57,6 @@ install_or_update_binary "$version"
 check_entry
 [[ "$before" == "$(digest)" ]]
 [[ "$(cat "$(binary_release_marker)")" == "$version" ]]
+# Keep failed runs for inspection. A successful run owns only this mktemp directory.
+rm -r -- "$fixture"
 echo "Windows private installation, repeat, failed upgrade and migration passed"
