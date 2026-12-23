@@ -112,7 +112,11 @@ async def check_proxy(binary, base, env, audio, success):
 
 
 async def check_open_service(binary, env, store, source, protected_id):
-    sys.path.insert(0, str(binary.parent / "asr-resources"))
+    resources = binary.parent / "asr-resources"
+    if not resources.is_dir():
+        # Multi-config CMake builds put the executable in Release/ below the resource root.
+        resources = binary.parent.parent / "asr-resources"
+    sys.path.insert(0, str(resources))
     from adapters.remote.sdk import Client
 
     env = dict(env, HF_HUB_CACHE=str(store.parent / "empty-hub"),
