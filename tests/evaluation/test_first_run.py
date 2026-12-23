@@ -43,6 +43,25 @@ class FirstRun(unittest.TestCase):
                     self.assertTrue(report["offline"])
                 self.assertFalse((path / "empty").exists())
 
+    def test_ask_only_downloads_on_confirmation(self):
+        report = dict(ready=False, needs_download=True, blockers=[], offline=False, space_shortfall=False,
+                      tools=dict(ffmpeg=True, ffprobe=True), mlx="missing", missing_bytes=1200000000,
+                      weights={"qwen": dict(ready=False, source="org/Qwen3-ASR-1.7B")})
+        for reply in ("", "n", "unknown", "Y", "yes", "是", None):
+            with self.subTest(reply=reply), patch.dict(os.environ, ASR_UI_LANGUAGE="en"), \
+                    patch("builtins.input", return_value=reply, side_effect=EOFError if reply is None else None), \
+                    redirect_stdout(StringIO()) as output:
+                self.assertEqual(setup.confirm_download(report), reply in ("Y", "yes", "是"))
+                self.assertIn("Qwen3-ASR-1.7B", output.getvalue())
+                self.assertIn("1.20 GB", output.getvalue())
+                self.assertIn("runtime", output.getvalue())
+
+    def test_ready_or_blocked_does_not_prompt(self):
+        with patch("builtins.input") as ask, patch.object(setup, "show"), redirect_stdout(StringIO()):
+            self.assertFalse(setup.confirm_download({"ready": True}))
+            self.assertFalse(setup.confirm_download({"ready": False, "blockers": ["missing uv"]}))
+            ask.assert_not_called()
+
     def test_default_profiles_fit_the_selected_platform(self):
         self.assertEqual(setup.profiles_for("asr", [], True), (["transcription"], None))
         self.assertEqual(setup.profiles_for("asr", ["meeting"], False), (["native-meeting"], None))

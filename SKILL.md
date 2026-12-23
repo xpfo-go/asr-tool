@@ -50,7 +50,7 @@ Qwen defaults to Mandarin. Avoid inferring the recording language from the user'
 
 ## Recovery and live input
 
-- Installing the Skill and CLI does not fetch models. Local transcription downloads missing files unless offline. For remote transcription, the server handles model preparation.
+- The 3.9.0 installer offers to download models. Defer by default unless the user requests preparation. Local transcription downloads missing files unless offline. For remote transcription, the server handles model preparation.
 - On a failed task, read `reason` and `hint` from `file_task_status` or `asr-tool task status TASK_ID` (3.8.0+). Check `asr-tool doctor --json` and `asr-tool models path` on the machine running inference. If you have no access to that machine, report the task ID and reason. Never disable offline mode or clear caches on your own.
 - For `model_download_failed`, check connectivity to the model source. Once restored, retry once with `retry_file_task` or `asr-tool task retry TASK_ID` and track the new ID. Report persistent failures. For `offline_cache_miss`, respect the offline setting and report what is missing.
 - Use `asr-tool task list` and `asr-tool task status TASK_ID` before retrying. Use `task resume TASK_ID --progress` after interruption or `task cancel TASK_ID` to cancel. Record the new ID after retry. For `incomplete_audio`, obtain a complete source. If export fails after success, export the same task again.

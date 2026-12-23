@@ -139,7 +139,7 @@ claude mcp remove --scope local asr
 
 ## 模型下载失败时
 
-安装 Skill 和 CLI 不会下载 Qwen3-ASR。转写时，运行模型的电脑会检查缓存并自动补齐缺少的文件。想提前下载可以运行 `asr-tool setup`。
+3.9.0 首次安装时可以[选择现在下载](install.md#安装时下载模型)。如果跳过，转写时会自动下载缺少的文件。用远程服务时由服务器下载。
 
 3.8.0 的文件任务失败后，Agent 可以通过 `file_task_status` 或 `asr-tool task status TASK_ID` 读取 `error_code`、`reason` 和 `hint`。例如，`model_download_failed` 表示下载失败，`offline_cache_miss` 表示离线时缺少可用的模型或运行环境。完整列表见[模型排查](cli.md#排查下载失败)。
 

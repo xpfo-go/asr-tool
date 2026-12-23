@@ -2,7 +2,7 @@
 
 [3.4.3 版本说明](../releases/v3.4.3.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
 
-## 源码版 3.8.0
+## 源码版 3.9.0
 
 [产品迭代和验收记录](product.md)按版本列出变化。公开下载仍为 3.4.3。
 
@@ -11,6 +11,7 @@
 - [3.6.0](../releases/v3.6.0.md) 提供历史、搜索、回听、多格式导出和批处理。
 - [3.7.0](../releases/v3.7.0.md) 提供模型选择、测速、服务预热、Python 客户端和 Compose 部署。
 - [3.8.0](../releases/v3.8.0.md) 支持按需启用 HTTP 和 MCP 访问令牌，Agent 可以查看模型下载失败的原因。
+- [3.9.0](../releases/v3.9.0.md) 首次安装时可以查看下载量，选择立即下载模型或留到首次转写。
 
 ## 3.4.3
 

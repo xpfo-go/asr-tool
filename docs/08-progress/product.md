@@ -60,3 +60,12 @@ Windows 原生安装脚本已加入 CI。NVIDIA 配置在本机检查了构建�
 [安装回归](../../tests/acceptance/first_run.py)用空缓存和本地安装包安装 CLI、Codex 和 Claude Code Skill，确认没有写入模型。接入已有缓存后完成出稿和卸载。[服务回归](../../tests/acceptance/resident_service.py)覆盖缺模型、恢复缓存、重启和重试。无令牌的 WebSocket 也用同一段合成音频跑到了 `run_end`。
 
 Linux ARM64 CPU 容器断网启动后，两种模式的 Compose 健康检查都通过。无令牌请求在共享模式返回 200，启用鉴权后返回 401。
+
+## 3.9.0 · 首次安装时选择下载模型
+
+- [x] [安装脚本](../05-usage/install.md#安装时下载模型)会先显示模型名称和还需下载的大小。回车跳过，输入 `y` 准备本机默认文件转写模型。升级和无人值守安装默认跳过。
+- [x] Bash 和 PowerShell 支持显式下载或跳过。下载失败后保留 CLI 和 Skill，可以单独运行 `asr-tool setup`。
+
+Mac 上用临时用户目录、3.9.0 本地安装包和终端管道验证。空缓存下选中了 Qwen3-ASR 1.7B 和对齐模型，待下载权重共 3.74 GB。回车后没有写入模型。用本机已有权重模拟下载源，选择下载后通过离线校验。模拟下载失败时返回 3，恢复下载源后单独执行 `asr-tool setup` 成功。另用[安装回归](../../tests/acceptance/first_run.py)验证了安装、转写和卸载。
+
+本机通过 30 项 CTest、541 项 Python 测试、Bash 安装测试和文档检查。Windows 端验证了 PowerShell 脚本生成，实机测试见 [Windows CI 用例](../../tests/integration/windows_install.ps1)。

@@ -27,6 +27,9 @@ class Channels(unittest.TestCase):
             self.assertIn(windows, script)
             self.assertIn(channels.checksum(dest / "asr-tool-skill.zip"), script)
             self.assertNotRegex(script, r"@[A-Z_]+@")
+            self.assertIn("[switch]$DownloadModels", script)
+            self.assertIn("[switch]$SkipModels", script)
+            self.assertIn("& $binary setup --ask", script)
             self.assertIn(channels.checksum(dest / "asr-tool-macos-arm64.zip"), (dest / "asr-tool.rb").read_text())
             self.assertEqual(len(list(dest.glob("*.whl"))), len(channels.PLATFORMS) + 1)
             for wheel in dest.glob("*.whl"):

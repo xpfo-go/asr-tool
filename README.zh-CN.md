@@ -70,13 +70,15 @@ Please send the slides to David by noon.
 
 [Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-在另一台电脑上转写) · [macOS App](#5-macos-app)
 
-安装脚本下载公开版 3.4.3。[3.8.0 源码版](docs/04-testing/development.md)还可以[整批转写、搜索原话](docs/05-usage/library.md)、[用自己的录音测速](docs/05-usage/cli.md#选模型和测速)，或[让服务预热模型，用 Python 取回字幕](docs/05-usage/http.md#模型预热和-python-客户端)。
+安装脚本下载公开版 3.4.3。[3.9.0 源码版](docs/04-testing/development.md)还可以[整批转写、搜索原话](docs/05-usage/library.md)、[用自己的录音测速](docs/05-usage/cli.md#选模型和测速)，或[让服务预热模型，用 Python 取回字幕](docs/05-usage/http.md#模型预热和-python-客户端)。
 
 ### 1. 安装 Skill
 
 安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。3.4.3 的 Skill 安装还需要 Git。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
 
-**安装 Skill 或 CLI 时不会下载任何语音模型，包括 Qwen3-ASR。** 第一次转写时，asr-tool 会先在 Hugging Face 缓存里找模型。已有的文件直接用，缺的会自动下载。如果你把录音交给服务器转写，模型就下载到服务器上。
+**模型可以现在下，也可以用到时再下。** [3.9.0 安装脚本](docs/05-usage/install.md#安装时下载模型)第一次安装时会列出缺少的模型和下载量。输入 `y` 立即下载，直接回车就留到第一次转写。
+
+下面的公开版 3.4.3 安装时不下载模型，包括 Qwen3-ASR。转写时会先查 Hugging Face 缓存，只下载缺少的文件。用远程服务时，模型由服务器下载。
 
 <details>
 <summary>想把模型放到 D 盘或其他目录？安装前可以先改这里</summary>
@@ -198,7 +200,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. 在另一台电脑上转写
 
-在工作站上用 [3.8.0 源码版](docs/04-testing/development.md)启动服务，需安装 uv 和 FFmpeg。[3.4.3 部署说明](docs/05-usage/http.md#可选的访问令牌)
+在工作站上用 [3.9.0 源码版](docs/04-testing/development.md)启动服务，需安装 uv 和 FFmpeg。[3.4.3 部署说明](docs/05-usage/http.md#可选的访问令牌)
 
 ```bash
 asr-tool serve
@@ -227,7 +229,7 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ```bash
 tools/dev package
-open "build/releases/v3.8.0/ASR 文件转写.app"
+open "build/releases/v3.9.0/ASR 文件转写.app"
 ```
 
 </details>

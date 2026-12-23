@@ -2,9 +2,14 @@
 [CmdletBinding()]
 param(
     [ValidateSet("CLI","Codex","Claude","Both")][string]$Client = "CLI",
+    [switch]$DownloadModels,
+    [switch]$SkipModels,
     [switch]$Uninstall
 )
 $ErrorActionPreference = "Stop"
+if (($DownloadModels -and $SkipModels) -or ($Uninstall -and ($DownloadModels -or $SkipModels))) {
+    throw "Choose only one of -DownloadModels, -SkipModels and -Uninstall."
+}
 $tag = '@TAG@'
 $base = "https://github.com/xpfo-go/asr-tool/releases/download/$tag"
 $cli = Join-Path $HOME ".local/share/asr-tool/cli"
@@ -46,6 +51,8 @@ if ($Uninstall) {
     }
     return
 }
+$binary = Join-Path $cli "asr-tool.exe"
+$firstInstall = !(Test-Path -LiteralPath $binary -PathType Leaf)
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
 try {
     $archive = Get-AsrPackage "asr-tool-windows-x86_64.zip" '@CLI_SHA@'
@@ -55,7 +62,21 @@ try {
     $env:Path = "$cli;$env:Path"
     if ($Client -in @("Codex","Both")) { Invoke-AsrInstaller $skill @($skills, $codex, $tag) }
     if ($Client -in @("Claude","Both")) { Invoke-AsrInstaller $skill @($skills, $claude, $tag) }
-    Write-Host "Installed asr-tool $tag. Run asr-tool doctor and asr-tool setup."
+    Write-Host "Installed asr-tool $tag."
 } finally {
     Remove-Item -LiteralPath $work.FullName -Recurse -Force
+}
+
+if ($DownloadModels) {
+    & $binary setup
+} elseif ($firstInstall -and !$SkipModels -and !$env:CI -and $env:ASR_TOOL_ASSUME_YES -ne "1" -and
+          [Environment]::UserInteractive -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected -and
+          !([Environment]::GetCommandLineArgs() -match '^-(NonI|NonInteractive)$')) {
+    & $binary setup --ask
+} else {
+    Write-Host "Missing models will download on first use. To prepare them now, run asr-tool setup."
+    return
+}
+if ($LASTEXITCODE -ne 0) {
+    throw "CLI installed. Retry model setup with asr-tool setup."
 }

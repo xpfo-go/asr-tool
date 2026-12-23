@@ -93,7 +93,7 @@ asr-tool video.mov -f srt -o subtitles.srt
 
 - `asr-tool` 不存在：检查可执行文件所在目录是否已加入 `PATH`。可使用正式版安装脚本安装 CLI。
 - `FFmpeg 未安装`：提示用户安装 `ffmpeg`。
-- 安装不下载模型。转写时缺少模型会自动下载。失败后从任务状态读取 `reason` 和 `hint`，在运行模型的电脑上用 `asr-tool doctor --json` 检查依赖和空间，用 `asr-tool models path` 确认缓存位置。
+- 安装时可以选择提前下载模型。转写时会自动补齐缺少的文件。失败后从任务状态读取 `reason` 和 `hint`，在运行模型的电脑上用 `asr-tool doctor --json` 检查依赖和空间，用 `asr-tool models path` 确认缓存位置。
 - 网络恢复后可重试一次，保留新任务 ID。不要自行关闭离线模式、删除缓存或更换服务。
 - 缺少说话人模型时仍可转写，但需向用户说明结果没有说话人标签。
 - 原生 Whisper 转写保留原始和音量增强后的两路 PCM，内存约每小时 440MiB；临时 WAV 约每小时 220MiB，此外还需要推理内存。磁盘空间不足时检查临时目录。

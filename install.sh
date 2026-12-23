@@ -296,7 +296,7 @@ prompt_for_targets() {
     return 0
   fi
 
-  if [[ "${ASR_TOOL_ASSUME_YES:-0}" == "1" ]]; then
+  if [[ "${ASR_TOOL_ASSUME_YES:-0}" == "1" || -n "${CI:-}" ]]; then
     printf '%s\n' "${detected[@]}"
     return
   fi
@@ -875,23 +875,74 @@ selected_skill_targets() {
   esac
 }
 
-main() {
-  local latest_tag prompt_output target_entry
-  if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-    echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only | --uninstall]'
-    echo 'Install the published CLI plus selected Skills. No options opens the interactive selector.'
-    return 0
+prepare_install_models() {
+  local binary="$1" mode="$2" tag="$3" input output
+  if [[ "$tag" == v3.4.* ]]; then
+    if [[ "$mode" == now ]]; then
+      local profile=portable
+      if [[ "$(normalized_os)" == macOS ]]; then profile=transcription; fi
+      "$binary" models download "$profile" || {
+        error "CLI installed. Retry with asr-tool models download $profile."
+        return 3
+      }
+    else
+      echo '  Missing models will download when you transcribe a file.'
+    fi
+    return
   fi
-  [[ $# -le 1 ]] || die "Use --both for Codex and Claude Code."
-  local -a targets=()
 
-  if [[ "${1:-}" == --uninstall ]]; then uninstall_cli; return; fi
+  if [[ "$mode" == auto && "$tag" != v3.[5-8].* && -z "${CI:-}" &&
+        "${ASR_TOOL_ASSUME_YES:-0}" != 1 ]]; then
+    input="$(prompt_input_path)"
+    output="$(prompt_output_path)"
+    if [[ -n "$input" && -n "$output" && ( -t 1 || -n "${ASR_TOOL_PROMPT_OUTPUT:-}" ) ]]; then
+      # With curl | bash, stdin contains the installer, not the user's reply.
+      "$binary" setup --ask < "$input" > "$output" && return 0
+      error "CLI installed. Retry model setup with asr-tool setup."
+      return 3
+    fi
+  fi
+  if [[ "$mode" == now ]]; then
+    "$binary" setup || {
+      error "CLI installed. Retry model setup with asr-tool setup."
+      return 3
+    }
+  else
+    echo '  Missing models will download on first use. To prepare them now, run asr-tool setup.'
+  fi
+}
+
+main() {
+  local latest_tag prompt_output target_entry binary client="" models=auto option
+  local -a targets=()
+  for option in "$@"; do
+    case "$option" in
+      --help|-h)
+        echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only] [--download-models | --skip-models]'
+        echo 'First interactive install asks whether to download the default transcription models.'
+        echo 'Press Enter to defer. Upgrades and unattended installs defer unless --download-models is set.'
+        echo 'Run bash install.sh --uninstall to remove the CLI and Skills.'
+        return 0 ;;
+      --uninstall)
+        [[ $# -eq 1 ]] || die "Use --uninstall on its own."
+        uninstall_cli
+        return ;;
+      --download-models|--skip-models)
+        [[ "$models" == auto ]] || die "Choose one model download option."
+        if [[ "$option" == --download-models ]]; then models=now; else models=skip; fi ;;
+      --codex|--claude|--both|--cli-only)
+        [[ -z "$client" ]] || die "Use --both for Codex and Claude Code."
+        client="$option" ;;
+      *) die "Unknown option: $option. Run bash install.sh --help." ;;
+    esac
+  done
+
   command_exists curl || die 'curl is required to download release assets'
 
   latest_tag="$(resolve_latest_release_tag)"
   log "Latest release: $latest_tag"
 
-  prompt_output="$(selected_skill_targets "${1:-}")"
+  prompt_output="$(selected_skill_targets "$client")"
   while IFS= read -r target_entry; do
     [[ -n "$target_entry" ]] || continue
     targets+=("$target_entry")
@@ -907,6 +958,8 @@ main() {
   if ! is_windows; then ensure_path_configuration; fi
   ensure_ffmpeg
 
+  binary="$(binary_install_dir)/$(release_binary_name "$(normalized_os)")"
+  if [[ "$models" == auto && -f "$binary" ]]; then models=skip; fi
   install_or_update_binary "$latest_tag"
   if ! is_windows; then link_cli; fi
   install_skills "$latest_tag" ${targets[@]+"${targets[@]}"}
@@ -914,7 +967,7 @@ main() {
 
   printf '\nCLI installed.\n'
   printf '  Skills installed: %d\n' "${#targets[@]}"
-  printf '  Shared binary: %s\n' "$(binary_install_dir)/$(release_binary_name "$(normalized_os)")"
+  printf '  Shared binary: %s\n' "$binary"
   printf '  Hugging Face Hub: %s\n' "$(hub_cache_dir)"
   printf '  Other sources and legacy models: %s\n' "$(model_cache_dir)"
   if command_exists uv && command_exists ffmpeg && command_exists ffprobe; then
@@ -922,13 +975,8 @@ main() {
   else
     warn 'Setup incomplete. Install uv and FFmpeg (including ffprobe) before first use.'
   fi
-  echo '  No models downloaded. Transcribing a file will fetch any missing models.'
-  if [[ "$latest_tag" == v3.4.* ]]; then
-    echo '  Run asr-tool doctor to check models.'
-  else
-    echo '  Run asr-tool doctor to check models or asr-tool setup to prepare transcription.'
-  fi
   printf 'Open a new terminal or source your shell rc file if the PATH change is not visible yet.\n'
+  prepare_install_models "$binary" "$models" "$latest_tag"
 }
 
 if [[ -z "${ASR_TOOL_INSTALL_SOURCE_ONLY:-}" ]]; then

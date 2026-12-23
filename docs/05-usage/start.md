@@ -13,7 +13,9 @@ asr-tool --version
 
 Choose `--codex`, `--claude` or `--cli-only` for a smaller install. Run the same command to upgrade. Restart the client after changing a Skill. Use `bash install.sh --uninstall` with the 3.5.0 installer to remove managed files. Local edits, model caches, task history and recordings stay in place.
 
-The installer skips all models, including Qwen3-ASR. The first transcription checks the cache and downloads missing files. [Choose a cache folder](../../README.md#1-install-the-skill) before you start. Use `asr-tool setup` to download in advance.
+[Choose a cache folder](../../README.md#1-install-the-skill) before installing. The 3.9.0 installer shows how much it needs to download for local transcription. Type `y` to download now or press Enter to defer until you transcribe a file. Upgrades and unattended installs skip this prompt.
+
+With the 3.9.0 scripts, use `bash install.sh --both --download-models` or `.\install.ps1 -Client Both -DownloadModels` to prepare models immediately. To skip the download, use `--skip-models` or `-SkipModels`. If the download fails, the CLI and Skills stay installed. Retry with `asr-tool setup`.
 
 ## Local CLI
 
@@ -52,7 +54,7 @@ Substitute `claude` for a project-local Claude Code registration. Codex stores t
 
 ## HTTP
 
-Start the 3.8.0 source build on the machine running the models. For 3.4.3, follow the [token setup instructions](http.md#可选的访问令牌).
+Start the 3.9.0 source build on the machine running the models. For 3.4.3, follow the [token setup instructions](http.md#可选的访问令牌).
 
 ```bash
 asr-tool serve
@@ -106,7 +108,7 @@ asr-tool serve --quality fast --keep-alive 10m --prewarm
 
 ## Python client
 
-Install the standalone 3.8.0 client wheel with `python -m pip install ./asr_tool_client-3.8.0-py3-none-any.whl`. Use HTTPS for a remote host or forward the port over SSH.
+Install the standalone 3.9.0 client wheel with `python -m pip install ./asr_tool_client-3.9.0-py3-none-any.whl`. Use HTTPS for a remote host or forward the port over SSH.
 
 ```python
 import asyncio

@@ -28,6 +28,17 @@ try {
             if (!(Test-Path (Join-Path $client 'skills/asr-tool/SKILL.md'))) { throw 'Missing Skill' }
         }
     }
+    $env:ASR_OFFLINE = "1"
+    $env:HF_HUB_CACHE = Join-Path $workRoot "empty-hub"
+    $env:XDG_CACHE_HOME = Join-Path $workRoot "empty-cache"
+    & $install -Client Both -SkipModels
+    try {
+        & $install -Client Both -DownloadModels
+        throw "Setup unexpectedly succeeded with an empty offline cache"
+    } catch {
+        if ($_.Exception.Message -notlike "*Retry model setup*") { throw }
+    }
+    if ((& $cli --version) -ne "asr-tool $Version") { throw "Failed setup removed the CLI" }
     & $install -Uninstall
     if (Test-Path $cli) { throw 'Uninstall left the managed executable behind' }
     foreach ($client in @($env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR)) {

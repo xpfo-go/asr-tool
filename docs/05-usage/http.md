@@ -2,7 +2,7 @@
 
 [快速开始](../../README.zh-CN.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
 
-以下示例使用 3.8.0 源码版。工作站安装 asr-tool、uv 和 FFmpeg，笔记本用 curl 就能上传录音并取回稿件。使用 3.4.3 时先[配置访问令牌](#可选的访问令牌)。
+以下示例使用 3.9.0 源码版。工作站安装 asr-tool、uv 和 FFmpeg，笔记本用 curl 就能上传录音并取回稿件。使用 3.4.3 时先[配置访问令牌](#可选的访问令牌)。
 
 ## 上传文件
 
@@ -41,7 +41,7 @@ asr-tool serve --quality fast --keep-alive 10m --prewarm
 
 `GET /v1/health` 返回服务状态、推理是否繁忙、待处理任务数和模型预热状态。`GET /openapi.json` 返回接口定义。
 
-从[渠道产物](install.md#生成渠道文件)中取客户端 wheel，用 Python 3.11 或以上版本运行 `python -m pip install ./asr_tool_client-3.8.0-py3-none-any.whl`。客户端只依赖 HTTPX。示例通过本机端口或 SSH 隧道提交一段录音。
+从[渠道产物](install.md#生成渠道文件)中取客户端 wheel，用 Python 3.11 或以上版本运行 `python -m pip install ./asr_tool_client-3.9.0-py3-none-any.whl`。客户端只依赖 HTTPX。示例通过本机端口或 SSH 隧道提交一段录音。
 
 ```python
 import asyncio

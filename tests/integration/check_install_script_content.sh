@@ -19,6 +19,7 @@ assert_eq() {
   exit 1
 }
 
+unset CI ASR_TOOL_ASSUME_YES
 ASR_TOOL_INSTALL_SOURCE_ONLY=1 source "$script_path"
 ASR_TOOL_INSTALL_SOURCE_ONLY=1 bash < "$script_path" >/dev/null
 
@@ -34,7 +35,7 @@ if (selected_skill_targets --unknown) 2>/dev/null; then exit 1; fi
   link_cli() { :; }
   install_or_update_binary() { echo 'CLI installed'; }
   install_or_update_skill() { echo 'Unexpected skill'; exit 1; }
-  main --cli-only
+  main --cli-only --skip-models
 ) | grep 'CLI installed' >/dev/null
 
 stdin_home="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-stdin-home.XXXXXX")"
@@ -100,6 +101,39 @@ assert_eq "1" "${#interactive_targets[@]}"
 assert_eq "OpenClaw|$temp_home/.openclaw/skills" "${interactive_targets[0]}"
 grep -F 'Detected skill roots (default: all)' "$prompt_output_file" >/dev/null
 grep -F 'Use Up/Down to move, Space to toggle, a to toggle all, Enter to confirm.' "$prompt_output_file" >/dev/null
+(
+  export HOME="$temp_home/first install"
+  export ASR_TOOL_PROMPT_INPUT="$prompt_input_file" ASR_TOOL_PROMPT_OUTPUT="$prompt_output_file"
+  export ASR_TOOL_TEST_OS=Darwin
+  resolve_latest_release_tag() { echo v3.9.0; }
+  ensure_path_configuration() { :; }
+  ensure_ffmpeg() { :; }
+  link_cli() { :; }
+  install_or_update_binary() {
+    mkdir -p "$(binary_install_dir)"
+    cat > "$(binary_install_dir)/asr-tool" <<'SH'
+#!/bin/bash
+echo "$*" >> "$HOME/calls"
+exit "${TEST_SETUP_EXIT:-0}"
+SH
+    chmod +x "$(binary_install_dir)/asr-tool"
+  }
+  main --cli-only >/dev/null
+  assert_eq "setup --ask" "$(cat "$HOME/calls")"
+  main --cli-only >/dev/null
+  main --skip-models --cli-only >/dev/null
+  assert_eq "setup --ask" "$(cat "$HOME/calls")"
+  main --cli-only --download-models >/dev/null
+  assert_eq $'setup --ask\nsetup' "$(cat "$HOME/calls")"
+  if (main --download-models --skip-models) >/dev/null 2>&1; then exit 1; fi
+  if (main --uninstall --download-models) >/dev/null 2>&1; then exit 1; fi
+  TEST_SETUP_EXIT=3 main --download-models --cli-only >"$HOME/log" 2>&1 && exit 1
+  grep -F 'Retry model setup with asr-tool setup' "$HOME/log" >/dev/null
+  [[ -x "$(binary_install_dir)/asr-tool" ]]
+  rm "$(binary_install_dir)/asr-tool"
+  CI=true main --cli-only >/dev/null
+  assert_eq "3" "$(wc -l < "$HOME/calls" | tr -d ' ')"
+)
 rm -f "$prompt_input_file" "$prompt_output_file"
 
 pty_capture_file="$(mktemp "${TMPDIR:-/tmp}/asr-tool-pty-capture.XXXXXX")"

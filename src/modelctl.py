@@ -106,6 +106,8 @@ def resource_view():
 
 def inspect_installation(profiles, keys, *, doctor):
     report = inventory({key: MODELS[key] for key in keys})
+    for key, weight in report["weights"].items():
+        weight["source"] = MODELS[key].get("repo") or MODELS[key]["url"]
     tools = {name: bool(shutil.which(name)) for name in ("uv", "ffmpeg", "ffprobe", "curl")}
     runtime = "not_required"
     if set(keys) & {"qwen", "live-qwen", "cohere-2-q8"}:
