@@ -1,4 +1,6 @@
 find_package(Threads REQUIRED)
+# Tests compile product sources too. Use UTF-8 even on a GBK Windows host.
+add_compile_options($<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME portable_qwen COMMAND "${Python3_EXECUTABLE}" -B

@@ -165,6 +165,24 @@ target_include_directories(${ASR_TARGET_NAME} PUBLIC
 )
 
 target_link_libraries(${ASR_TARGET_NAME} PUBLIC whisper asr_sherpa)
+if(WIN32 AND ASR_ENABLE_CUDA)
+    # ggml loads this plugin dynamically. Keep driver DLLs on the host, so the
+    # same zip can still start on a machine without an NVIDIA driver.
+    find_package(CUDAToolkit REQUIRED)
+    set(asr_cuda_runtime "")
+    foreach(component cudart cublas cublasLt)
+        file(GLOB runtime "${CUDAToolkit_BIN_DIR}/${component}64_*.dll")
+        if(NOT runtime)
+            message(FATAL_ERROR "Missing ${component} runtime in ${CUDAToolkit_BIN_DIR}")
+        endif()
+        list(APPEND asr_cuda_runtime ${runtime})
+    endforeach()
+    add_custom_command(TARGET ${ASR_TARGET_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${asr_cuda_runtime}
+                "$<TARGET_FILE_DIR:${ASR_TARGET_NAME}>"
+        COMMAND_EXPAND_LISTS VERBATIM)
+    install(FILES ${asr_cuda_runtime} DESTINATION bin)
+endif()
 if(ASR_SHERPA_RUNTIME)
     add_custom_command(TARGET ${ASR_TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ASR_SHERPA_RUNTIME}
@@ -218,6 +236,13 @@ target_compile_definitions(${ASR_TARGET_NAME} PRIVATE ASR_VERSION="${ASR_APP_VER
 
 # 安装目标
 install(TARGETS ${ASR_TARGET_NAME} RUNTIME DESTINATION bin)
+if(MSVC)
+    # ONNX Runtime initializes before main(), even for --version. An older
+    # system VC runtime can prevent both applications from starting.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
+    include(InstallRequiredSystemLibraries)
+    set(ASR_PACKAGE_MSVC_RUNTIME ON CACHE INTERNAL "Package the app-local VC runtime")
+endif()
 install(FILES docs/06-licensing/THIRD_PARTY_NOTICES.txt DESTINATION bin)
 
 if(APPLE)

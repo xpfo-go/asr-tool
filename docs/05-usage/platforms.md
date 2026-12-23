@@ -33,6 +33,24 @@ asr-tool task run datasets/meeting.wav --qwen -l zh --progress
 - `models plan portable` 显示选中的权重大小，不含 Python 环境。模型放在[共享缓存](cli.md#模型)。离线前运行 `models download portable`，中英复核另需 `models download stream`。离线运行时设置 `ASR_OFFLINE=1`。
 - Transformers 输出的段落时间取自识别窗口，回听以整窗为单位。Mac 的词级对齐、`--qwen-meeting` 和 `--review` 依赖 MLX。
 
+### Windows 上的 Whisper CUDA 构建
+
+3.4.1 的 Windows ZIP 只带 Whisper CPU 后端。若连 `--version` 都以 `0xc0000142` 退出，先检查 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。本机的 14.34 无法初始化 ONNX Runtime，使用应用目录内的 14.44 后可以启动。
+
+准备 Visual Studio 2022 的 C++ 桌面工具、Windows SDK 和 CUDA Toolkit，在 x64 开发者 PowerShell 里运行。以下命令使用本机显卡的计算能力，换显卡时应重新选择目标架构。
+
+```powershell
+cmake -S . -B build/cache/windows-cuda -G "Visual Studio 17 2022" -A x64 -DASR_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native
+cmake --build build/cache/windows-cuda --config Release --parallel 4
+python tools/packaging/package-cli.py build/cache/windows-cuda build/releases/cuda
+Expand-Archive build/releases/cuda/asr-tool-windows-x86_64.zip build/releases/whisper-test
+$asr = (Resolve-Path build/releases/whisper-test/asr-tool.exe).Path
+& $asr hardware
+& $asr .\meeting.wav --whisper --no-speakers --whisper-device cuda -o .\cuda.json
+```
+
+完整解压并保留 `ggml-cuda.dll`、cudart、cuBLAS 和 cuBLASLt。驱动由操作系统提供。检查日志中的 `whisper_backend_init_gpu: using CUDA0 backend` 和 JSON 的 `decoding_settings.selected_backend`。没有可用 GPU 时用 `--whisper-device auto` 回退 CPU。强制选择 CUDA 时会报告失败。Qwen 使用独立的 PyTorch 环境。
+
 ## Linux 服务
 
 Ubuntu 24.04 上安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再构建 CPU 版本。需要 Python 3.12、SQLite 3.38 以上和 OpenSSL。
