@@ -2,7 +2,7 @@
 
 [快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
 
-工作站安装 asr-tool、uv 和 FFmpeg，笔记本用 curl 就能上传录音并取回稿件。使用 3.4.3 时先[配置访问令牌](#可选的访问令牌)。
+在工作站上[安装 asr-tool](install.md)，笔记本用 curl 就能上传录音并取回稿件。
 
 ## 上传文件
 
@@ -41,7 +41,7 @@ asr-tool serve --quality fast --keep-alive 10m --prewarm
 
 `GET /v1/health` 返回服务状态、推理是否繁忙、待处理任务数和模型预热状态。`GET /openapi.json` 返回接口定义。
 
-从[渠道产物](install.md#生成渠道文件)中取客户端 wheel，用 Python 3.11 或以上版本运行 `python -m pip install ./asr_tool_client-3.9.0-py3-none-any.whl`。客户端只依赖 HTTPX。示例通过本机端口或 SSH 隧道提交一段录音。
+从[渠道产物](install.md#生成渠道文件)中取客户端 wheel，用 Python 3.11 或以上版本运行 `python -m pip install ./asr_tool_client-3.10.0-py3-none-any.whl`。客户端只依赖 HTTPX。示例通过本机端口或 SSH 隧道提交一段录音。
 
 ```python
 import asyncio
@@ -184,14 +184,14 @@ claude mcp add --scope local --transport http asr-http http://127.0.0.1:8765/mcp
 
 ## 可选的访问令牌
 
-3.8.0 默认不要求令牌。能连接到同一上传服务的客户端可以查看和删除彼此的任务。需要区分用户时，在启动前设置 `ASR_HTTP_TOKEN`。3.4.3 必须设置这个变量。
+默认无需令牌，连接到同一服务的客户端可以查看和删除彼此的任务。要限制访问，请在启动前设置 `ASR_HTTP_TOKEN`。
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 asr-tool serve
 ```
 
-令牌至少 32 个可打印 ASCII 字符，不含空格。3.8.0 也可用 `asr-tool serve --init-token` 生成令牌。通过安全渠道将它交给客户端，在客户端设置同值的 `ASR_TOKEN`。
+令牌至少 32 个可打印 ASCII 字符，不含空格。也可用 `asr-tool serve --init-token` 生成令牌。通过安全渠道将它交给客户端，在客户端设置同值的 `ASR_TOKEN`。
 
 - CLI 和远程 stdio MCP 读取 `ASR_TOKEN`。Codex 在 `[mcp_servers.asr-remote]` 下加 `env_vars = ["ASR_TOKEN"]`，Claude Code 从启动它的终端继承变量。
 - curl 请求加 `-H "Authorization: Bearer $ASR_TOKEN"`。WebSocket 握手使用同一请求头。Python 客户端传 `Client(base, token)`。Docker 直接运行时加 `-e ASR_HTTP_TOKEN`，Compose 自动读取该变量。

@@ -2,7 +2,7 @@
 
 ## 使用 3.10.0 安装脚本
 
-在项目根目录执行 `bash install.sh`。脚本下载当前发布版，自动识别已有的 Agent 配置目录。没有检测到 Agent 时只装 CLI。Windows 可以使用 Git Bash。PowerShell 脚本由打包工具生成。
+从 GitHub 下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 或 [install.ps1](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1)，在下载目录任选一条命令。脚本会自动识别已有的 Agent 配置目录。没有检测到 Agent 时只装 CLI。
 
 | 用途 | Bash | PowerShell |
 | --- | --- | --- |
@@ -15,31 +15,24 @@
 
 提前准备会下载默认文件转写所需的模型和推理环境，准备 MCP 和 HTTP 依赖，再用临时生成的两秒音频跑一次离线推理。安装器检查结果文件和推理设备，不读取用户录音。选择 CUDA 后验证失败会返回非零状态。检查驱动和显存后重试，或显式设置 `ASR_QWEN_DEVICE=cpu`。翻译、其他识别模型等可选功能在使用时单独准备。
 
-## 使用 3.9.0 发布包
+## 其他安装渠道
 
 安装包只带程序和运行脚本，模型放在共享缓存。从 [GitHub Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 下载对应平台的文件。
 
 | 使用环境 | 安装方式 |
 | --- | --- |
 | macOS 桌面 | 打开 `asr-desktop-macos-arm64.dmg`，将需要的应用拖入 Applications。菜单里的「检查更新」按需查询 GitHub，下载后退出应用再替换。 |
-| Bash | 下载 `install.sh`，运行 `bash install.sh --both` 安装 CLI 和两个 Skill。仅安装命令行用 `--cli-only`。 |
-| Windows PowerShell | 安装 Python 3.11 或更高版本、FFmpeg 和 uv，运行 `.\install.ps1 -Client Both`。只装 CLI 时省略参数。 |
-| winget | 下载 `xpfo-go.asr-tool.yaml`，用 `winget install --manifest .\\xpfo-go.asr-tool.yaml` 安装。需要启用本地清单支持。 |
+| winget | 下载 `xpfo-go.asr-tool.yaml`，用 `winget install --manifest .\xpfo-go.asr-tool.yaml` 安装。需要启用本地清单支持。 |
 | Homebrew | 见 [Homebrew](#homebrew)。 |
-| uv 或 pipx | 下载对应系统和架构的 wheel。在下载目录运行 `uv tool install ./asr_tool-3.9.0-py3-none-macosx_15_0_arm64.whl`，或将 `uv tool install` 替换成 `pipx install`。 |
+| uv 或 pipx | 下载对应系统和架构的 wheel。在下载目录运行 `uv tool install ./asr_tool-3.10.0-py3-none-macosx_15_0_arm64.whl`，或将 `uv tool install` 替换成 `pipx install`。 |
 
 ## 安装时下载模型
 
-3.9.0 的 Bash 和 PowerShell 脚本在首次交互安装时检查本机缓存。还缺模型时，终端会列出名称和下载量。输入 `y` 立即下载，直接回车就等到第一次转写。模型和运行环境已经齐全时会跳过这一步。想更换缓存位置，请在安装前[设置缓存目录](../../README.md#1-安装-skill)。
+默认安装和升级都不会下载模型。想把模型放到其他磁盘，请先[设置缓存目录](../../README.md#1-安装-skill)。首次安装 Skill 后重启 Agent 会话。
 
-| 选择 | Bash | Windows PowerShell |
-| --- | --- | --- |
-| 现在下载 | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
-| 稍后下载 | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+`--download-models` 和 `-DownloadModels` 可以与只装 CLI 或指定客户端的选项组合。要在本机核对下载量，运行 `asr-tool setup --dry-run`。下载中断后可重新执行安装命令，复用已经缓存的文件。其他用途见[会议和听写模型](cli.md#首次准备)。
 
-这两组选项也适用于只装 CLI 或只选一个 Skill。升级和无人值守安装默认跳过下载。选了立即下载，脚本会调用新安装的 `asr-tool setup`，按本机配置准备文件转写所需的模型和运行环境。模型大小不含 Python 依赖。
-
-下载失败时脚本返回非零状态，已经装好的 CLI 和 Skill 可以继续用。解决问题后运行 `asr-tool setup` 即可重试。要提前准备会议或听写模型，见[首次准备](cli.md#首次准备)。首次安装 Skill 后重启 Agent 会话。
+## 升级和卸载
 
 升级时运行新版脚本。Bash 脚本可迁移未修改的 Git 版 Skill。PowerShell 只替换带受管标记的 Skill，旧仓库可先移到客户端技能目录外保留。卸载前先[移除 MCP 注册](agents.md#一条命令注册-mcp)，随后运行 `bash install.sh --uninstall` 或 `.\install.ps1 -Uninstall`。包管理器安装的程序通过原包管理器卸载。
 

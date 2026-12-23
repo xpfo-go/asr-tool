@@ -74,6 +74,8 @@ Mac 上用临时用户目录、3.9.0 本地安装包和终端管道验证。空�
 
 - 默认安装不再询问下载选项。脚本自动识别已有 Agent，按需准备 Python、uv、FFmpeg 和 ffprobe。
 - `--remote-only` 跳过本机模型和媒体工具。`--download-models` 额外准备本地推理环境和服务依赖，离线转写两秒测试音频。选中 CUDA 时检查实际推理设备、运行库和生成次数。
-- 在 Apple Silicon 上用隔离用户目录验证安装、升级、卸载和离线转写。Docker CPU 服务通过启动、健康检查和离线重启。PowerShell 用替代包验证安装流程，CUDA 选择和回退用模拟结果测试。
+- 在 Apple Silicon 上用隔离用户目录验证安装、升级、卸载和离线转写。Docker CPU 服务通过启动、健康检查和离线重启。CUDA 选择和回退用模拟结果测试。
+
+[发布构建](https://github.com/xpfo-go/asr-tool/actions/runs/51379485860)中，Linux、Windows 和通用检查通过。Windows 用本次构建的安装包验证了 Git Bash 和 PowerShell 安装。macOS 云端有 3 项文件任务测试超时。用同一标签在本机重新构建后，30 项 CTest、158 项 Swift 测试、Agent 传输和远程转写测试全部通过。
 
 [版本说明](../releases/v3.10.0.md)

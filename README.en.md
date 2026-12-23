@@ -45,19 +45,21 @@ On macOS, Windows, and Linux, you can run Qwen3-ASR or Whisper locally or host a
 
 ### 1. Install the Skill
 
-The [installer in this repository](install.sh) detects Codex, Claude Code, Hermes and other agents. They share one CLI. The installer supplies missing Python, uv and FFmpeg tools. You don’t need Git.
+The installer detects Codex, Claude Code, Hermes and other agents, installs their Skills and sets up one shared CLI. It supplies Python, uv and FFmpeg if needed.
 
-The download links below point to GitHub Releases. **The 3.9.0 installer still requires Python 3.11+**. For local transcription with that release, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg with ffprobe. On Linux ARM64, use [Docker](docs/05-usage/platforms.md#docker-部署).
+By default, models download when you first transcribe a file locally. For offline use, choose **Install and download models now**. The installer prepares the default model and runtime, then transcribes two seconds of test audio offline. It reuses files in your Hugging Face cache.
 
 <details>
 <summary>Choose a cache folder before installing</summary>
 
-On Windows, run these commands in PowerShell to put the Hugging Face cache and other caches in the AI folder on drive D. Restart Git Bash and your agent afterward.
+On Windows, run these commands in PowerShell to put the Hugging Face cache and other caches in the AI folder on drive D. Install from the same window. Restart any agents or Git Bash sessions that are already open.
 
 ```powershell
 $root = Join-Path (Get-PSDrive D).Root 'AI'
-setx HF_HOME "$root\huggingface"
-setx XDG_CACHE_HOME "$root\cache"
+$env:HF_HOME = "$root\huggingface"
+$env:XDG_CACHE_HOME = "$root\cache"
+setx HF_HOME $env:HF_HOME
+setx XDG_CACHE_HOME $env:XDG_CACHE_HOME
 ```
 
 On macOS and Linux, open a terminal in the folder you want to use. These settings apply to that shell and programs you start from it.
@@ -89,21 +91,13 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1 | iex
 ```
 
-The 3.9.0 PowerShell installer installs just the CLI by default. To include both Codex and Claude Code Skills and download the models, run this instead.
+**Install and download models now**
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1))) -Client Both -DownloadModels
+& ([scriptblock]::Create((irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1))) -DownloadModels
 ```
 
-**From a source checkout**, choose one command at the repository root. No build is required.
-
-```bash
-bash install.sh                    # Fetch models on first use
-bash install.sh --download-models  # Download now and test offline with two seconds of audio
-bash install.sh --remote-only      # Connect to a server without local models or FFmpeg
-```
-
-Add `--cli-only` to skip Skills. Qwen3-ASR reuses the Hugging Face cache. On Windows and Linux, the installer prefers CUDA for Qwen when the driver and available memory allow it. The offline test checks which device ran inference.
+For a remote client, use [`--remote-only` or `-RemoteOnly`](docs/05-usage/start.md#install-or-upgrade) to skip local models and FFmpeg. On Linux ARM64, use [Docker](docs/05-usage/platforms.md#docker-部署).
 
 Open a new terminal and run `asr-tool --version`. [Windows installation and upgrades](docs/05-usage/platforms.md#windows-安装和升级)
 
@@ -197,7 +191,7 @@ When upgrading, preview the [offline migration](docs/05-usage/cli.md#迁移旧�
 
 ### 4. Remote transcription
 
-Install asr-tool, uv, and FFmpeg on the computer that will run the models. Start the server there.
+Install asr-tool on the computer that will run the models, then start the server.
 
 ```bash
 asr-tool serve

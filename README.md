@@ -44,19 +44,21 @@ asr-tool 可以将音频和视频文件中的语音转成文字，也能实时�
 
 ### 1. 安装 Skill
 
-仓库里的 [install.sh](install.sh) 会自动识别 Codex、Claude Code、Hermes 等客户端，共用一份 CLI。安装时会补齐缺少的 Python、uv 和 FFmpeg，不需要 Git。
+安装脚本会给检测到的 Codex、Claude Code、Hermes 等客户端安装 Skill。所有客户端共用一份 CLI。缺少 Python、uv 或 FFmpeg 时，脚本会自动补齐。
 
-下面的下载链接指向 GitHub 发布版。**3.9.0 的安装脚本仍需 Python 3.11+**，本机转写请先装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 FFmpeg（含 ffprobe）。Linux ARM64 可用 [Docker](docs/05-usage/platforms.md#docker-部署)。
+默认安装时不下载模型。第一次在本机转写时，程序会先查 Hugging Face 缓存，缺什么就自动下载什么。想提前备好模型，运行下面的「安装并立即下载模型」命令。脚本会准备好默认模型和运行环境，再用两秒测试音频验证离线转写。
 
 <details>
 <summary>安装前更改模型缓存目录（例如 Windows 的 D 盘）</summary>
 
-在 Windows 上，打开 PowerShell，运行以下命令把 Hugging Face 等应用的缓存放到 D 盘的 AI 文件夹。设置后重启 Git Bash 和 Agent。
+在 Windows 上，打开 PowerShell，运行以下命令把 Hugging Face 等应用的缓存放到 D 盘的 AI 文件夹。接着在同一个窗口安装。已经打开的 Agent 或 Git Bash 需要重启。
 
 ```powershell
 $root = Join-Path (Get-PSDrive D).Root 'AI'
-setx HF_HOME "$root\huggingface"
-setx XDG_CACHE_HOME "$root\cache"
+$env:HF_HOME = "$root\huggingface"
+$env:XDG_CACHE_HOME = "$root\cache"
+setx HF_HOME $env:HF_HOME
+setx XDG_CACHE_HOME $env:XDG_CACHE_HOME
 ```
 
 在 macOS 或 Linux 上，进入存放模型的目录，运行以下命令。设置只对当前终端及从中启动的程序生效。
@@ -88,23 +90,13 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1 | iex
 ```
 
-3.9.0 的 PowerShell 脚本默认只装 CLI。要同时安装 Codex 和 Claude Code 的 Skill 并下载模型，运行下面这条命令。
+**安装并立即下载模型**
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1))) -Client Both -DownloadModels
+& ([scriptblock]::Create((irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1))) -DownloadModels
 ```
 
-**从源码目录安装**
-
-在仓库根目录任选一条命令。脚本会下载已编译的 CLI。
-
-```bash
-bash install.sh                    # 首次转写时再下载模型
-bash install.sh --download-models  # 现在下载，用两秒测试音频验证离线转写
-bash install.sh --remote-only      # 只连服务器，跳过本机模型和 FFmpeg
-```
-
-只装命令行可加 `--cli-only`。Qwen3-ASR 复用 Hugging Face 共享缓存。Windows 和 Linux 上，显存和驱动满足要求时，安装器会优先为 Qwen 准备 CUDA 运行库，并在离线测试中核对实际推理设备。
+只连远程服务器时，用 [`--remote-only` 或 `-RemoteOnly`](docs/05-usage/install.md#使用-3100-安装脚本)，跳过本机模型和 FFmpeg。Linux ARM64 可用 [Docker](docs/05-usage/platforms.md#docker-部署)。
 
 重开终端，运行 `asr-tool --version` 查看版本。[Windows 安装与升级](docs/05-usage/platforms.md#windows-安装和升级)
 
@@ -198,7 +190,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. 在另一台电脑上转写
 
-在运行模型的电脑上安装 asr-tool、uv 和 FFmpeg，然后启动服务。
+在运行模型的电脑上安装 asr-tool，然后启动服务。
 
 ```bash
 asr-tool serve
