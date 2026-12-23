@@ -17,6 +17,26 @@ def parse(*args):
 
 
 class PlanTests(unittest.TestCase):
+    def test_transformers_matrix_uses_product_cli_and_checks_device(self):
+        _, variants, _ = parse("compare", "--models", "qwen-0.6b,qwen-1.7b",
+                               "--devices", "cuda,cpu", "--language", "en")
+        self.assertEqual([v.label for v in variants], [
+            "qwen-0.6b-cuda-en", "qwen-0.6b-cpu-en", "qwen-1.7b-cuda-en", "qwen-1.7b-cpu-en"])
+        runner = Backend(variants[0], Path("cli"), Path("model"), "qwen-0.6b")
+        self.assertEqual(runner.command(["cli", "audio.wav", "-o", "out.json"]),
+                         ["cli", "audio.wav", "--qwen", "-l", "en", "-o", "out.json"])
+        env = runner.environment()
+        self.assertEqual((env["ASR_QWEN_DEVICE"], env["ASR_QWEN_SIZE"]), ("cuda", "0.6b"))
+        settings = dict(engine="qwen-transformers", selected_backend="cuda", language="English",
+                        window_seconds=60, window_policy="fixed_nonoverlapping", temperature=0)
+        runner.validate(dict(settings=settings, decoding_settings=settings))
+        settings["selected_backend"] = "cpu"
+        with self.assertRaises(ValueError):
+            runner.validate(dict(settings=settings, decoding_settings=settings))
+        for option in (["--devices", "metal"], ["--window-seconds", "30"]):
+            with self.assertRaises(ValueError):
+                parse("run", "--model", "qwen-0.6b", *option)
+
     def test_resume_ignores_free_memory_but_rejects_a_different_device(self):
         spec, variants, adapters = parse("run", "--model", "whisper-turbo")
         record = cli._plan_record(spec, variants)
@@ -283,6 +303,7 @@ class ReplayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             rows = [dict(id="a", reference_sha256="same")]
+            (root / "live_replay_candidate").touch()
             with (patch.object(streaming.sys, "platform", "darwin"),
                   patch.object(streaming.subprocess, "check_output", return_value=temp),
                   patch.object(streaming, "hardware", side_effect=[{"memory_pressure": "normal"},
@@ -312,7 +333,6 @@ class ReplayTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "selection changed"):
                     streaming.run(args, root)
 
-    @unittest.skipIf(sys.platform == "win32", "POSIX process groups")
     def test_pressure_grace_never_applies_to_critical_pressure(self):
         from lab.validation.provenance import run_measured, wait_for_memory
         with tempfile.TemporaryFile(mode="w+") as log, patch(

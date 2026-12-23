@@ -1,5 +1,6 @@
 """Only validated ASR windows from this task may survive an interruption."""
 
+import os
 import sys
 import tempfile
 import unittest
@@ -44,7 +45,19 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(seen, windows)
         self.assertEqual([w["samples"] for w in windows], [4, 4, 2])
         self.assertEqual(self.model.generate.call_count, 3)
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        if sys.platform == "win32":
+            # Windows exposes only the read-only flag in st_mode. Verify the
+            # checkpoint inherits the private staging directory's ACL.
+            import subprocess
+            acl = subprocess.check_output([
+                "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                "$a = [IO.File]::GetAccessControl($env:CHECKPOINT); "
+                "if ($a.AreAccessRulesProtected -or !$a.Access.Count) { exit 1 }; "
+                "foreach ($rule in $a.Access) { if (!$rule.IsInherited) { exit 1 } }; 'inherited'"
+            ], env=dict(os.environ, CHECKPOINT=str(self.path)))
+            self.assertEqual(acl.strip(), b"inherited")
+        else:
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.run_draft(), windows)
         self.assertEqual(self.model.generate.call_count, 3)
 

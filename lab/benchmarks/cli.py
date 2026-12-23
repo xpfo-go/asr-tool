@@ -73,7 +73,7 @@ def parser():
             group.add_argument("--model", help="Default: qwen-1.7b-q8")
             group.add_argument("--pipeline", choices=["transcription", "meeting"])
             group.add_argument("--experiment", type=local, help="TOML experiment matrix")
-        p.add_argument("--devices", help="Run whisper-turbo on comma-separated devices, e.g. metal,cpu")
+        p.add_argument("--devices", help="Run Whisper or Transformers on comma-separated devices, e.g. cpu,cuda")
         p.add_argument("--window-seconds", type=int)
         p.add_argument("--language", choices=["zh", "en", "auto"])
     return cmd
@@ -172,7 +172,9 @@ def setup(variants, adapters, output):
             if subprocess.check_output([launcher, "--version"], text=True).strip() != f"asr-tool {v.name[1:]}":
                 raise ValueError("Baseline version mismatch")
     binary = None
-    if any(v.name not in adapters for v in variants):
+    if os.getenv("ASR_BENCH_BINARY") and any(v.name not in adapters for v in variants):
+        binary = local(os.environ["ASR_BENCH_BINARY"]).resolve(strict=True)
+    elif any(v.name not in adapters for v in variants):
         with (output / "build.log").open("w") as log:
             subprocess.run([sys.executable, DEV, "build"], check=True, stdout=log, stderr=subprocess.STDOUT)
         build = Path(subprocess.check_output([sys.executable, DEV, "path"], text=True).strip())
@@ -237,10 +239,14 @@ def _prepare_runners(spec, variants, adapters, output, resume):
             plan_record.update(devices=identity, hardware=hardware)
             available = {d["backend"] for d in identity if d["ready"]}
             for variant in variants:
-                if variant.device and variant.device != "auto" and variant.device not in available:
+                if (variant.name == "whisper-turbo" and variant.device not in (None, "auto")
+                        and variant.device not in available):
                     raise ValueError(f"Unavailable Whisper device: {variant.device}")
         plan_record["version"] = subprocess.check_output([binary, "--version"], text=True).strip()
         plan_record["runners"] = {v.label: sha256(runner.binary) for v, runner in runners.items()}
+        resources = binary.parent / "asr-resources" / "resource.key"
+        if resources.is_file():
+            plan_record["runners"]["resource_key"] = sha256(resources)
         if resume and previous.get("runners") != plan_record["runners"]:
             raise ValueError("Cannot resume with different executables")
         if not resume:
@@ -278,6 +284,8 @@ def execute(spec, variants, adapters, output, *, resume=False):
 
 
 def main():
+    # Benchmark only local execution, even in a shell configured for remote clients.
+    os.environ.pop("ASR_SERVER", None)
     cmd = parser()
     args = cmd.parse_args()
     if args.action == "models":
@@ -287,7 +295,7 @@ def main():
         for name, model in MODELS.items():
             info = model.capabilities()
             print(name, info["runtime"], f"{info['weights_bytes']/1e9:.2f} GB",
-                  f"{model.windows[0]}s zh" if model.mlx else "native auto", model.timing)
+                  f"{model.windows[0]}s zh" if model.windows else "native auto", model.timing)
         return
     if args.action == "suites":
         for name, datasets in sorted(SUITES.items()):

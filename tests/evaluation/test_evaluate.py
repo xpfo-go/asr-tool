@@ -11,6 +11,9 @@ import tempfile
 import tarfile
 import time
 
+import psutil
+
+from lab.validation import provenance
 from lab.benchmarks import evaluate
 from lab.benchmarks.candidates import native_hypothesis, validate_firered_aed_log, validate_nano_log, validate_qwen_log
 from lab.benchmarks.evaluate import annotation, diarization_scores, score, score_diarization
@@ -216,7 +219,7 @@ class EvaluationTest(unittest.TestCase):
                          "duration": 1, "split": "dev", "turns": turns,
                          "audio_sha256": sha256(case / "audio.wav")}
             (case / "reference.json").write_text(json.dumps(reference))
-            args = Namespace(binary=Path("/usr/bin/true"), candidate="sortformer", model_dir=cache,
+            args = Namespace(binary=Path(sys.executable), candidate="sortformer", model_dir=cache,
                              label="sortformer", cases="*", deny_network=False,
                              no_speakers=False, prompt="", acceptance=False)
 
@@ -339,7 +342,7 @@ class EvaluationTest(unittest.TestCase):
             (case / "reference.json").write_text(json.dumps(reference))
             (cache / "fleurs-mandarin-selection.json").write_text(json.dumps({
                 "reference_checksums": {case.name: "original-frozen-checksum"}}))
-            args = Namespace(binary=Path("/usr/bin/true"), candidate="whisper", model_dir=cache, label="guard",
+            args = Namespace(binary=Path(sys.executable), candidate="whisper", model_dir=cache, label="guard",
                              cases="fleurs-*", deny_network=False, no_speakers=True, prompt="", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
                     "lab.benchmarks.evaluate.model_fingerprint", return_value={}):
@@ -541,7 +544,7 @@ class EvaluationTest(unittest.TestCase):
         with mock.patch("lab.validation.provenance.shutil.which", return_value=None):
             with self.assertRaisesRegex(ValueError, "required"):
                 audio_frontend_fingerprint()
-        with mock.patch("lab.validation.provenance.shutil.which", return_value="/usr/bin/true"), mock.patch(
+        with mock.patch("lab.validation.provenance.shutil.which", return_value=sys.executable), mock.patch(
                 "lab.validation.provenance.subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")):
             with self.assertRaisesRegex(ValueError, "Unrecognized"):
                 audio_frontend_fingerprint()
@@ -555,7 +558,7 @@ class EvaluationTest(unittest.TestCase):
             reference = {"id": case.name, "corpus": "test", "duration": 1, "split": "dev",
                          "audio_sha256": sha256(case / "audio.wav")}
             (case / "reference.json").write_text(json.dumps(reference))
-            args = Namespace(binary=Path("/usr/bin/true"), candidate="whisper", model_dir=cache,
+            args = Namespace(binary=Path(sys.executable), candidate="whisper", model_dir=cache,
                              label="frontend-drift", cases="*", deny_network=False,
                              no_speakers=True, prompt="", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
@@ -588,22 +591,25 @@ class EvaluationTest(unittest.TestCase):
 
     def test_sampled_resources_and_failure_exit(self):
         with tempfile.TemporaryFile(mode="w+") as log:
-            result = run_measured(["/bin/sleep", "0.1"], log, timeout=2)
+            result = run_measured([sys.executable, "-c", "import time; time.sleep(.1)"], log, timeout=2)
             self.assertGreater(result["samples"], 0)
             self.assertGreater(result["peak_sampled_tree_rss_bytes"], 0)
             with self.assertRaises(subprocess.CalledProcessError):
-                run_measured(["/usr/bin/false"], log, timeout=2)
+                run_measured([sys.executable, "-c", "raise SystemExit(1)"], log, timeout=2)
             with self.assertRaises(subprocess.TimeoutExpired):
-                run_measured(["/bin/sleep", "5"], log, timeout=.1)
+                run_measured([sys.executable, "-c", "import time; time.sleep(5)"], log, timeout=.1)
         self.assertEqual(kernel_peak_rss("   12345  maximum resident set size\n"), 12345)
 
     def test_memory_budget_terminates_process_and_keeps_diagnostic(self):
-        with tempfile.TemporaryFile(mode="w+") as log, mock.patch("os.killpg", wraps=os.killpg) as kill:
+        with tempfile.TemporaryFile(mode="w+") as log, mock.patch.object(
+                provenance, "_stop_process_tree", wraps=provenance._stop_process_tree) as kill:
             with self.assertRaisesRegex(MemoryError, "exceeds.*1 bytes"):
-                run_measured(["/bin/sleep", "5"], log, timeout=2, max_rss_bytes=1)
+                run_measured([sys.executable, "-c", "import time; time.sleep(5)"], log, timeout=2, max_rss_bytes=1)
             kill.assert_called_once()
-            with self.assertRaises(ProcessLookupError):
-                os.kill(kill.call_args.args[0], 0)
+            process, root = kill.call_args.args
+            self.assertIsNotNone(process.poll())
+            self.assertFalse(root.is_running())
+            self.assertFalse(psutil.pid_exists(process.pid))
             log.seek(0)
             self.assertIn("exceeds evaluation memory budget of 1 bytes", log.read())
 
@@ -622,13 +628,16 @@ class EvaluationTest(unittest.TestCase):
     def test_host_memory_pressure_stops_below_rss_limit(self):
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
                 "lab.validation.provenance.memory_pressure_level",
-                return_value=2), mock.patch("os.killpg", wraps=os.killpg) as kill:
+                return_value=2), mock.patch.object(
+                provenance, "_stop_process_tree", wraps=provenance._stop_process_tree) as kill:
             with self.assertRaisesRegex(MemoryError, "host memory pressure level 2"):
-                run_measured(["/bin/sleep", "5"], log, timeout=2,
+                run_measured([sys.executable, "-c", "import time; time.sleep(5)"], log, timeout=2,
                              max_rss_bytes=8 * 1024**3, stop_on_memory_pressure=True)
             kill.assert_called_once()
-            with self.assertRaises(ProcessLookupError):
-                os.kill(kill.call_args.args[0], 0)
+            process, root = kill.call_args.args
+            self.assertIsNotNone(process.poll())
+            self.assertFalse(root.is_running())
+            self.assertFalse(psutil.pid_exists(process.pid))
             log.seek(0)
             diagnostic = log.read()
             self.assertIn("host memory pressure level 2", diagnostic)
@@ -653,7 +662,7 @@ class EvaluationTest(unittest.TestCase):
             run.assert_not_called()
         with tempfile.TemporaryFile(mode="w+") as log, mock.patch(
                 "lab.validation.provenance.memory_pressure_level", return_value=1):
-            result = run_measured(["/bin/sleep", "0.1"], log, timeout=2, stop_on_memory_pressure=True)
+            result = run_measured([sys.executable, "-c", "import time; time.sleep(.1)"], log, timeout=2, stop_on_memory_pressure=True)
             self.assertEqual(result["memory_pressure_peak_level"], 1)
             self.assertGreater(result["memory_pressure_samples"], 0)
 
@@ -1154,7 +1163,7 @@ class EvaluationTest(unittest.TestCase):
             case.mkdir(parents=True)
             (case / "reference.json").write_text(json.dumps({"id": case.name, "split": "dev",
                                                              "speaker_scoring_applicable": False}))
-            args = Namespace(candidate="whisper", no_speakers=False, binary=Path("/usr/bin/true"),
+            args = Namespace(candidate="whisper", no_speakers=False, binary=Path(sys.executable),
                              model_dir=cache, deny_network=False, label="replay", cases="ascend-*", acceptance=False)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(
                     "lab.benchmarks.evaluate.model_fingerprint", return_value={}):
@@ -1225,7 +1234,7 @@ class EvaluationTest(unittest.TestCase):
             (cache / "model.bin").write_bytes(b"test")
             ledger = cache / "old.json"
             ledger.write_text(json.dumps([dict(id="old", split="dev", corpus="office", recording="one")]))
-            args = Namespace(candidate="whisper", no_speakers=False, binary=Path("/usr/bin/true"),
+            args = Namespace(candidate="whisper", no_speakers=False, binary=Path(sys.executable),
                              model_dir=cache, deny_network=False, label="validation-run", cases="*",
                              acceptance=False, validation=True, prior_sources=ledger)
             with mock.patch.object(evaluate, "CACHE", cache), mock.patch(

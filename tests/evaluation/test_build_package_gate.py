@@ -1,4 +1,6 @@
 import os
+import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -20,7 +22,7 @@ class BuildPackageGateTest(unittest.TestCase):
         self.ctest_marker = self.root / "ctest-called"
 
         cmake = self.bin / "cmake"
-        cmake.write_text("#!/bin/sh\nexit 0\n")
+        cmake.write_bytes(b"#!/bin/sh\nexit 0\n")
         cmake.chmod(0o700)
 
         ctest = self.bin / "ctest"
@@ -34,21 +36,30 @@ class BuildPackageGateTest(unittest.TestCase):
             "    ;;\n"
             "esac\n"
             "printf '%s\\n' called > \"$FIXTURE_CTEST_MARKER\"\n"
-            "exit \"$FIXTURE_CTEST_EXIT\"\n"
+            "exit \"$FIXTURE_CTEST_EXIT\"\n", newline="\n"
         )
         ctest.chmod(0o700)
 
     def run_build_script(self, test_count, ctest_exit=42):
         environment = os.environ.copy()
+        shell = "bash"
+        if os.name == "nt":
+            git = Path(shutil.which("git")).resolve()
+            shell = next(p for parent in git.parents if (p := parent / "usr/bin/sh.exe").is_file())
+            # Git for Windows includes Bash as sh. Supply python3 under the name
+            # used by the macOS script, without relying on Windows Store aliases.
+            (self.bin / "python3").write_bytes(
+                f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n'.encode())
+            environment["PATH"] = str(shell.parent) + os.pathsep + environment["PATH"]
         environment.update({
-            "PATH": f"{self.bin}:{environment['PATH']}",
+            "PATH": str(self.bin) + os.pathsep + environment["PATH"],
             "ASR_RUN_TESTS": "1",
             "FIXTURE_TEST_COUNT": str(test_count),
             "FIXTURE_CTEST_EXIT": str(ctest_exit),
-            "FIXTURE_CTEST_MARKER": str(self.ctest_marker),
+            "FIXTURE_CTEST_MARKER": self.ctest_marker.as_posix(),
         })
         return subprocess.run(
-            ["bash", str(BUILD_SCRIPT), str(self.build)],
+            [shell, BUILD_SCRIPT.as_posix(), self.build.as_posix()],
             cwd=REPOSITORY,
             env=environment,
             capture_output=True,

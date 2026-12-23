@@ -51,7 +51,12 @@ def evaluation_python():
     if not python.exists():
         run("uv", "venv", "--python", "3.12", env)
     if not (env / ".ready").exists():
-        run("uv", "pip", "install", "--python", python, "-r", req)
+        install_env = os.environ.copy()
+        if os.name == "nt":
+            # meeteval 0.4.3 builds C++ extensions with designated initializers.
+            install_env["CL"] = (install_env.get("CL", "") + " /std:c++20 /utf-8").strip()
+        subprocess.run(["uv", "pip", "install", "--python", python, "-r", req],
+                       cwd=ROOT, env=install_env, check=True)
         (env / ".ready").touch()
     return python
 
@@ -117,7 +122,10 @@ def main():
             os.environ.update(ASR_OFFLINE="1", UV_OFFLINE="1", ASR_OFFLINE_BUILD="1")
         # Keep relative experiment and report paths relative to the caller.
         os.environ["ASR_BENCH_CWD"] = os.getcwd()
-        run(evaluation_python(), "-B", "-m", "lab.benchmarks.cli", *sys.argv[2:])
+        # Listing models and planning experiments only require the standard library.
+        lightweight = sys.argv[2:3] in (["models"], ["suites"]) or "--dry-run" in sys.argv[2:]
+        python = sys.executable if lightweight and sys.version_info >= (3, 11) else evaluation_python()
+        run(python, "-X", "utf8", "-B", "-m", "lab.benchmarks.cli", *sys.argv[2:])
         return
     args = parser.parse_args()
     if args.action == "path":

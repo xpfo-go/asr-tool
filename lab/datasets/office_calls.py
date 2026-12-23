@@ -4,6 +4,7 @@ import argparse
 import ast
 from collections import defaultdict
 import csv
+import hashlib
 import json
 from pathlib import Path
 from lab.datasets.catalog import workspace
@@ -39,8 +40,12 @@ def source(folder, name, oid, fetch):
 
 
 def verify_blob(path, oid):
-    found = subprocess.check_output(["git", "hash-object", "--no-filters", str(path)], text=True).strip()
-    if found != oid:
+    # Git blob IDs include the unfiltered byte count and a NUL separator.
+    digest = hashlib.sha1(f"blob {path.stat().st_size}\0".encode("ascii"))
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != oid:
         raise ValueError(f"Different upstream blob for {path.name}")
 
 

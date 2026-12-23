@@ -443,7 +443,7 @@ def _recognize(case, destination, binary, model_dir, backend, manifest):
     with log_path.open("w") as log:
         resources = run_measured(command, log, timeout=limits["timeout_seconds"], max_rss_bytes=limits["max_rss_bytes"],
                                  stop_on_memory_pressure=limits["stop_on_macos_memory_pressure"],
-                                 warning_grace_seconds=grace)
+                                 warning_grace_seconds=grace, env=backend.environment() if backend else None)
     if grace:
         resources["quality_only"] = True
     if "adapter_sha256" in manifest:
@@ -468,7 +468,7 @@ def _read_hypothesis(destination, log_path, backend, settings):
     hypothesis = json.loads(destination.read_text(), parse_constant=reject_json_constant)
     if backend:
         backend.validate(hypothesis)
-        if backend.variant.device:
+        if backend.variant.device and not backend.portable:
             backend.validate_device_log(hypothesis["decoding_settings"], log_path.read_text())
     if candidate == "standard":
         if not backend:

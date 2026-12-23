@@ -2,6 +2,7 @@
 
 from argparse import Namespace
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -92,8 +93,6 @@ def hardware(binary):
 
 
 def run(args, output):
-    if sys.platform != "darwin":
-        raise ValueError("Offline streaming replays require macOS")
     names = options(args.models.split(","), ["zipformer", "x-asr"])
     sentences = getattr(args, "sentence_endpoints", False)
     if sentences and (list(names) != ["x-asr"] or args.review != "none" or args.restart):
@@ -105,16 +104,23 @@ def run(args, output):
     dataset = DATASETS[SUITES[args.suite][0]]
     pattern = args.case or dataset["cases"]
     dev = ROOT / "tools/dev"
-    build = Path(subprocess.check_output([sys.executable, dev, "path"], text=True).strip())
+    configured = os.getenv("ASR_BENCH_BINARY")
     with (output / "build.log").open("w") as log:
-        for cmd in ([sys.executable, dev, "build"], ["cmake", "--build", build, "--target",
-                                                   "live_replay_candidate", "--parallel", "4"]):
-            subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
+        if configured:
+            binary = Path(os.getenv("ASR_BENCH_CWD", "."), configured).resolve(strict=True)
+        else:
+            build = Path(subprocess.check_output([sys.executable, dev, "path"], text=True).strip())
+            subprocess.run([sys.executable, dev, "build"], stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(["cmake", "--build", build, "--config", "Release", "--target",
+                            "live_replay_candidate", "--parallel", "4"], stdout=log, stderr=subprocess.STDOUT, check=True)
+            binary = build / ("Release/asr-tool.exe" if sys.platform == "win32" else "asr-tool")
+    replay = binary.with_name("live_replay_candidate" + binary.suffix)
+    if not replay.is_file():
+        raise ValueError("Build live_replay_candidate alongside the benchmark CLI")
     with (output / "prepare.log").open("w") as log:
         subprocess.run([sys.executable, "-B", "-m", "lab.benchmarks.evaluate", "prepare", "--corpus",
                         dataset["corpus"], *([] if offline() else ["--download"])], stdout=log, check=True)
     _, _, identities = evaluate.checked_cases(pattern, "dev", True)
-    binary = build / "asr-tool"
     if args.review == "whisper":
         prepare_models(binary, "native")
     for name in names:
@@ -126,7 +132,7 @@ def run(args, output):
         print(name, flush=True)
         before = hardware(binary)
         rows = live_evaluate.run(Namespace(label=name, report_root=output, cases=pattern, stream=name,
-            binary=build / "live_replay_candidate", model_dir=view / "native", stream_model_dir=folders[name],
+            binary=replay, model_dir=view / "native", stream_model_dir=folders[name],
             sentence_endpoints=sentences, review=args.review, endpoint_ms=args.endpoint_ms,
             unpaced=args.unpaced, continuous=not args.restart, prompt="", quiet=True))
         if {r["id"]: r["reference_sha256"] for r in rows} != identities:

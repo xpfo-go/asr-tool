@@ -110,7 +110,9 @@ def _utterance_timings(reference, first_events, finals, endpoints, paced):
                 late_before_decode += 1
             elif delivered > unit["end"] + 2:
                 late_after_cut += 1
-    return {"utterance_onset_to_text_p95_seconds": percentile(onset_latencies, .95) if paced else None,
+    return {"utterance_onset_to_text_p50_seconds": percentile(onset_latencies, .50) if paced else None,
+            "utterance_end_to_final_p50_seconds": percentile(end_latencies, .50) if paced else None,
+            "utterance_onset_to_text_p95_seconds": percentile(onset_latencies, .95) if paced else None,
             "utterance_end_to_final_p95_seconds": percentile(end_latencies, .95) if paced else None,
             "endpoint_wait_p95_seconds": percentile(endpoint_waits, .95) if paced else None,
             "post_cut_wait_p95_seconds": percentile(post_cut_waits, .95) if paced else None,
@@ -195,9 +197,11 @@ def _replay(case, reference, manifest, binary, model_dir, stream_dir, *, output)
     model = manifest["stream"]
     limits = manifest["resource_limits"]
     destination = output / (case.name + ".jsonl")
-    command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)", str(binary),
+    command = [str(binary),
                str(case / "audio.wav"), "--stream-model-dir", str(stream_dir),
                "--endpoint-ms", str(manifest["endpoint_ms"]), "-o", str(destination)]
+    if sys.platform == "darwin":
+        command = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] + command
     command += ["-m", str(model_dir)] if model_dir else ["--no-review"]
     if manifest["sentence_endpoints"]:
         command += ["--sentence-endpoints"]
@@ -240,8 +244,6 @@ def _read_replay(case, destination, manifest):
 
 
 def run(args):
-    if sys.platform != "darwin":
-        raise ValueError("Network-denied live evaluation currently requires macOS")
     if Path(args.label).name != args.label or args.label in (".", ".."):
         raise ValueError("Evaluation label must be a single directory name")
     cases, references = _development_cases(args.cases)
@@ -258,7 +260,7 @@ def run(args):
     budget = (4 if args.unpaced else 8) * 1024**3
     manifests = {"resource_limits": dict(warning_grace_seconds=grace, max_rss_bytes=budget),
                  "binary_sha256": sha256(binary), "review_models": model_fingerprint(model_dir) if model_dir else {},
-                 "streaming_models": model_fingerprint(stream_dir), "network_denied": True,
+                 "streaming_models": model_fingerprint(stream_dir), "network_denied": sys.platform == "darwin",
                  "stream": model, "continuous": continuous, "review": review, "endpoint_ms": endpoint_ms,
                  "sentence_endpoints": sentences,
                  "paced": not args.unpaced, "prompt": args.prompt,

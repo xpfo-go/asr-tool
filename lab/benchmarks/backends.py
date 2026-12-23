@@ -30,6 +30,17 @@ class Backend:
     candidate: str
     python: Path | None = None
 
+    @property
+    def portable(self):
+        return self.candidate in ("qwen-0.6b", "qwen-1.7b")
+
+    def environment(self):
+        if not self.portable:
+            return None
+        return dict(os.environ, ASR_QWEN_SIZE=self.variant.name.split("-")[1],
+                    ASR_QWEN_DEVICE=self.variant.device, ASR_QWEN_RUNTIME="transformers",
+                    ASR_OFFLINE="1", HF_HUB_OFFLINE="1")
+
     def weight_bytes(self, files):
         # The native view may also contain unrelated streaming or speaker models.
         if self.variant.name in MODELS:
@@ -49,6 +60,9 @@ class Backend:
         return info
 
     def command(self, command):
+        if self.portable:
+            return [command[0], command[1], "--qwen", "-l", self.variant.language,
+                    "-o", command[command.index("-o") + 1]]
         if self.variant.device:
             return [*command, "--whisper-device", self.variant.device]
         if not self.python:
@@ -75,6 +89,16 @@ class Backend:
                 raise ValueError("Unexpected Whisper accelerator")
 
     def validate(self, raw):
+        if self.portable:
+            settings = raw["decoding_settings"]
+            selected = settings.get("selected_backend")
+            if (settings != raw["settings"] or settings.get("engine") != "qwen-transformers"
+                    or selected not in ("cpu", "cuda") or self.variant.device not in ("auto", selected)
+                    or settings.get("language") != LANGUAGES[self.variant.language]
+                    or settings.get("window_seconds") != 60 or settings.get("temperature") != 0
+                    or settings.get("window_policy") != "fixed_nonoverlapping"):
+                raise ValueError("Unexpected Transformers engine, device or decoding settings")
+            return
         if self.variant.device:
             settings = raw["decoding_settings"]
             selected = settings.get("selected_backend")
@@ -124,6 +148,10 @@ def resolve(variant, binary, adapters):
             raise ValueError(f"Missing adapter executable or model directory for {variant.name}")
         return Backend(variant, executable, directory, "standard")
     model = MODELS[variant.name]
+    if model.family == "transformers":
+        env = dict(os.environ, ASR_QWEN_SIZE=variant.name.split("-")[1],
+                   ASR_QWEN_DEVICE=variant.device, ASR_QWEN_RUNTIME="transformers")
+        subprocess.run([binary, "models", "download", "portable"], env=env, check=True)
     view = prepare_models(binary, model.profile)
     directory = view / model.folder
     if model.mlx:
