@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="575" viewBox="0 0 1200 575" role="img" aria-labelledby="title desc">
+<title id="title">Character error rates on mono recordings</title>
+<desc id="desc">Qwen3-ASR and Cohere scored 2.29% and 3.46% on Mandarin talks, 7.36% and 6.31% on read Mandarin, and 10.82% and 11.77% on mixed Mandarin and English.</desc>
+<g font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<rect x="1" y="1" width="1198" height="573" fill="#f7fafc" rx="22"/>
+<text x="42" y="59" font-size="31" font-weight="650" fill="#101f34" text-anchor="start" letter-spacing="0">Transcription accuracy on mono recordings</text>
+<text x="42" y="98" font-size="21" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">Character error rate (CER)   /   Lower is better   /   Both models use 8-bit MLX weights</text>
+<rect x="45" y="131" width="16" height="16" fill="#007c69" rx="3"/>
+<text x="72" y="146" font-size="21" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Qwen3-ASR 1.7B</text>
+<rect x="314" y="131" width="16" height="16" fill="#4562b3" rx="3"/>
+<text x="341" y="146" font-size="21" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Cohere Transcribe 2.0  2.15B</text>
+<rect x="267" y="181" width="1" height="335" fill="#dae4eb" rx="0"/>
+<text x="267" y="551" font-size="19" font-weight="400" fill="#495f77" text-anchor="middle" letter-spacing="0">0%</text>
+<rect x="445" y="181" width="1" height="335" fill="#dae4eb" rx="0"/>
+<text x="445" y="551" font-size="19" font-weight="400" fill="#495f77" text-anchor="middle" letter-spacing="0">3%</text>
+<rect x="623" y="181" width="1" height="335" fill="#dae4eb" rx="0"/>
+<text x="623" y="551" font-size="19" font-weight="400" fill="#495f77" text-anchor="middle" letter-spacing="0">6%</text>
+<rect x="801" y="181" width="1" height="335" fill="#dae4eb" rx="0"/>
+<text x="801" y="551" font-size="19" font-weight="400" fill="#495f77" text-anchor="middle" letter-spacing="0">9%</text>
+<rect x="979" y="181" width="1" height="335" fill="#dae4eb" rx="0"/>
+<text x="979" y="551" font-size="19" font-weight="400" fill="#495f77" text-anchor="middle" letter-spacing="0">12%</text>
+<text x="42" y="235" font-size="25" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">Mandarin talks</text>
+<text x="42" y="267" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">SpeechIO   /   6 files</text>
+<rect x="267" y="206" width="136.1" height="24" fill="#007c69" rx="4"/>
+<text x="415.1" y="226" font-size="22" font-weight="650" fill="#007c69" text-anchor="start" letter-spacing="0">2.29%</text>
+<rect x="267" y="243" width="205.33" height="24" fill="#4562b3" rx="4"/>
+<text x="484.33000000000004" y="263" font-size="22" font-weight="650" fill="#4562b3" text-anchor="start" letter-spacing="0">3.46%</text>
+<rect x="42" y="292" width="1116" height="1" fill="#dae4eb" rx="0"/>
+<text x="42" y="347" font-size="25" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">Read Mandarin</text>
+<text x="42" y="379" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">FLEURS   /   18 files</text>
+<rect x="267" y="318" width="436.67" height="24" fill="#007c69" rx="4"/>
+<text x="715.6700000000001" y="338" font-size="22" font-weight="650" fill="#007c69" text-anchor="start" letter-spacing="0">7.36%</text>
+<rect x="267" y="355" width="374.23" height="24" fill="#4562b3" rx="4"/>
+<text x="653.23" y="375" font-size="22" font-weight="650" fill="#4562b3" text-anchor="start" letter-spacing="0">6.31%</text>
+<rect x="42" y="404" width="1116" height="1" fill="#dae4eb" rx="0"/>
+<text x="42" y="459" font-size="22" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">Mandarin + English</text>
+<text x="42" y="491" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">ASCEND   /   11 files</text>
+<rect x="267" y="430" width="641.74" height="24" fill="#007c69" rx="4"/>
+<text x="920.74" y="450" font-size="22" font-weight="650" fill="#007c69" text-anchor="start" letter-spacing="0">10.82%</text>
+<rect x="267" y="467" width="698.64" height="24" fill="#4562b3" rx="4"/>
+<text x="977.64" y="487" font-size="22" font-weight="650" fill="#4562b3" text-anchor="start" letter-spacing="0">11.77%</text>
+</g>
+</svg>

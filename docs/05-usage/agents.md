@@ -1,6 +1,6 @@
 # Codex 和 Claude Code 接入指南
 
-[快速开始](../../README.md#快速开始) · [HTTP 服务](http.md) · [CLI](cli.md) · [MCP 数据格式](../03-design/01-runtime-contracts.md#mcp-读取稿件)
+[快速开始](../../README.zh-CN.md#快速开始) · [HTTP 服务](http.md) · [CLI](cli.md) · [MCP 数据格式](../03-design/01-runtime-contracts.md#mcp-读取稿件)
 
 ## 选择 Skill 还是 MCP
 
@@ -10,7 +10,7 @@ Skill 告诉 Codex 或 Claude Code 如何调用本机 CLI 转写文件。macOS�
 
 ## 安装和更新 Skill
 
-Windows 下 Codex、Claude Code、Hermes 等客户端的 Skill 通过 PATH 使用[同一份私有 CLI](platforms.md#windows-安装和升级)。升级后重启客户端，使用相同的模型缓存和运行环境配置。显式配置了 MCP 可执行路径时，需同步更新该路径。
+Windows 下 Codex、Claude Code 和 Hermes 通过 PATH 访问同一份 CLI。从 3.4.2 发布脚本切换到[仓库脚本的独立安装目录](platforms.md#windows-安装和升级)后，重启客户端。如果 MCP 配置里写了可执行文件的完整路径，也要改成新路径。
 
 在仓库根目录先运行 `tools/dev build`。项目级安装只在当前仓库为选定客户端链接 [SKILL.md](../../SKILL.md)，源码更新后重开会话即可。
 
@@ -48,7 +48,7 @@ Codex 在本机 `config.toml` 的 `[mcp_servers.asr-remote]` 下加 `env_vars = 
 
 ## 注册本机 MCP
 
-以下示例使用 Bash。Windows 也可以用 [PowerShell 注册](platforms.md#windows-听写预览)。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
+以下示例使用 Bash。Windows 也可以用 [PowerShell 注册](platforms.md#powershell-接入-agent)。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。
 
 **先确定允许读取的内容**。下面以一份录音为例，录音和文件夹需要已存在。执行前换成实际文件名。注册命令使用绝对路径，切换工作目录后仍可使用。
 

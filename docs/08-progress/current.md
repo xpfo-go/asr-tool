@@ -1,8 +1,12 @@
 # 当前进度
 
-[Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)覆盖可选 Whisper CUDA 包、Transformers 设备对照和 X-ASR 原速回放。
+[3.4.2 版本说明](../releases/v3.4.2.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
 
-[3.4.2 版本说明](../releases/v3.4.2.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+## main 分支
+
+- [Windows 安装脚本](../05-usage/platforms.md#windows-安装和升级)把 CLI、托盘程序和 DLL 放进独立目录。新版 MSVC 构建随包提供运行库，Whisper 可单独构建 CUDA 包。
+- [本机任务](../05-usage/cli.md#第一份稿件)支持 `asr-tool task result TASK_ID -f txt`，可把已保存的稿件直接输出为纯文本。
+- [评测工具](../04-testing/benchmark/quickstart.md#同一模型对比设备)支持对照 Qwen 和 Whisper 的 CPU 与 CUDA 表现。续跑前检查资源、设备和推理环境。若一组结果混用了不同设备，报告列出各自的次数，保留识别评分，分组重测后再比较速度。
 
 ## 3.4.2
 
@@ -35,7 +39,7 @@ Windows CLI 在编译时禁用系统头文件的 `min` 和 `max` 宏，修复 MS
 
 ## 3.2.1
 
-Windows 复用已校验的英文流式模型词表。评测工具拆分样本准备、推理与评分，补充设备变更和会议标注来源的回归测试。三平台测试关闭 CUDA，发布标签才打包。[代码审查与 CI 排障](../09-contributing/code-review.md)
+Windows 复用已校验的英文流式模型词表。评测工具拆分样本准备、推理与评分，补充设备变更和会议标注来源的回归测试。三平台测试关闭 CUDA。[代码审查与 CI 排障](../09-contributing/code-review.md)
 
 ## 3.2.0
 

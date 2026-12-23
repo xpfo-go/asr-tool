@@ -1,6 +1,6 @@
 # HTTP 转写服务
 
-[快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
+[快速开始](../../README.zh-CN.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
 
 录音在笔记本上，模型在工作站上。用 3.4.2 启动上传服务，就能在笔记本上取回稿件、字幕或段落原音。工作站安装 uv 和 FFmpeg。客户端可以只用 curl，使用 CLI 或 MCP 时再装 asr-tool 和 uv。
 

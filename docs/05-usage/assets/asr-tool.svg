@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="296" viewBox="0 0 1280 296" role="img" aria-labelledby="title desc">
 <title id="title">asr-tool</title>
-<desc id="desc">本地语音识别与原音定位。示意声波和回听时间指针。</desc>
+<desc id="desc">Local speech recognition and audio playback. A waveform with the playhead at 8.3 seconds.</desc>
 <g font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
 <defs>
 <linearGradient id="field" x1="0" y1="0" x2="1" y2=".35">

@@ -2,7 +2,7 @@
 
 [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)覆盖可选 Whisper CUDA 包、Transformers 设备对照和 X-ASR 原速回放。
 
-[首页](../../README.md) · [评测方案](04-benchmark.md) · [3.0.0 验证记录](v3.0.0.md)
+[首页](../../README.zh-CN.md) · [评测方案](04-benchmark.md) · [3.0.0 验证记录](v3.0.0.md)
 
 这里汇总 3.0.0 选用文件识别方案时的开发实验。各表标出当时运行的版本和输入。公开数据集只用了部分录音，表中的结果不能直接与论文全量测试集分数比较。
 

@@ -8,9 +8,14 @@ Windows 和 Linux 与 Mac 共用文件任务、字幕导出、MCP 和 HTTP 接�
 
 ## Windows 安装和升级
 
-在 Git Bash 中运行本分支的 `bash install.sh --cli-only`，或用 `--both` 一起安装 Codex 和 Claude Code Skill。脚本下载指定发行版的 ZIP。要验证未发布的 CUDA 构建，请按下文单独打包、解压并使用完整路径。
+Windows 的安装位置取决于使用的脚本。两个脚本都下载发行版 ZIP，模型仍从同一份 Hugging Face 缓存读取。
 
-脚本把 CLI、托盘程序、DLL 和资源放到用户主目录下的 `.local/share/asr-tool/cli`，把该目录放在用户 PATH 和 Git Bash 搜索路径的前面。重开终端和 Agent 后核对实际命令。
+| 安装方式 | 用户主目录下的安装位置 |
+| --- | --- |
+| [3.4.2 发布脚本](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.2/install.sh) | `.local/bin`，与其他命令共用 |
+| [仓库中的 install.sh](../../install.sh) | `.local/share/asr-tool/cli`，单独存放 CLI、托盘程序、DLL 和资源 |
+
+要使用独立目录，在 Git Bash 中进入仓库根目录，运行 `bash install.sh --cli-only`。改用 `--both` 可以一起安装 Codex 和 Claude Code Skill。脚本会把独立目录放在用户 PATH 和 Git Bash 搜索路径的前面。重开终端和 Agent 后，用 PowerShell 核对实际运行的程序。
 
 ```powershell
 Get-Command asr-tool -All
@@ -23,7 +28,7 @@ asr-tool models plan portable
 
 Git Bash 用 `type -a asr-tool`。旧版 3.4.1、3.4.2 放在用户主目录下 `.local/bin` 的文件原样保留。若仍命中旧程序，检查别名、其他 PATH 项及 MCP 的固定路径。不要按通配符删除共享目录中的 DLL。
 
-更新先在同卷临时目录验证包内容、版本和 CPU 后端，再切换目录。关闭正在运行的 CLI 和托盘后重试被文件锁阻止的更新。已有私有版本保留在旁边的 `previous-*` 目录，确认新版本可用后可以按安装日志逐个核对并清理。回滚时先退出程序，把当前目录改名，再将选定备份改名为 `cli`。
+更新独立安装时，脚本先在同一磁盘的临时目录验证包内容、版本和 CPU 后端，再切换目录。如果 Windows 提示文件被占用，请退出 CLI 和托盘程序后重试。上一版保存在同级的 `previous-*` 目录。确认新版可用后，可按安装日志清理旧备份。需要回滚时，先退出程序，把当前目录改名，再将选定备份改名为 `cli`。
 
 卸载时只处理确认由安装器创建且含 `.asr-tool-release` 的私有目录和对应备份，移除用户 PATH 和用户主目录内 `.bashrc` 中该目录的条目。其他应用、旧共享目录和 Hugging Face 模型缓存不随之删除。
 
@@ -151,7 +156,7 @@ $asr = Join-Path $bin 'asr-tool.exe'
 
 ### PowerShell 接入 Agent
 
-把录音名换成自己的文件。选择一个客户端注册 MCP。要单独启动 HTTP 服务，使用最后两行。
+用安装脚本安装后，先运行 `$asr = (Get-Command asr-tool.exe).Source`。手动解压的用户在解压目录运行 `$asr = (Resolve-Path .\asr-tool.exe).Path`。把录音名换成自己的文件。选择一个客户端注册 MCP。要单独启动 HTTP 服务，使用最后两行。
 
 ```powershell
 $audio = (Resolve-Path .\datasets\meeting.wav).Path

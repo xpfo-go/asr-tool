@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="407" viewBox="0 0 1200 407" role="img" aria-labelledby="title desc">
+<title id="title">Character error rate, warm decoding time and peak MLX memory</title>
+<desc id="desc">Qwen3-ASR 1.7B had the lowest error rate across 11 mixed-language files. On a 58.46-second clip, Qwen3-ASR 0.6B decoded fastest and used the least memory.</desc>
+<g font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<rect x="1" y="1" width="1198" height="405" fill="#f7fafc" rx="22"/>
+<text x="42" y="59" font-size="31" font-weight="650" fill="#101f34" text-anchor="start" letter-spacing="0">Accuracy, decoding time and memory on Apple Silicon</text>
+<text x="42" y="98" font-size="21" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">M2 Pro   /   16 GB   /   ASCEND, Mandarin and English   /   Lower is better in all three columns</text>
+<text x="283" y="154" font-size="23" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">Transcript CER</text>
+<text x="283" y="183" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">11 files · 6,361 characters</text>
+<text x="581" y="154" font-size="23" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">Warm decode (p50)</text>
+<text x="581" y="183" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">1 clip · 58.46 s</text>
+<text x="879" y="154" font-size="23" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">Peak MLX memory</text>
+<text x="879" y="183" font-size="18" font-weight="400" fill="#495f77" text-anchor="start" letter-spacing="0">Same 58.46 s clip</text>
+<rect x="43" y="205" width="1114" height="1" fill="#dae4eb" rx="0"/>
+<text x="43" y="250" font-size="22" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Qwen3-ASR 1.7B</text>
+<rect x="283" y="234" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="283" y="234" width="125.63" height="16" fill="#007c69" rx="3"/>
+<text x="446" y="250" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">10.82%</text>
+<rect x="581" y="234" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="581" y="234" width="141.8" height="16" fill="#007c69" rx="3"/>
+<text x="744" y="250" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">3.099 s</text>
+<rect x="879" y="234" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="879" y="234" width="143.68" height="16" fill="#007c69" rx="3"/>
+<text x="1042" y="250" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">3.806 GiB</text>
+<text x="43" y="308" font-size="22" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Qwen3-ASR 0.6B</text>
+<rect x="283" y="292" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="283" y="292" width="140.06" height="16" fill="#007c69" rx="3"/>
+<text x="446" y="308" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">12.06%</text>
+<rect x="581" y="292" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="581" y="292" width="66.94" height="16" fill="#007c69" rx="3"/>
+<text x="744" y="308" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">1.463 s</text>
+<rect x="879" y="292" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="879" y="292" width="89.01" height="16" fill="#007c69" rx="3"/>
+<text x="1042" y="308" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">2.358 GiB</text>
+<text x="43" y="366" font-size="22" font-weight="550" fill="#101f34" text-anchor="start" letter-spacing="0">Cohere 2.15B</text>
+<rect x="283" y="350" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="283" y="350" width="136.77" height="16" fill="#4562b3" rx="3"/>
+<text x="446" y="366" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">11.77%</text>
+<rect x="581" y="350" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="581" y="350" width="77.01" height="16" fill="#4562b3" rx="3"/>
+<text x="744" y="366" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">1.683 s</text>
+<rect x="879" y="350" width="151" height="16" fill="#e0e9ef" rx="3"/>
+<rect x="879" y="350" width="96.56" height="16" fill="#4562b3" rx="3"/>
+<text x="1042" y="366" font-size="21" font-weight="600" fill="#101f34" text-anchor="start" letter-spacing="0">2.558 GiB</text>
+</g>
+</svg>

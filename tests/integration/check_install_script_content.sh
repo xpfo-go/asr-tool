@@ -276,4 +276,4 @@ grep -F 'export PATH="$HOME/.local/bin:$PATH"' "$temp_home/.zshrc" >/dev/null
 grep -En 'install\.sh' "$repo_root/.github/workflows/release-from-artifacts.yml" >/dev/null
 grep -En 'fetch-depth:[[:space:]]*0' "$repo_root/.github/workflows/release-from-artifacts.yml" >/dev/null
 grep -En 'curl -fsSL .*install\.sh \| bash' "$repo_root/README.md" >/dev/null
-grep -En 'curl -fsSL .*install\.sh \| bash' "$repo_root/docs/05-usage/README_en.md" >/dev/null
+grep -En 'curl -fsSL .*install\.sh \| bash' "$repo_root/README.zh-CN.md" >/dev/null
