@@ -19,7 +19,7 @@ unset ASR_SERVER
 
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.2/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.3/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build

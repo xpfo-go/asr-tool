@@ -1,6 +1,6 @@
 # Windows 和 Linux
 
-[3.4.2 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.2) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
+[3.4.3 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.3) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
 
 ## 各平台支持范围
 
@@ -8,14 +8,15 @@ Windows 和 Linux 与 Mac 共用文件任务、字幕导出、MCP 和 HTTP 接�
 
 ## Windows 安装和升级
 
-Windows 的安装位置取决于使用的脚本。两个脚本都下载发行版 ZIP，模型仍从同一份 Hugging Face 缓存读取。
+从 3.4.3 起，Windows 安装脚本把 CLI、托盘程序、DLL 和资源安装到用户主目录下的 `.local/share/asr-tool/cli`。升级时保留原有的 Hugging Face 模型缓存。
 
-| 安装方式 | 用户主目录下的安装位置 |
-| --- | --- |
-| [3.4.2 发布脚本](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.2/install.sh) | `.local/bin`，与其他命令共用 |
-| [仓库中的 install.sh](../../install.sh) | `.local/share/asr-tool/cli`，单独存放 CLI、托盘程序、DLL 和资源 |
+在 Git Bash 中运行以下命令，或下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.3/install.sh) 后运行 `bash install.sh --cli-only`。
 
-要使用独立目录，在 Git Bash 中进入仓库根目录，运行 `bash install.sh --cli-only`。改用 `--both` 可以一起安装 Codex 和 Claude Code Skill。脚本会把独立目录放在用户 PATH 和 Git Bash 搜索路径的前面。重开终端和 Agent 后，用 PowerShell 核对实际运行的程序。
+```bash
+curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash -s -- --cli-only
+```
+
+改用 `--both` 可以一起安装 Codex 和 Claude Code Skill。脚本会把独立目录放在用户 PATH 和 Git Bash 搜索路径的前面。重开终端和 Agent 后，用 PowerShell 核对实际运行的程序。
 
 ```powershell
 Get-Command asr-tool -All
@@ -61,7 +62,7 @@ asr-tool task run datasets/meeting.wav --qwen -l zh --progress
 
 ### Windows 上的 Whisper CUDA 构建
 
-3.4.1 和 3.4.2 的 Windows ZIP 只带 Whisper CPU 后端。若连 `--version` 都以 `0xc0000142` 退出，先检查 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。本机的 14.34 无法初始化 ONNX Runtime，使用应用目录内的 14.44 后可以启动。
+Windows 发行包随附 MSVC 运行库。Qwen 通过 PyTorch 使用 CUDA，Whisper 默认用 CPU。若要让 Whisper 使用 NVIDIA 显卡，请从源码构建 CUDA 版。
 
 准备 Visual Studio 2022 的 C++ 桌面工具、Windows SDK 和 CUDA Toolkit，在 x64 开发者 PowerShell 里运行。以下命令使用本机显卡的计算能力，换显卡时应重新选择目标架构。
 
@@ -106,7 +107,7 @@ asr-tool serve --audio "$audio"
 
 ## Docker 部署
 
-在仓库根目录构建 3.4.2 服务。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
+在仓库根目录构建 3.4.3 服务。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
 
 ```bash
 docker build -f tools/deployment/Dockerfile -t asr-tool:local .

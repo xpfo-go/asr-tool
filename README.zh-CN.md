@@ -127,7 +127,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. 在另一台电脑上转写
 
-在服务器上安装 asr-tool 3.4.2、uv 和 FFmpeg，生成令牌并启动服务。
+在服务器上安装 asr-tool 3.4.3、uv 和 FFmpeg，生成令牌并启动服务。
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
@@ -136,7 +136,7 @@ asr-tool serve
 
 服务默认监听 `127.0.0.1:8765`。在客户端建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，将服务端令牌存入环境变量 `ASR_TOKEN`。
 
-客户端可以直接用 curl。使用 CLI 或 MCP 时，安装 asr-tool 3.4.2 和 uv。Codex 需[允许 MCP 进程读取令牌](docs/05-usage/agents.md#录音在客户端模型在服务器)。
+客户端可以直接用 curl。使用 CLI 或 MCP 时，安装 asr-tool 3.4.3 和 uv。Codex 需[允许 MCP 进程读取令牌](docs/05-usage/agents.md#录音在客户端模型在服务器)。
 
 ```bash
 # 把字幕存到笔记本
@@ -154,7 +154,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ### 5. macOS App
 
-[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.2/asr-desktop-macos-arm64.zip)（Apple Silicon，macOS 15 及以上）
+[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.3/asr-desktop-macos-arm64.zip)（Apple Silicon，macOS 15 及以上）
 
 - `ASR 文件转写.app` 导入录音或视频后，点击时间戳回听。按 ⇧⌘G 粘贴 Agent 返回的 `稿件ID#段落编号`，可跳到指定段落。
 - `ASR Dictation.app` 启动后常驻菜单栏。授权麦克风和辅助功能，按住右 Option 说话，松开后定稿。退出应用即释放模型。
@@ -166,14 +166,14 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.4.2/ASR 文件转写.app"
+open "build/releases/v3.4.3/ASR 文件转写.app"
 ```
 
 </details>
 
 ## 平台与硬件
 
-[3.4.2 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.2) · [版本说明](docs/releases/v3.4.2.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
+[3.4.3 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.3) · [版本说明](docs/releases/v3.4.3.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
 
 | 平台 | 文件转写 | 桌面应用 |
 | --- | --- | --- |

@@ -61,7 +61,7 @@ PATH="$d/mlx-audio-venv/bin:$PATH" "$d/eval-venv312/bin/python" lab/benchmarks/e
 测量本机文件版时使用交付目录的 `asr-file`，必须明确选择 `--qwen-language zh` 或 `--qwen-language auto`。普通话和中文为主的混说选 `zh`，英文为主或语言未知选 `auto`。用自己的音频和参考文件替换示例中的 `datasets/meeting.wav` 和 `datasets/reference.json`。先核对包，再计时。
 
 ```bash
-trial="$PWD/build/releases/v3.4.2"
+trial="$PWD/build/releases/v3.4.3"
 mkdir -p datasets/reports
 "$trial/asr-file" models download transcription &&
 "$trial/asr-file" verify &&
@@ -94,7 +94,7 @@ python lab/benchmarks/evaluate.py score-delivery \
 在上面的文件命令中同时指定 `--stage`、`--reference`、`--prior-sources`。不必把原始媒体另存成 WAV。参考稿需要与实际提交文件一致的 `audio_sha256`，填写 `id`、`split`、`corpus`、`recording` 或原始来源列表、`turns`、`duration`、`text` 等评分字段。没有说话人标注时使用空的 `turns` 和 `speaker_scoring_applicable=false`。录音及说话人应使用跨会话稳定的匿名标识，带片头的时间按视频时钟标注。以下以首次独立验证为例，先将 `prior` 换成已核验的累计来源台账，指定已授权的 `audio`、`ref` 和全新的 `out` 路径。
 
 ```bash
-trial="$PWD/build/releases/v3.4.2"
+trial="$PWD/build/releases/v3.4.3"
 prior="datasets/reports/development.json"
 "$trial/asr-file" verify &&
 python lab/benchmarks/file_delivery.py --binary "$trial/asr-file" --qwen-language zh \

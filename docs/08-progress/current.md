@@ -1,8 +1,8 @@
 # 当前进度
 
-[3.4.2 版本说明](../releases/v3.4.2.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
+[3.4.3 版本说明](../releases/v3.4.3.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
 
-## main 分支
+## 3.4.3
 
 - [Windows 安装脚本](../05-usage/platforms.md#windows-安装和升级)把 CLI、托盘程序和 DLL 放进独立目录。新版 MSVC 构建随包提供运行库，Whisper 可单独构建 CUDA 包。
 - [本机任务](../05-usage/cli.md#第一份稿件)支持 `asr-tool task result TASK_ID -f txt`，可把已保存的稿件直接输出为纯文本。

@@ -10,7 +10,7 @@ Skill 告诉 Codex 或 Claude Code 如何调用本机 CLI 转写文件。macOS�
 
 ## 安装和更新 Skill
 
-Windows 下 Codex、Claude Code 和 Hermes 通过 PATH 访问同一份 CLI。从 3.4.2 发布脚本切换到[仓库脚本的独立安装目录](platforms.md#windows-安装和升级)后，重启客户端。如果 MCP 配置里写了可执行文件的完整路径，也要改成新路径。
+Windows 下 Codex、Claude Code 和 Hermes 通过 PATH 访问同一份 CLI。升级到 3.4.3 的[独立安装目录](platforms.md#windows-安装和升级)后，重启客户端。如果 MCP 配置里写了可执行文件的完整路径，也要改成新路径。
 
 在仓库根目录先运行 `tools/dev build`。项目级安装只在当前仓库为选定客户端链接 [SKILL.md](../../SKILL.md)，源码更新后重开会话即可。
 

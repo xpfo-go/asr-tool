@@ -127,7 +127,7 @@ When upgrading, preview the [offline migration](docs/05-usage/cli.md#迁移旧�
 
 ### 4. Remote transcription
 
-Install asr-tool 3.4.2, uv, and FFmpeg on the server. Generate a token and start the service.
+Install asr-tool 3.4.3, uv, and FFmpeg on the server. Generate a token and start the service.
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
@@ -136,7 +136,7 @@ asr-tool serve
 
 The service listens on `127.0.0.1:8765` by default. On your laptop, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问) with `ssh -N -L 8765:127.0.0.1:8765 user@workstation`. In a second terminal, set `ASR_TOKEN` to the server's token.
 
-You can use curl directly. For CLI or MCP access, install asr-tool 3.4.2 and uv on the laptop. For Codex, [allow the MCP process to read the token](docs/05-usage/agents.md#录音在客户端模型在服务器).
+You can use curl directly. For CLI or MCP access, install asr-tool 3.4.3 and uv on the laptop. For Codex, [allow the MCP process to read the token](docs/05-usage/agents.md#录音在客户端模型在服务器).
 
 ```bash
 # Save subtitles on the laptop
@@ -154,7 +154,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ### 5. macOS apps
 
-[Download the desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.2/asr-desktop-macos-arm64.zip) for Apple Silicon running macOS 15 or later.
+[Download the desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.3/asr-desktop-macos-arm64.zip) for Apple Silicon running macOS 15 or later.
 
 - Open an audio or video file in `ASR 文件转写.app` and click a timestamp to replay the original audio. Press ⇧⌘G and paste a `transcriptID#paragraphNumber` reference from your agent to jump to a passage.
 - Launch `ASR Dictation.app` and grant Microphone and Accessibility permissions. The app runs in the menu bar. Hold the right Option key to speak and release it to insert the text. Quitting the app unloads the model.
@@ -166,14 +166,14 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.4.2/ASR 文件转写.app"
+open "build/releases/v3.4.3/ASR 文件转写.app"
 ```
 
 </details>
 
 ## Platforms and hardware
 
-[Download 3.4.2](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.2) · [Release notes](docs/releases/v3.4.2.md) · [Windows and Linux setup](docs/05-usage/platforms.md)
+[Download 3.4.3](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.3) · [Release notes](docs/releases/v3.4.3.md) · [Windows and Linux setup](docs/05-usage/platforms.md)
 
 | Platform | File transcription | Desktop apps |
 | --- | --- | --- |
