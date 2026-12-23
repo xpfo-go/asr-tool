@@ -468,7 +468,7 @@ def _read_hypothesis(destination, log_path, backend, settings):
     hypothesis = json.loads(destination.read_text(), parse_constant=reject_json_constant)
     if backend:
         backend.validate(hypothesis)
-        if backend.variant.device and not backend.portable:
+        if backend.candidate == "whisper":
             backend.validate_device_log(hypothesis["decoding_settings"], log_path.read_text())
     if candidate == "standard":
         if not backend:
@@ -525,6 +525,7 @@ def run(args):
                       decoding_settings=hypothesis.get("decoding_settings"))
         if backend:
             report["model_weight_bytes"] = backend.weight_bytes(manifest["models"])
+            report["execution"] = backend.execution(report["decoding_settings"] or {})
         report["row_sha256"] = row_checksum(report)
         reports.append(report)
         progress_file = output / "report.json.tmp"

@@ -1,6 +1,7 @@
 """Offline Qwen3-ASR worker using the official Transformers checkpoints."""
 
 import argparse
+from importlib.metadata import version
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -48,10 +49,12 @@ class TransformersRuntime:
 
     def diagnostics(self):
         info = dict(model_device=str(self.model.device), torch_version=str(self.torch.__version__),
-                    generation_calls=self.generations)
+                    transformers_version=version("transformers"), generation_calls=self.generations)
         if self.backend == "cuda":
             cuda = self.torch.cuda
-            info.update(cuda_runtime=self.torch.version.cuda, gpu=cuda.get_device_name(self.model.device),
+            props = cuda.get_device_properties(self.model.device)
+            info.update(cuda_runtime=self.torch.version.cuda, gpu=props.name, gpu_index=self.model.device.index,
+                        gpu_total_bytes=props.total_memory, gpu_uuid=str(getattr(props, "uuid", "")),
                         peak_allocated_bytes=cuda.max_memory_allocated(self.model.device),
                         peak_reserved_bytes=cuda.max_memory_reserved(self.model.device))
         return info

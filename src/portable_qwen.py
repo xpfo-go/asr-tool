@@ -63,6 +63,29 @@ def prepare_runtime(device):
     return python
 
 
+def runtime_inventory(device):
+    """Inspect installed workers without importing torch in the launcher or choosing a GPU."""
+    inventory = {}
+    for backend in ("cpu", "cuda") if device == "auto" else (device,):
+        python = interpreter(runtime_path(backend))
+        if not python.is_file():
+            continue
+        probe = """
+import json, sys, torch, transformers
+devices = []
+if sys.argv[1] == 'cuda':
+    for index in range(torch.cuda.device_count()):
+        props = torch.cuda.get_device_properties(index)
+        devices.append(dict(index=index, name=props.name, total_bytes=props.total_memory,
+                            uuid=str(getattr(props, 'uuid', ''))))
+print(json.dumps(dict(python=sys.version, torch=torch.__version__, transformers=transformers.__version__,
+                      cuda=torch.version.cuda, devices=devices)))
+"""
+        inventory[backend] = json.loads(subprocess.check_output(
+            [python, "-I", "-B", "-c", probe, backend], timeout=60))
+    return inventory
+
+
 def choose_profile(hardware, size, device):
     free = gpu_memory() if device != "cpu" else []
     choice = select(hardware, free, size, device)
@@ -95,8 +118,11 @@ def main():
     if args == ["--probe"]:
         return 0 if interpreter(runtime_path(choice.device)).is_file() or shutil.which("uv") else 3
     if args == ["--plan"]:
-        print(json.dumps(dict(**vars(choice), runtime_ready=interpreter(runtime_path(choice.device)).is_file(),
-                              weight_bytes=sum(v[0] for v in MODELS[choice.model]["files"].values()))))
+        plan = dict(**vars(choice), runtime_ready=interpreter(runtime_path(choice.device)).is_file(),
+                    weight_bytes=sum(v[0] for v in MODELS[choice.model]["files"].values()))
+        if os.getenv("ASR_BENCH_INVENTORY") == "1":
+            plan["runtimes"] = runtime_inventory(device)
+        print(json.dumps(plan))
         return 0
     try:
         python = prepare_runtime(choice.device)

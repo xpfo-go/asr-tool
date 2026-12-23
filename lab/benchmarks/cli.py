@@ -1,7 +1,7 @@
 """Reproducible, sequential development benchmarks for asr-tool."""
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from importlib.metadata import version
 import json
@@ -246,14 +246,16 @@ def _prepare_runners(spec, variants, adapters, output, resume):
     plan_path = output / "plan.json"
     if resume:
         previous = json.loads(plan_path.read_text())
-        for key in ("spec", "variants", "sources", "scoring", "profiles", "machine", "cpu", "memory_bytes"):
+        for key in ("spec", "variants", "sources", "scoring", "profiles", "machine", "cpu", "memory_bytes",
+                    "platform", "python"):
             if previous[key] != json.loads(json.dumps(plan_record[key])):
                 raise ValueError(f"Cannot resume with changed {key}")
     else:
         plan_path.write_text(json.dumps(plan_record, indent=2) + "\n")
     runners, binary = setup(variants, adapters, output)
     if binary:
-        if any(v.name == "whisper-turbo" for v in variants):
+        from lab.benchmarks.backends import Backend
+        if any(v.name in MODELS and not MODELS[v.name].mlx for v in variants):
             hardware = json.loads(subprocess.check_output([binary, "hardware"], text=True))
             identity = [{k: d.get(k) for k in ("backend", "name", "gpu_index", "ready", "total_bytes")}
                         for d in hardware["devices"]]
@@ -261,12 +263,33 @@ def _prepare_runners(spec, variants, adapters, output, resume):
                 raise ValueError("Cannot resume with different inference devices")
             plan_record.update(devices=identity, hardware=hardware)
             available = {d["backend"] for d in identity if d["ready"]}
+            inventories = {}
             for variant in variants:
                 if (variant.name == "whisper-turbo" and variant.device not in (None, "auto")
                         and variant.device not in available):
                     raise ValueError(f"Unavailable Whisper device: {variant.device}")
+                runner = runners[variant]
+                if not isinstance(runner, Backend) or variant.name not in MODELS or runner.python:
+                    continue
+                runtimes = None
+                if runner.portable:
+                    if variant.device not in inventories:
+                        env = dict(runner.environment(), ASR_BENCH_INVENTORY="1")
+                        plan = json.loads(subprocess.check_output([binary, "models", "plan", "portable"], env=env))
+                        if not plan.get("runtimes"):
+                            raise ValueError("Missing Transformers runtime inventory. Rebuild the benchmark CLI.")
+                        inventories[variant.device] = plan["runtimes"]
+                    runtimes = inventories[variant.device]
+                runners[variant] = replace(runner, devices=tuple(identity), runtimes=runtimes)
+            plan_record["runtimes"] = inventories
+            if resume and previous.get("runtimes") != inventories:
+                raise ValueError("Cannot resume with changed Transformers runtime or visible devices")
         plan_record["version"] = subprocess.check_output([binary, "--version"], text=True).strip()
         plan_record["runners"] = {v.label: sha256(runner.binary) for v, runner in runners.items()}
+        if os.name == "nt":
+            plan_record["libraries"] = {p.name: sha256(p) for p in binary.parent.glob("*.dll")}
+            if resume and previous.get("libraries") != plan_record["libraries"]:
+                raise ValueError("Cannot resume with changed runtime libraries")
         plan_record["resources"] = resource_identity(binary)
         if resume and previous.get("resources") != plan_record["resources"]:
             raise ValueError("Cannot resume with changed or unverified runtime resources (resource.key or scripts)")

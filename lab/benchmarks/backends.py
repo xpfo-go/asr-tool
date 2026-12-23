@@ -12,6 +12,7 @@ import sys
 from lab.benchmarks import evaluate
 from lab.benchmarks.candidates import validate_text
 from lab.benchmarks.plan import LANGUAGES, MODELS, Variant
+from lab.metrics.metrics import execution_identity
 from lab.validation.provenance import sha256
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +30,8 @@ class Backend:
     directory: Path
     candidate: str
     python: Path | None = None
+    devices: tuple = ()
+    runtimes: dict | None = None
 
     @property
     def portable(self):
@@ -50,6 +53,10 @@ class Backend:
 
     def identity(self):
         info = {"name": self.variant.name, "variant": asdict(self.variant), "bridge_sha256": sha256(Path(__file__))}
+        if self.devices:
+            info["devices"] = list(self.devices)
+        if self.runtimes:
+            info["runtimes"] = self.runtimes
         if self.python:
             info["interpreter_sha256"] = sha256(self.python)
             info["runtime"] = json.loads(subprocess.check_output([
@@ -58,6 +65,31 @@ class Backend:
                 "print(json.dumps([sys.version,m.version('mlx'),m.version('mlx-audio')]))"
             ]))
         return info
+
+    def execution(self, settings):
+        """Keep observed placement separate from routing policy and live memory counters."""
+        actual = settings.get("selected_backend")
+        engine = settings.get("engine") or ("mlx" if self.python else self.candidate)
+        result = execution_identity(settings)
+        result.update(engine=engine, requested=self.variant.device or result["requested"])
+        if self.portable:
+            runtime = self.runtimes[actual]
+            if (runtime["torch"] != settings["torch_version"] or
+                    runtime["transformers"] != settings["transformers_version"]):
+                raise ValueError("Transformers runtime changed during evaluation")
+            if actual == "cuda":
+                gpu = dict(index=settings["gpu_index"], name=settings["gpu"],
+                           total_bytes=settings["gpu_total_bytes"], uuid=settings["gpu_uuid"])
+                if gpu not in runtime["devices"] or runtime["cuda"] != settings["cuda_runtime"]:
+                    raise ValueError("CUDA device or runtime changed during evaluation")
+                return result
+        if self.devices and actual:
+            match = next((d for d in self.devices if d["backend"] == actual and
+                          (actual == "cpu" or d["gpu_index"] == settings.get("gpu_index"))), None)
+            if not match:
+                raise ValueError("Inference device absent from hardware inventory")
+            result.update(name=match["name"], total_bytes=match["total_bytes"])
+        return result
 
     def command(self, command):
         if self.portable:
@@ -94,16 +126,18 @@ class Backend:
             selected = settings.get("selected_backend")
             if (settings != raw["settings"] or settings.get("engine") != "qwen-transformers"
                     or selected not in ("cpu", "cuda") or self.variant.device not in ("auto", selected)
+                    or settings.get("requested_backend") != self.variant.device
+                    or settings.get("model_device") != ("cpu" if selected == "cpu" else f"cuda:{settings.get('gpu_index')}")
                     or settings.get("language") != LANGUAGES[self.variant.language]
                     or settings.get("window_seconds") != 60 or settings.get("temperature") != 0
                     or settings.get("window_policy") != "fixed_nonoverlapping"):
                 raise ValueError("Unexpected Transformers engine, device or decoding settings")
             return
-        if self.variant.device:
+        if self.candidate == "whisper":
             settings = raw["decoding_settings"]
             selected = settings.get("selected_backend")
-            if (settings.get("engine") != "whisper.cpp" or not selected or
-                    self.variant.device not in ("auto", selected)):
+            if (settings.get("engine") != "whisper.cpp" or selected not in ("cpu", "cuda", "metal") or
+                    self.variant.device not in (None, "auto", selected)):
                 raise ValueError("Unexpected Whisper engine or device")
         if self.python:
             settings = raw["decoding_settings"] if self.candidate == "standard" else raw["settings"]
