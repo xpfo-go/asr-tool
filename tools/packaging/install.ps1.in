@@ -1,0 +1,61 @@
+# Generated with the same release payload checks as install.sh.
+[CmdletBinding()]
+param(
+    [ValidateSet("CLI","Codex","Claude","Both")][string]$Client = "CLI",
+    [switch]$Uninstall
+)
+$ErrorActionPreference = "Stop"
+$tag = '@TAG@'
+$base = "https://github.com/xpfo-go/asr-tool/releases/download/$tag"
+$cli = Join-Path $HOME ".local/share/asr-tool/cli"
+$codex = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
+$claude = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
+$codex = Join-Path $codex "skills/asr-tool"
+$claude = Join-Path $claude "skills/asr-tool"
+if (![Environment]::Is64BitOperatingSystem) { throw "Requires 64-bit Windows" }
+python -I -c "import sys; sys.exit(sys.version_info < (3, 11))"
+if ($LASTEXITCODE -ne 0) { throw "Install Python 3.11 or newer" }
+
+function Get-AsrPackage($Name, $Hash) {
+    $path = Join-Path $work $Name
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$Name" -OutFile $path
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $Hash) {
+        throw "Download verification failed for $Name"
+    }
+    return $path
+}
+function Invoke-AsrInstaller([string]$Code, [string[]]$Arguments) {
+    $Code | python -I -X utf8 -B - @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Could not update asr-tool. Close running instances and check the error above." }
+}
+$payload = @'
+@INSTALL_PAYLOAD@
+'@
+$skill = @'
+@INSTALL_SKILL@
+'@
+$remove = @'
+@UNINSTALL_CLI@
+'@
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$rest = @($userPath -split ";" | Where-Object { $_ -and $_ -ne $cli })
+if ($Uninstall) {
+    Invoke-AsrInstaller $remove @($cli, (Join-Path $HOME ".local/bin/asr-tool"), $codex, $claude)
+    if (!(Test-Path -LiteralPath $cli)) {
+        [Environment]::SetEnvironmentVariable("Path", ($rest -join ";"), "User")
+    }
+    return
+}
+$work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+try {
+    $archive = Get-AsrPackage "asr-tool-windows-x86_64.zip" '@CLI_SHA@'
+    if ($Client -ne "CLI") { $skills = Get-AsrPackage "asr-tool-skill.zip" '@SKILL_SHA@' }
+    Invoke-AsrInstaller $payload @($archive, $cli, $tag)
+    [Environment]::SetEnvironmentVariable("Path", ((@($cli) + $rest) -join ";"), "User")
+    $env:Path = "$cli;$env:Path"
+    if ($Client -in @("Codex","Both")) { Invoke-AsrInstaller $skill @($skills, $codex, $tag) }
+    if ($Client -in @("Claude","Both")) { Invoke-AsrInstaller $skill @($skills, $claude, $tag) }
+    Write-Host "Installed asr-tool $tag. Run asr-tool doctor and asr-tool setup."
+} finally {
+    Remove-Item -LiteralPath $work.FullName -Recurse -Force
+}

@@ -4,7 +4,7 @@
 
 ## 第一次来
 
-[English guide · CLI, MCP and HTTP](05-usage/start.md)
+[安装与升级](05-usage/install.md) · [English guide · CLI, MCP and HTTP](05-usage/start.md)
 
 - **接入 Agent**　[Codex 与 Claude Code 的 Skill 和 MCP](05-usage/agents.md) · [后台进程与模型占用](05-usage/agents.md#模型什么时候占用内存)
 - **转写录音或听写**　[本机 CLI](05-usage/cli.md) · [跨机器转写与 HTTP](05-usage/http.md) · [Linux 服务与 Windows 听写预览](05-usage/platforms.md) · [macOS 操作](05-usage/macOS.md)

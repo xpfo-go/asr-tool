@@ -38,7 +38,7 @@ enum MenuStatus: Equatable {
 @MainActor
 final class DictationMenu: NSObject, ObservableObject, NSPopoverDelegate {
     enum Page { case main, hotwords, shortcut, language }
-    enum Action { case retry, authorize, stop, review, copy, quit, key(HoldKey), words(Hotwords), language(DictationMode) }
+    enum Action { case retry, authorize, stop, review, copy, update, quit, key(HoldKey), words(Hotwords), language(DictationMode) }
 
     @Published var status = MenuStatus.loading
     @Published var hasText = false
@@ -181,6 +181,7 @@ struct DictationMenuView: View {
             }
             MenuRow("doc.on.doc", "复制最近听写") { menu.perform(.copy) }.disabled(!menu.hasText || busy)
             line
+            MenuRow("arrow.down.circle", "检查更新…") { menu.perform(.update) }.disabled(busy)
             MenuRow("power", "退出 ASR 听写", "⌘Q") { menu.perform(.quit) }.keyboardShortcut("q")
         }
     }

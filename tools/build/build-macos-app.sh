@@ -110,13 +110,17 @@ if [[ -z "$signing_identity" ]]; then
     signing_identity="$(security find-identity -v -p codesigning | awk '/"Apple Development:/ { print $2; exit }')"
 fi
 signing_identity="${signing_identity:--}"
-codesign --force --sign "$signing_identity" "$app_dir/Contents/MacOS/asr-engine"
-codesign --force --sign "$signing_identity" "$app_dir/Contents/MacOS/asr-tool"
+sign_flags=(--timestamp=none)
+if [[ "$signing_identity" == "Developer ID Application:"* ]]; then
+    sign_flags=(--timestamp --options runtime)
+fi
+codesign --force "${sign_flags[@]}" --sign "$signing_identity" "$app_dir/Contents/MacOS/asr-engine"
+codesign --force "${sign_flags[@]}" --sign "$signing_identity" "$app_dir/Contents/MacOS/asr-tool"
 if [[ "$signing_identity" == "-" ]]; then
     codesign --force --sign - --identifier "$bundle_id" \
         --requirements "=designated => identifier \"$bundle_id\"" "$app_dir"
 else
-    codesign --force --sign "$signing_identity" --identifier "$bundle_id" "$app_dir"
+    codesign --force "${sign_flags[@]}" --sign "$signing_identity" --identifier "$bundle_id" "$app_dir"
 fi
 codesign --verify --deep --strict "$app_dir"
 env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "$app_dir/Contents/MacOS/asr-tool" --version >/dev/null

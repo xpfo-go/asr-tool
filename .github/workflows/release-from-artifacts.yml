@@ -60,13 +60,14 @@ jobs:
           for platform in linux-x86_64 macos-arm64 windows-x86_64; do
             cp "build/ci-artifacts/asr-tool-$platform/asr-tool-$platform.zip" "$dest/"
           done
-          cp build/ci-artifacts/asr-tool-macos-arm64/asr-desktop-macos-arm64.zip "$dest/"
+          cp build/ci-artifacts/asr-tool-macos-arm64/asr-desktop-macos-arm64.{zip,dmg} "$dest/"
           python3 tools/packaging/package-skill.py "$dest"
+          python3 tools/packaging/channels.py "$dest" "$TAG"
           cp install.sh docs/06-licensing/THIRD_PARTY_NOTICES.txt "$dest/"
           git archive --format=zip --prefix="asr-tool-$TAG/" -o "$dest/asr-tool-$TAG-source.zip" HEAD
           cd "$dest"
           for file in *.zip; do unzip -tq "$file"; done
-          sha256sum *.zip install.sh THIRD_PARTY_NOTICES.txt > SHA256SUMS
+          sha256sum *.zip *.whl *.dmg *.yaml *.rb install.sh install.ps1 THIRD_PARTY_NOTICES.txt > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Create or refresh draft only
         env:

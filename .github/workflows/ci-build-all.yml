@@ -126,6 +126,7 @@ jobs:
           ASR_RUN_TESTS=0 tools/dev package --output build/releases/desktop
           mkdir -p build/ci-artifacts
           ditto -c -k --keepParent build/releases/desktop build/ci-artifacts/asr-desktop-macos-arm64.zip
+          bash tools/packaging/dmg.sh build/releases/desktop build/ci-artifacts/asr-desktop-macos-arm64.dmg
       - name: Package and smoke-test the installed CLI
         if: inputs.package || runner.os == 'Windows'
         shell: bash
@@ -135,10 +136,20 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             bash tests/integration/windows_install.sh build/ci-artifacts/asr-tool-windows-x86_64.zip "$(python tools/dev path | tr -d '\r')"
           fi
+      - name: Check generated PowerShell installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String '^ASR_APP_VERSION:INTERNAL=(.*)$' "$(python tools/dev path)/CMakeCache.txt").Matches[0].Groups[1].Value
+          python tools/packaging/package-skill.py build/ci-artifacts
+          python tools/packaging/channels.py build/ci-artifacts "v$version"
+          $null = [scriptblock]::Create((Get-Content -Raw build/ci-artifacts/install.ps1))
       - uses: actions/upload-artifact@v6
         if: inputs.package
         with:
           name: asr-tool-${{ matrix.platform }}
-          path: build/ci-artifacts/*.zip
+          path: |
+            build/ci-artifacts/asr-tool-${{ matrix.platform }}.zip
+            build/ci-artifacts/asr-desktop-macos-arm64.*
           if-no-files-found: error
           compression-level: 0

@@ -252,6 +252,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "复制最近文字", action: #selector(copyResult), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "模型管理…", action: #selector(showModels), keyEquivalent: "")
+        menu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "")
         menu.addItem(withTitle: "退出", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items { item.target = self }
         statusItem.menu = menu
@@ -265,6 +266,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handleMenu(_ command: DictationMenu.Action) {
         let canConfigure = state == .idle && fileJob == nil && modelPreparation == nil
         switch command {
+        case .update: checkUpdates()
         case .quit: quit()
         case .stop: stop()
         case .authorize: showSettings()
@@ -301,6 +303,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             appMenu.addItem(withTitle: "权限与模型…", action: #selector(showSettings), keyEquivalent: ",").target = self
         }
         appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "隐藏 " + appTitle, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "退出 " + appTitle, action: #selector(quit), keyEquivalent: "q").target = self
         appItem.submenu = appMenu
@@ -978,6 +981,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var models = ModelWindow()
     @objc private func showModels() { models.show() }
 
+    @objc private func checkUpdates() { ReleaseCheck.check() }
     @objc private func quit() { NSApp.terminate(nil) }
     private func preview(_ path: String) {
         if let appearance = argument("--preview-appearance") {
