@@ -686,9 +686,11 @@ for folder in dict.fromkeys([cli, *skills]):
         expected = files.get(path.relative_to(folder).as_posix())
         if expected and path.is_file():
             with path.open("rb") as f:
-                if hashlib.file_digest(f, "sha256").hexdigest() == expected:
-                    path.unlink()
-                    continue
+                actual = hashlib.file_digest(f, "sha256").hexdigest()
+            # Windows requires the checksum handle to be closed before deletion.
+            if actual == expected:
+                path.unlink()
+                continue
         kept.append(path)
     if not kept:
         marker.unlink()

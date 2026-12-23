@@ -302,12 +302,15 @@ PYTHON
   link_cli
   echo unrelated > "$HOME/.local/bin/libggml.so"
   echo custom > "$install_dir/user.txt"
+  echo edited > "$install_dir/asr-resources/modelctl.py"
   mkdir -p "$HOME/.cache/huggingface/hub"
   touch "$HOME/.cache/huggingface/hub/model" "$HOME/.local/share/asr-tool/tasks.sqlite"
   CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude" main --uninstall
   [[ ! -e "$install_dir/asr-tool" && ! -L "$HOME/.local/bin/asr-tool" ]]
   [[ -f "$HOME/.cache/huggingface/hub/model" && -f "$HOME/.local/share/asr-tool/tasks.sqlite" ]]
   [[ -f "$HOME/.local/bin/libggml.so" && -f "$install_dir/user.txt" ]]
+  assert_eq 'edited' "$(cat "$install_dir/asr-resources/modelctl.py")"
+  [[ ! -e "$install_dir/asr-resources/resource.key" ]]
 )
 
 assert_eq "$temp_home/.zshrc" "$(choose_shell_rc_file /bin/zsh)"
