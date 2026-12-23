@@ -2,8 +2,6 @@
   <img src="docs/05-usage/assets/asr-tool.svg" alt="asr-tool" width="100%">
 </h1>
 
-<p align="center"><strong>Transcribe meetings, subtitle videos, and let your agent find the exact quote.</strong></p>
-
 <p align="center">
   <a href="https://github.com/xpfo-go/asr-tool/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/xpfo-go/asr-tool?color=147b68"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-14648c"></a>
@@ -23,37 +21,7 @@
 
 ## About
 
-asr-tool runs Qwen3-ASR and Whisper on macOS, Windows, and Linux. Work offline on a laptop or share a consumer GPU with your team over HTTP and MCP.
-
-[**M2 Pro** · 46 min 27 s of audio in **4 min 31 s**　|　**RTX 3060** · 308 s of Mandarin speech in **10.66 s**](#benchmark)
-
-> **Ask your agent**　“What time is the review now? Quote the recording.”
->
-> **Friday at 3 p.m.** · `00:00.000–00:02.720`<br>
-> “The project review has moved to Friday at 3 p.m.”
-
-<details>
-<summary>See the subtitles or try dictating the follow-up on a Mac</summary>
-
-These cues came from a local run on a synthesized recording.
-
-```bash
-asr-tool meeting.wav -l auto -o meeting.srt
-```
-
-```srt
-1
-00:00:00,000 --> 00:00:02,720
-The project review has moved to Friday at 3 p.m.
-
-2
-00:00:02,720 --> 00:00:04,865
-Please send the slides to David by noon.
-```
-
-On a Mac, open ASR Dictation and click in a draft email. Hold Right Option, say “Please send the slides to David by noon,” and release to insert the text at the cursor.
-
-</details>
+asr-tool transcribes speech on macOS, Windows, and Linux using Qwen3-ASR or Whisper. It runs locally or as an HTTP or MCP service.
 
 ## Features
 

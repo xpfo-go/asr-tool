@@ -2,8 +2,6 @@
   <img src="docs/05-usage/assets/asr-tool.svg" alt="asr-tool" width="100%">
 </h1>
 
-<p align="center"><strong>把会议录音转成文字，给视频配字幕，让 Agent 找到原话。</strong></p>
-
 <p align="center">
   <a href="https://github.com/xpfo-go/asr-tool/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/xpfo-go/asr-tool?color=147b68"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-14648c"></a>
@@ -22,37 +20,7 @@
 
 ## About
 
-asr-tool 支持 macOS、Windows 和 Linux。用笔记本就能离线转写多语言录音，也可以把 Qwen3-ASR 或 Whisper 部署在有消费级显卡的电脑上，供团队通过 HTTP 和 MCP 调用。
-
-[**M2 Pro** 处理 46 分 27 秒录音，用时 **4 分 31 秒** · **RTX 3060** 处理 308 秒普通话录音，用时 **10.66 秒**](#benchmark)
-
-> **问 Agent**　“项目评审改到了几点？把原话也给我。”
->
-> **周五下午 3 点** · `00:00.000–00:02.720`<br>
-> “The project review has moved to Friday at 3 p.m.”
-
-<details>
-<summary>看同一段录音的字幕，或试试 Mac 听写</summary>
-
-下面是用合成语音在本机转写得到的两条字幕。
-
-```bash
-asr-tool meeting.wav -l auto -o meeting.srt
-```
-
-```srt
-1
-00:00:00,000 --> 00:00:02,720
-The project review has moved to Friday at 3 p.m.
-
-2
-00:00:02,720 --> 00:00:04,865
-Please send the slides to David by noon.
-```
-
-在 Mac 上打开 ASR 听写，点进邮件正文，按住右 Option 说“请在中午前把幻灯片发给 David”，松键后在光标处核对文字。
-
-</details>
+asr-tool 是一款支持 macOS、Windows 和 Linux 的语音转写工具。可在本机运行 Qwen3-ASR 或 Whisper，也可部署为 HTTP 或 MCP 服务。
 
 ## 功能
 
