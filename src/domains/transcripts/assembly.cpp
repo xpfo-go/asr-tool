@@ -5,6 +5,21 @@
 #include <cctype>
 #include <cmath>
 
+namespace {
+bool needs_space(const std::string& left, const std::string& right) {
+    if (!transcript::ascii_word(right.front())) return false;
+    if (transcript::ascii_word(left.back())) return true;
+    if (left.back() == '!' || left.back() == '?') return true;
+    if (left.back() != '.' || left.size() < 2) return false;
+    // A period may split a decimal, a domain name or an initialism.
+    const auto before = static_cast<unsigned char>(left[left.size() - 2]);
+    const auto after = static_cast<unsigned char>(right.front());
+    if (std::isdigit(before) && std::isdigit(after)) return false;
+    if (right.size() > 1 && right[1] == '.' && std::isalpha(before)) return false;
+    return std::isupper(after) || std::isdigit(after);
+}
+}
+
 std::vector<TranscriptParagraph> transcript_paragraphs(const std::vector<Segment>& segments) {
     std::vector<TranscriptParagraph> paragraphs;
     for (const auto& segment : segments) {
@@ -18,7 +33,7 @@ std::vector<TranscriptParagraph> transcript_paragraphs(const std::vector<Segment
             if (previous.speaker == segment.speaker && previous.overlap == segment.overlap &&
                 segment.start_ms >= previous.audio.end_ms && segment.start_ms - previous.audio.end_ms <= 1500 &&
                 segment.end_ms - previous.audio.start_ms <= 30000) {
-                if (transcript::ascii_word(previous.text.back()) && transcript::ascii_word(segment.text.front())) previous.text += ' ';
+                if (needs_space(previous.text, segment.text)) previous.text += ' ';
                 previous.text += segment.text;
                 previous.audio.end_ms = segment.end_ms;
                 previous.approximate_timing |= approximate;

@@ -317,6 +317,20 @@ void test_local_selection() {
 }
 
 void test_readable_text(const std::filesystem::path& directory) {
+    auto joined = [](const std::string& left, const std::string& right) {
+        return transcript_paragraphs({{left, 0, 500, -1, false, false, {}, {}},
+                                      {right, 500, 1000, -1, false, false, {}, {}}}).at(0).text;
+    };
+    check(joined("At 3 p.m.", "Please send it.") == "At 3 p.m. Please send it.",
+          "separate sentences after a dotted abbreviation");
+    check(joined("Ready?", "yes!") == "Ready? yes!" &&
+          joined("Good!", " Next.") == "Good! Next." &&
+          joined("Done.", "2 files left.") == "Done. 2 files left.",
+          "separate successive sentences without doubling whitespace");
+    check(joined("3.", "14") == "3.14" && joined("example.", "com") == "example.com" &&
+          joined("U.", "S.") == "U.S." && joined("计划。", "OK") == "计划。OK" &&
+          joined("Stop.", "下一项") == "Stop.下一项",
+          "preserve decimals, domains, initials and mixed-language boundaries");
     TranscriptionResult result;
     result.speakers_available = true;
     result.segments = {{"Hello", 0, 500, 0, false, true, .5, {"low_asr_confidence"}},
