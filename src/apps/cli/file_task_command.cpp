@@ -169,7 +169,8 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     } else if (operation == "result" && argc == 6 &&
                (std::string_view(argv[4]) == "-f" || std::string_view(argv[4]) == "--format")) {
         const std::string_view format = argv[5];
-        if (format == "srt") result_format = OutputFormat::Srt;
+        if (format == "txt") result_format = OutputFormat::Text;
+        else if (format == "srt") result_format = OutputFormat::Srt;
         else if (format == "vtt") result_format = OutputFormat::Vtt;
         else valid = format == "json";
     } else {
@@ -185,7 +186,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                      "       asr-tool task list (20 latest tasks, JSON Lines)\n"
                      "       asr-tool task {status|cancel|discard-progress} TASK_ID\n"
                      "       asr-tool task {retry|resume} TASK_ID [--progress]\n"
-                     "       asr-tool task result TASK_ID [-f json|srt|vtt]\n"
+                     "       asr-tool task result TASK_ID [-f json|txt|srt|vtt]\n"
 #ifdef __APPLE__
                      "       Apple Silicon defaults to Qwen (zh). Prompts and other languages use Whisper.\n"
                      "       --whisper: native recognition with speakers by default. Use --no-speakers for text only.\n"

@@ -30,14 +30,14 @@ if(TARGET asr_file_tasks)
         add_test(NAME qwen_live COMMAND qwen_live_test "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/recognition/qwen")
         set_tests_properties(qwen_live PROPERTIES TIMEOUT 15)
-        add_test(NAME file_task_subtitles COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/file_task_subtitles.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
-        set_tests_properties(file_task_subtitles PROPERTIES TIMEOUT 20)
         add_test(NAME file_task_publication COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/file_task_publication.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
         set_tests_properties(file_task_publication PROPERTIES TIMEOUT 30)
     endif()
     if(Python3_Interpreter_FOUND)
+        add_test(NAME file_task_subtitles COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/file_task_subtitles.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
+        set_tests_properties(file_task_subtitles PROPERTIES TIMEOUT 20)
         add_test(NAME task_directory_init COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/task_directory_init.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
         set_tests_properties(task_directory_init PROPERTIES TIMEOUT 10)

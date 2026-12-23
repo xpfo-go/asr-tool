@@ -1,9 +1,9 @@
 """Export a completed native task without an audio file or an installed model."""
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
-import resource
 import signal
 import sqlite3
 import subprocess
@@ -14,15 +14,18 @@ import tempfile
 def _check_output_failures(tasks, binary, env, call, task_id, raw):
     # Limit only the reader's output. No need to exhaust the host disk.
     def limit_output():
+        import resource
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, (48, 48))
 
-    for fmt in ("json", "srt", "vtt"):
+    for fmt in ("json", "txt", "srt", "vtt"):
         destination = tasks / ("limited." + fmt)
-        with destination.open("xb") as output:
+        # Windows has no RLIMIT_FSIZE. Pass a read-only file handle to force a write error.
+        destination.touch(exist_ok=False)
+        with destination.open("rb" if os.name == "nt" else "wb") as output:
             limited = subprocess.run([binary, "task", "result", task_id, "-f", fmt], env=env,
                                      stdout=output, stderr=subprocess.PIPE, timeout=10,
-                                     preexec_fn=limit_output)
+                                     preexec_fn=None if os.name == "nt" else limit_output)
         assert destination.stat().st_size <= 48
         assert limited.returncode == 4 and b"stdout" in limited.stderr, (fmt, limited)
         if fmt == "json":
@@ -38,7 +41,7 @@ def _check_output_failures(tasks, binary, env, call, task_id, raw):
             failed = subprocess.run([binary, "task", *args], env=env, stdout=unwritable,
                                     stderr=subprocess.PIPE, timeout=10)
             assert failed.returncode == 4 and b"stdout" in failed.stderr, failed
-    with sqlite3.connect(tasks / "tasks.sqlite3") as db:
+    with closing(sqlite3.connect(tasks / "tasks.sqlite3")) as db, db:
         row = db.execute("SELECT id, state, effective_settings_json FROM file_tasks WHERE source_path = ?",
                          (str(recording.resolve()),)).fetchone()
         assert row and row[1:] == ("cancelled", None) and row[0].encode() in failed.stderr, row
@@ -63,7 +66,7 @@ def _seed_subtitle_cases(tasks, call):
     }
     raw = json.dumps(payload, ensure_ascii=False)
     assert call("status", task_id).returncode != 0
-    with sqlite3.connect(tasks / "tasks.sqlite3") as db:
+    with closing(sqlite3.connect(tasks / "tasks.sqlite3")) as db, db:
         insert = ("INSERT INTO file_tasks (id, state, source_path, source_sha256, options_json, "
                   "effective_settings_json, result_json) VALUES (?, ?, ?, ?, '{}', '{}', CAST(? AS TEXT))")
         missing = str(tasks / "unavailable.wav")
@@ -94,6 +97,9 @@ def verify(binary):
 
         assert call("result", task_id).stdout == raw
         _check_output_failures(tasks, binary, env, call, task_id, raw)
+        text = call("result", task_id, "-f", "txt")
+        assert text.returncode == 0, text.stderr
+        assert "方案 <B> & review" in text.stdout and "明天" in text.stdout
         srt = call("result", task_id, "-f", "srt")
         assert srt.returncode == 0, srt.stderr
         assert srt.stdout == (
