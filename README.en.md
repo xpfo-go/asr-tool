@@ -45,9 +45,9 @@ On macOS, Windows, and Linux, you can run Qwen3-ASR or Whisper locally or host a
 
 ### 1. Install the Skill
 
-Install Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, run the installer in Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
+The commands below use Bash and curl. The 3.9.0 release installer requires Python 3.11 or later. On Windows, use Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
 
-For remote transcription, choose the standard install and press Enter at the download prompt. The server downloads the models.
+You can install the Skill without [uv](https://docs.astral.sh/uv/getting-started/installation/). You’ll need uv to set up Qwen3-ASR, run MCP or HTTP services, or connect to a server through the CLI. Local transcription also requires FFmpeg with ffprobe.
 
 <details>
 <summary>Choose a cache folder before installing</summary>
@@ -92,7 +92,12 @@ To install the CLI and the Skills for both Codex and Claude Code, download the [
 | Download models | Bash | Windows PowerShell |
 | --- | --- | --- |
 | During installation | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
-| On first transcription | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+| Skip model downloads | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+
+If you cloned the repository, run `bash install.sh` from its root. This script reuses Python 3.11+ or installs uv as needed to create a private Python environment.
+
+- `bash install.sh --skip-models` installs the CLI and selected Skills without setting up local transcription.
+- `bash install.sh --remote-only` prepares the remote client, installing uv if needed and skipping FFmpeg and models.
 
 Open a new terminal and run `asr-tool --version`. [Windows installation and upgrades](docs/05-usage/platforms.md#windows-安装和升级)
 
@@ -124,7 +129,7 @@ Run `asr-tool mcp install codex --audio meeting.m4a` to share one recording. Rep
 <details>
 <summary>Manual setup</summary>
 
-Install the CLI, uv, and FFmpeg. The Skill is optional. The first run of `asr-tool mcp --help` installs the MCP dependencies through uv. [Windows PowerShell examples](docs/05-usage/platforms.md#powershell-接入-agent)
+The first run of `asr-tool mcp --help` installs the MCP dependencies through uv. [Windows PowerShell examples](docs/05-usage/platforms.md#powershell-接入-agent)
 
 ```bash
 mkdir -p datasets/inbox
@@ -192,7 +197,7 @@ Install asr-tool, uv, and FFmpeg on the computer that will run the models. Start
 asr-tool serve
 ```
 
-On the computer with the audio or video file, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问). Upload the file from a second terminal.
+On the computer with the audio or video file, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问). Upload the file with curl from a second terminal. This computer doesn’t need asr-tool, uv, or any models.
 
 ```bash
 curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \

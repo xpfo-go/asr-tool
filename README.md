@@ -44,9 +44,9 @@ asr-tool 可以将音频和视频文件中的语音转成文字，也能实时�
 
 ### 1. 安装 Skill
 
-先安装 Python 3.11 或更高版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。Windows 用户可在 Git Bash 中运行安装命令。Linux ARM64 用户请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
+下面的命令用 Bash 和 curl 安装发布版。3.9.0 的安装脚本需要 Python 3.11 或更高版本。Windows 可用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
 
-如果只用远程服务转写，选常规安装，提示下载模型时直接回车。模型由服务器下载。
+安装 Skill 不用预装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。首次配置 Qwen3-ASR、启动 MCP 或 HTTP 服务、用 CLI 连接远程服务时需要 uv。本机转写还需要 FFmpeg（含 ffprobe）。
 
 <details>
 <summary>安装前更改模型缓存目录（例如 Windows 的 D 盘）</summary>
@@ -91,7 +91,12 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 | 何时下载模型 | Bash | Windows PowerShell |
 | --- | --- | --- |
 | 安装时下载 | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
-| 首次转写时下载 | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+| 跳过模型下载 | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+
+如果已克隆仓库，在项目根目录运行 `bash install.sh` 即可。仓库里的脚本会复用已有的 Python 3.11+，缺少时会自动准备 uv 和独立的 Python 环境。
+
+- `bash install.sh --skip-models` 只装 CLI 和所选 Skill，跳过本机转写配置。
+- `bash install.sh --remote-only` 为远程调用补装缺少的 uv，跳过 FFmpeg 和模型。
 
 重开终端，运行 `asr-tool --version` 查看版本。[Windows 安装与升级](docs/05-usage/platforms.md#windows-安装和升级)
 
@@ -123,7 +128,7 @@ tools/dev skill codex claude
 <details>
 <summary>手动接入</summary>
 
-MCP 需要 CLI、uv 和 FFmpeg，Skill 可选。首次运行 `asr-tool mcp --help` 时，uv 会安装依赖。[Windows PowerShell 示例](docs/05-usage/platforms.md#powershell-接入-agent)
+首次运行 `asr-tool mcp --help` 时，uv 会安装 MCP 依赖。[Windows PowerShell 示例](docs/05-usage/platforms.md#powershell-接入-agent)
 
 ```bash
 mkdir -p datasets/inbox
@@ -191,7 +196,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 asr-tool serve
 ```
 
-在存放音视频文件的电脑上建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，另开一个终端上传文件。
+在存放音视频文件的电脑上建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，另开一个终端用 curl 上传文件。这台电脑无需安装 asr-tool、uv 或模型。
 
 ```bash
 curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
