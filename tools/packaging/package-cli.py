@@ -42,7 +42,7 @@ def package(build, output):
                      "apps/mcp/hosting.py", "apps/mcp/remote_proxy.py", "apps/mcp/live_server.py",
                      "adapters/remote/client.py", "adapters/remote/storage.py",
                      "adapters/remote/live_client.py", "adapters/remote/sources.py",
-                     "domains/models/registry/models.json"):
+                     "adapters/model_sources/migration.py", "domains/models/registry/models.json"):
             if not (resources / name).stat().st_size:
                 raise ValueError(f"Empty resource: {name}")
         for path in resources.rglob("*"):
@@ -81,6 +81,10 @@ def package(build, output):
             raise ValueError("models list returned no output")
         if "native-meeting" not in json.loads(profiles):
             raise ValueError("Missing native-meeting in model registry")
+        env["XDG_CACHE_HOME"] = str(prefix / "empty-cache")
+        plan = json.loads(run("models", "migrate", "--dry-run"))
+        if plan["files"] or plan["errors"] or (prefix / "empty-cache").exists():
+            raise ValueError("Cache migration preview must be read-only")
         if not any(d["backend"] == "cpu" and d["ready"] for d in json.loads(run("hardware"))["devices"]):
             raise ValueError("CPU backend unavailable")
         (prefix / artifact.name).replace(artifact)

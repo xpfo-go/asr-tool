@@ -6,7 +6,7 @@ set(scripts portable_qwen.py domains/models/portable.py agent.py apps/mcp/launch
     domains/translation/__init__.py domains/translation/delivery.py domains/translation/quality.py
     apps/__init__.py domains/__init__.py domains/transcripts/__init__.py
     adapters/__init__.py adapters/recognition/__init__.py
-    adapters/model_sources/cache.py
+    adapters/model_sources/cache.py adapters/model_sources/migration.py
     domains/models/catalog.py domains/models/registry/models.json
     domains/transcripts/paragraph_audio.py domains/transcripts/search.py)
 file(GLOB workers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/src"

@@ -4,7 +4,7 @@
 
 ## 在服务器上转写
 
-3.4.1 需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
+远程转写需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
 
 ```bash
 asr-tool meeting.mp4 --server https://asr.example.com -o meeting.srt
@@ -19,7 +19,7 @@ unset ASR_SERVER
 
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.1/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.2/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build
@@ -125,6 +125,21 @@ ASR_OFFLINE=1 asr-tool models ensure transcription --offline
 | 英译中、中译英、双向字幕 | `opus-en-zh`、`opus-zh-en`、`translation` |
 
 `models path` 返回三个位置。`hub` 是 Hugging Face 缓存，优先级依次为 `HF_HUB_CACHE`、`HUGGINGFACE_HUB_CACHE`、`HF_HOME` 下的 hub 和默认缓存。`models` 存放其他来源的共享权重。`view` 是当前版本的运行脚本和模型链接。不同版本可以指向同一份权重。Finder 启动的应用通常读不到终端临时设置的环境变量。
+
+### 迁移旧版权重
+
+新下载的 Hugging Face 权重直接写入 `hub`。旧版已经下载的文件也可以继续用。需要让其他 Hugging Face 客户端复用这些文件时，先预览，再执行迁移。
+
+```bash
+asr-tool models migrate --dry-run
+asr-tool models migrate
+```
+
+默认扫描 `models` 中已登记的 Hugging Face 文件。也可以加上功能名，例如 `asr-tool models migrate transcription`。输出的 `files` 是快照文件数，`unique_bytes` 是按内容去重后的字节数，不能当作释放的磁盘空间。
+
+迁移不联网。工具校验 SHA-256，在同一文件系统用硬链接建立固定版本的快照，并把原路径改为指向快照的符号链接。Windows 没有符号链接权限时保留硬链接。其他程序用登记表中的仓库名和 `revision` 即可离线读取。工具不会修改 Hub 的默认分支、其他来源的模型或 Whisper 自己的缓存。
+
+跨盘、文件损坏或目标冲突时保留原文件，在 `errors` 中报告原因并返回退出码 3。解决后可重新执行。迁移后清理 Hub 快照也会影响依赖它的旧版本。
 
 `ASR_OFFLINE=1` 或 `HF_HUB_OFFLINE=1` 会禁止模型下载，缺少文件时给出错误。离线使用前请提前准备 MCP 依赖。听写只用内置规则时，将[外部模型纠错](macOS.md#文字纠错)设为 `off`。`asr-tool models clean --dry-run` 可以查看项目管理的共享文件。
 

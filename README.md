@@ -33,7 +33,7 @@ asr-tool 可以把手机录音、会议录音和视频里的语音转成文字�
 
 ## 平台与硬件
 
-[3.4.1 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.1) · [版本说明](docs/releases/v3.4.1.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
+[3.4.2 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.2) · [版本说明](docs/releases/v3.4.2.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
 
 | 平台 | 文件转写 | 桌面应用 | CLI、Skill、MCP 和 HTTP |
 | --- | --- | --- | --- |
@@ -107,6 +107,8 @@ claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" m
 
 ### 3. 本机 CLI
 
+旧版用户可以用 `asr-tool models migrate --dry-run` 预览[离线迁移](docs/05-usage/cli.md#迁移旧版权重)，让其他 Hugging Face 客户端复用已有权重。
+
 用 `asr-tool doctor` 检查运行环境。在 Mac 上，`asr-tool models plan transcription` 可以估算默认模型还要下载多少数据。
 
 把 `datasets/会议.m4a` 换成录音或视频的路径。第一条命令在原文件旁生成 TXT，第二条生成 SRT 字幕。
@@ -129,7 +131,7 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. 在另一台电脑上转写
 
-例如，录音在笔记本上，模型跑在 Linux 工作站。两端都安装 asr-tool 3.4.1 和 uv，工作站还需要 FFmpeg。先在工作站设置随机令牌并启动服务。
+例如，录音在笔记本上，模型跑在 Linux 工作站。两端都安装 asr-tool 3.4.2 和 uv，工作站还需要 FFmpeg。先在工作站设置随机令牌并启动服务。
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
@@ -154,7 +156,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ### 5. macOS App
 
-[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.1/asr-desktop-macos-arm64.zip)，需要 Apple Silicon 和 macOS 15 或更高版本。解压后有两个应用。
+[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.2/asr-desktop-macos-arm64.zip)，需要 Apple Silicon 和 macOS 15 或更高版本。解压后有两个应用。
 
 - `ASR 文件转写.app` 用于导入录音和视频。点击段落时间戳可以回听原音。按 ⇧⌘G 粘贴 Agent 返回的 `稿件ID#段落编号`，可以直接跳到对应段落。
 - `ASR Dictation.app` 在菜单栏运行。授权麦克风和辅助功能后，按住右 Option 说话。听写时 Zipformer 先显示文字，句末再由 Whisper 复核。退出应用会释放听写模型。
@@ -167,7 +169,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.4.1/ASR 文件转写.app"
+open "build/releases/v3.4.2/ASR 文件转写.app"
 ```
 
 ## Benchmark

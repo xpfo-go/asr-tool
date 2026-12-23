@@ -1,4 +1,4 @@
-"""Resolve verified immutable files. Only huggingface_hub writes the Hub cache."""
+"""Resolve verified immutable files. Use huggingface_hub for all Hub downloads."""
 
 from contextlib import contextmanager
 import hashlib
@@ -69,10 +69,16 @@ def valid(path, spec, stamps=None, *, readonly=False):
         return False
 
 
+def snapshot_dir(model):
+    repo = "models--" + model["repo"].replace("/", "--")
+    return hub_cache() / repo / "snapshots" / model["revision"]
+
+
 def candidates(model, name):
     if "repo" in model:
-        snapshots = hub_cache() / ("models--" + model["repo"].replace("/", "--")) / "snapshots"
-        yield snapshots / model["revision"] / name
+        pinned = snapshot_dir(model)
+        yield pinned / name
+        snapshots = pinned.parent
         # Another revision can share exactly the pinned file bytes.
         if snapshots.is_dir():
             for child in snapshots.iterdir():

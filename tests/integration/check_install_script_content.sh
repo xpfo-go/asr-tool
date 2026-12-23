@@ -199,6 +199,33 @@ assert_eq "$temp_home/windows user/.cache/asr-tool/models" "$(
   is_windows() { return 0; }
   XDG_CACHE_HOME= USERPROFILE="$temp_home/windows user" model_cache_dir
 )"
+(
+  unset HF_HOME HF_HUB_CACHE HUGGINGFACE_HUB_CACHE XDG_CACHE_HOME
+  assert_eq "$temp_home/.cache/huggingface/hub" "$(hub_cache_dir)"
+  export XDG_CACHE_HOME="$temp_home/space here/"
+  assert_eq "$temp_home/space here/huggingface/hub" "$(hub_cache_dir)"
+  export HF_HOME="$temp_home/custom/"
+  assert_eq "$temp_home/custom/hub" "$(hub_cache_dir)"
+  export HUGGINGFACE_HUB_CACHE="$temp_home/older"
+  assert_eq "$temp_home/older" "$(hub_cache_dir)"
+  assert_eq "$temp_home/preferred" "$(HF_HUB_CACHE="$temp_home/preferred" hub_cache_dir)"
+  REPO_URL="$temp_home/source"
+  git init -q "$REPO_URL"
+  git -C "$REPO_URL" config user.email test@example.org
+  git -C "$REPO_URL" config user.name test
+  echo first > "$REPO_URL/SKILL.md"
+  git -C "$REPO_URL" add SKILL.md
+  git -C "$REPO_URL" commit -qm first
+  git -C "$REPO_URL" tag -a v1 -m release
+  git -C "$REPO_URL" commit --allow-empty -qm second
+  git -C "$REPO_URL" tag v2
+  managed_remote_matches() { [[ "$1" == "$REPO_URL" ]]; }
+  for tag in v1 v2 v2; do
+    install_or_update_skill Test "$temp_home/new skills" "$tag" 2>"$temp_home/log"
+    assert_eq "$(git -C "$REPO_URL" rev-parse "$tag^{commit}")" "$(git -C "$temp_home/new skills/asr-tool" rev-parse HEAD)"
+    if grep -i 'warning:' "$temp_home/log"; then exit 1; fi
+  done
+)
 mkdir -p "$temp_home/.local/bin"
 (
   detect_os_arch() { printf 'macOS arm64\n'; }
