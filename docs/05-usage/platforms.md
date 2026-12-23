@@ -1,6 +1,6 @@
 # Windows 和 Linux
 
-[3.4.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.0) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
+[3.4.1 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.1) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
 
 ## 各平台支持范围
 
@@ -62,7 +62,7 @@ asr-tool serve --audio "$audio"
 
 ## Docker 部署
 
-在仓库根目录构建 3.4.0 服务。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
+在仓库根目录构建 3.4.1 服务。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
 
 ```bash
 docker build -f tools/deployment/Dockerfile -t asr-tool:local .

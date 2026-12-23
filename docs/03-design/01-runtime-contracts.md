@@ -162,7 +162,7 @@ macOS CLI 用 `asr-tool mcp` 启动 stdio，用 `asr-tool serve` 启动 [HTTP �
 先按[构建步骤](../04-testing/development.md)生成 macOS 文件版并准备模型。沿用上面的工作目录和 `uv`，替换 `args`。
 
 ```json
-["run", "--script", "src/agent.py", "--asr", "build/releases/v3.4.0/asr-file", "--audio", "datasets/meeting.wav"]
+["run", "--script", "src/agent.py", "--asr", "build/releases/v3.4.1/asr-file", "--audio", "datasets/meeting.wav"]
 ```
 
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。Qwen 任务省略 `language` 时默认 `zh`，英文为主或未知语言显式传 `"language":"auto"`，其他引擎省略语言时仍自动识别。无需说话人归属时可传 `"speakers":false`。

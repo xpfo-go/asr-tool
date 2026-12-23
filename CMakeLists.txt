@@ -17,7 +17,7 @@ cmake_minimum_required(VERSION 3.18)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
-project(asr-tool VERSION 3.4.0 LANGUAGES C CXX)
+project(asr-tool VERSION 3.4.1 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJC OBJCXX)
@@ -232,6 +232,8 @@ if(APPLE)
 endif()
 
 if(WIN32)
+    # Keep Windows SDK macros out of std::min and std::max in CLI translation units.
+    target_compile_definitions(${ASR_TARGET_NAME} PRIVATE NOMINMAX)
     add_executable(asr_windows_dictation WIN32
         src/apps/windows/dictation.cpp src/domains/dictation/live.cpp
         src/domains/models/model_manager.cpp src/adapters/recognition/zipformer/streaming.cpp

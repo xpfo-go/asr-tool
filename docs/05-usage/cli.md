@@ -4,7 +4,7 @@
 
 ## 在服务器上转写
 
-3.4.0 需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
+3.4.1 需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
 
 ```bash
 asr-tool meeting.mp4 --server https://asr.example.com -o meeting.srt
@@ -19,7 +19,7 @@ unset ASR_SERVER
 
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.1/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build

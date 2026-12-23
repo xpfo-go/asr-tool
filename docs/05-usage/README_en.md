@@ -14,7 +14,7 @@ Recognition runs locally by default. You can also send a recording to your own s
 
 ## Platforms and hardware
 
-[Download 3.4.0](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.0) · [Release notes](../releases/v3.4.0.md) · [Windows and Linux setup](platforms.md)
+[Download 3.4.1](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.1) · [Release notes](../releases/v3.4.1.md) · [Windows and Linux setup](platforms.md)
 
 | Platform | File transcription | Desktop apps | CLI, Skills, MCP and HTTP |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Run `asr-tool doctor` to check your environment. On Apple Silicon, `asr-tool mod
 
 ### 4. HTTP
 
-Install asr-tool 3.4.0 on both machines. Install uv on both and FFmpeg on the server. Start the server on loopback with a random token.
+Install asr-tool 3.4.1 on both machines. Install uv on both and FFmpeg on the server. Start the server on loopback with a random token.
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
@@ -103,11 +103,11 @@ The server keeps uploads and results for 24 hours by default. [Upload API and re
 
 ### 5. macOS apps
 
-On Apple Silicon with macOS 15 or later, download and unzip the [desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.0/asr-desktop-macos-arm64.zip) or build them from source.
+On Apple Silicon with macOS 15 or later, download and unzip the [desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.1/asr-desktop-macos-arm64.zip) or build them from source.
 
 ```bash
 tools/dev package
-open "build/releases/v3.4.0/ASR 文件转写.app"
+open "build/releases/v3.4.1/ASR 文件转写.app"
 ```
 
 Select a timestamp to replay the original audio. For dictation, launch `ASR Dictation.app` and hold right Option while speaking. The dictation engine stays ready in the background until you quit the app.
@@ -124,7 +124,7 @@ On an M2 Pro with 16 GB of memory, [RC3.3](../07-research/experiments/01-deliver
 | ASCEND Mandarin and English | 11 | 10.82% CER |
 | CoVoST English reading | 6 | 4.50% WER |
 
-We used these recordings for model selection. The mixed-language sample covers three speakers. Scoring just the 839 English reference words gave 24.31% WER. See [benchmark details and model comparisons](../04-testing/results.md) and [3.4.0 verification](../releases/v3.4.0.md#本机验证) for the separate release checks.
+We used these recordings for model selection. The mixed-language sample covers three speakers. Scoring just the 839 English reference words gave 24.31% WER. See [benchmark details and model comparisons](../04-testing/results.md) and [3.4.1 verification](../releases/v3.4.1.md#本机验证) for the separate release checks.
 
 Run `tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo --suite mixed` from the repository root. The [benchmark guide](../04-testing/benchmark/quickstart.md) covers whole-file transcription, parameter sweeps and release comparisons. You can [compare inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same audio or [add a model adapter](../04-testing/benchmark/quickstart.md#接入研究模型).
 

@@ -2,7 +2,7 @@
 
 [快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
 
-录音在笔记本上，模型在工作站上。用 3.4.0 启动上传服务，就能在笔记本上取回稿件、字幕或段落原音。工作站安装 uv 和 FFmpeg。客户端可以只用 curl，使用 CLI 或 MCP 时再装 asr-tool 和 uv。
+录音在笔记本上，模型在工作站上。用 3.4.1 启动上传服务，就能在笔记本上取回稿件、字幕或段落原音。工作站安装 uv 和 FFmpeg。客户端可以只用 curl，使用 CLI 或 MCP 时再装 asr-tool 和 uv。
 
 ## 上传文件
 
@@ -68,7 +68,7 @@ ffmpeg -v error -i meeting.mp4 -ac 1 -ar 16000 -f s16le - | \
 
 ## 共享服务器上已有的录音
 
-3.3.0 和 3.4.0 都支持以下用法。指定 `--audio`、`--inbox`、`--task` 或已有稿件时，服务只开放授权内容，关闭上传和实时流。
+3.3.0 和 3.4.1 都支持以下用法。指定 `--audio`、`--inbox`、`--task` 或已有稿件时，服务只开放授权内容，关闭上传和实时流。
 
 Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。在 Apple Silicon Mac 上按[构建说明](../04-testing/development.md)运行 `tools/dev build`，Linux 按[服务构建说明](platforms.md#linux-服务)设置 PATH 并跳过下面第一行。准备好 uv、FFmpeg 和一份中文录音。下面在同一个终端启动、调用和停止服务，替换示例文件名即可。
 
