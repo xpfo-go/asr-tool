@@ -59,7 +59,7 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 只装 CLI 时，下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 后运行 `bash install.sh --cli-only`。
 
-重新打开终端，运行 `asr-tool --version` 检查安装结果。把示例路径换成自己的录音，在新的 Agent 会话中试一下。
+重新打开终端，运行 `asr-tool --version` 检查安装结果。Windows 从旧版升级后请[核对私有安装目录](docs/05-usage/platforms.md#windows-安装和升级)。把示例路径换成自己的录音，在新的 Agent 会话中试一下。
 
 - Codex　`$asr-tool 请把 datasets/会议.m4a 转成中文稿，保留英文术语。`
 - Claude Code　`/asr-tool 把 datasets/会议.m4a 转成 SRT 字幕。`

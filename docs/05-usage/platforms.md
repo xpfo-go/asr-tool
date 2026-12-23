@@ -6,6 +6,27 @@
 
 Windows 和 Linux 与 Mac 共用文件任务、字幕导出、MCP 和 HTTP 接口。x86-64 用户可以下载对应的 ZIP 包，解压后保留同目录的动态库和 `asr-resources`。准备 Python 3.11 或更高版本、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 FFmpeg。Linux ARM64 可从源码构建或[用 Docker 部署](#docker-部署)。
 
+## Windows 安装和升级
+
+在 Git Bash 中运行本分支的 `bash install.sh --cli-only`，或用 `--both` 一起安装 Codex 和 Claude Code Skill。脚本下载指定发行版的 ZIP。要验证未发布的 CUDA 构建，请按下文单独打包、解压并使用完整路径。
+
+脚本把 CLI、托盘程序、DLL 和资源放到用户主目录下的 `.local/share/asr-tool/cli`，把该目录放在用户 PATH 和 Git Bash 搜索路径的前面。重开终端和 Agent 后核对实际命令。
+
+```powershell
+Get-Command asr-tool -All
+where.exe asr-tool
+asr-tool --version
+asr-tool models path
+asr-tool hardware
+asr-tool models plan portable
+```
+
+Git Bash 用 `type -a asr-tool`。旧版 3.4.1、3.4.2 放在用户主目录下 `.local/bin` 的文件原样保留。若仍命中旧程序，检查别名、其他 PATH 项及 MCP 的固定路径。不要按通配符删除共享目录中的 DLL。
+
+更新先在同卷临时目录验证包内容、版本和 CPU 后端，再切换目录。关闭正在运行的 CLI 和托盘后重试被文件锁阻止的更新。已有私有版本保留在旁边的 `previous-*` 目录，确认新版本可用后可以按安装日志逐个核对并清理。回滚时先退出程序，把当前目录改名，再将选定备份改名为 `cli`。
+
+卸载时只处理确认由安装器创建且含 `.asr-tool-release` 的私有目录和对应备份，移除用户 PATH 和用户主目录内 `.bashrc` 中该目录的条目。其他应用、旧共享目录和 Hugging Face 模型缓存不随之删除。
+
 ## 模型和硬件加速
 
 先看当前机器适合哪个模型，再决定是否提前下载。直接转写时，程序也会自动准备缺少的依赖和权重。

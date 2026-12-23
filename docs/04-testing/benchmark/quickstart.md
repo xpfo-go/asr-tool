@@ -158,6 +158,8 @@ tools/dev bench run --model cohere-2b-q8 --suite mixed --offline --resume datase
 
 续跑会核对实验参数、设备、模型、代码、评分环境、输入和已完成的逐条记录。只跳过通过核验的录音。文件交付、版本回归和实时回放需要重新运行。
 
+产品模型按 `models path` 返回的资源目录核对 `resource.key` 和脚本、注册表内容。Visual Studio 多配置构建的资源通常在 `Release` 上一级，Ninja 和解压包通常在程序同级。缺少指纹请重新构建或完整解压。资源、Windows DLL、实际推理环境或可见设备清单改变后需另起一轮。独立外部适配器沿用其自身的程序和权重校验。
+
 字错率和词错率按参考单位数加权。负差值表示错误减少。静音没有字符分母，只报告插字数。RTF 为耗时除以录音时长。P50 和 P95 按每轮总耗时计算，只有一轮时两者相同。每条录音启动新进程，模型报告的加载和解码时间单列。采样 RSS 是进程树的内存估计，未覆盖全部 GPU 分配。
 
 已有两份完整的模型评测目录时，可直接重建对照表。把下列路径替换为包含 `manifest.json` 和 `report.json` 的子目录。
@@ -205,7 +207,11 @@ tools/dev bench compare --models whisper-turbo --devices metal,cpu \
 
 示例使用本机已有的权重和开发录音。首次准备时去掉 `--offline`。NVIDIA CUDA 构建可将 `metal,cpu` 换成 `cuda,cpu`。先加 `--dry-run` 检查计划，再运行原命令。单设备用 `bench run --model whisper-turbo --devices cpu`。
 
-`--devices` 目前只接受一个 `whisper-turbo` 模型。计划记录硬件快照和设备编号。评测会核对稿件中的选择、Whisper 加载日志和指定设备，缺少证据时停止计分。续跑会检查设备清单，允许可用内存随时间变化。用相反顺序复跑可检查顺序影响。设备切换可能改变候选和复核次数，需同时看 CER、删除数和耗时。[本机对照记录](../../07-research/experiments/28-inference.md)
+`--devices` 支持单独的 `whisper-turbo` 或一组 Transformers Qwen。评测会核对指定设备、稿件中的执行设备以及 Whisper 加载日志或 Qwen 张量位置。Qwen 使用产品环境的 PyTorch 清单，允许在仅含 Whisper CPU 后端的包上使用 CUDA。需要支持运行环境清单的新版 CLI。
+
+`plan.json` 保留硬件快照。续跑核对设备索引、型号、总容量和推理环境版本等稳定字段，允许空闲内存和显存随时间变化。逐条报告的 `execution` 区分请求和实际执行。自动选择可以随可用资源切换。若同组不同录音或重复轮次使用不同设备、精度或运行环境，报告标记 `mixed_devices`，列出各配置次数，保留按参考长度汇总的 CER、WER，隐藏整组速度、RTF 和加载、解码时间。需要设备性能结论时请指定 `cpu,cuda` 分组重跑。旧报告只能呈现当时保存的证据。
+
+用相反顺序复跑可检查顺序影响。设备切换可能改变候选和复核次数，需同时看 CER、删除数和耗时。[本机对照记录](../../07-research/experiments/28-inference.md)
 
 ## 对比推理引擎
 
