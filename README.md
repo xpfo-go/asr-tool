@@ -20,18 +20,20 @@
 
 ## About
 
-asr-tool 是一款支持 macOS、Windows 和 Linux 的语音转写工具。可在本机运行 Qwen3-ASR 或 Whisper，也可部署为 HTTP 或 MCP 服务。
+asr-tool 可以将音频和视频文件中的语音转成文字，也能实时转写麦克风输入和音频流。
+
+支持 macOS、Windows 和 Linux。Qwen3-ASR 和 Whisper 都可以在本机运行，也可以部署到服务器上，通过 HTTP 或 MCP 调用。
 
 ## 功能
 
-- 通过 Skill 或 MCP 接入 Codex、Claude Code 等 AI 助手，也可直接用命令行转写。
-- [自建转写服务](#4-在另一台电脑上转写)，支持 HTTP API、远程 MCP 和 Docker 部署。
-- 自动检测硬件，按可用资源选择推理配置，支持 MLX、Metal、CUDA 和 CPU。
-- 离线转写音视频，支持语种自动识别和中英混说，可导出 TXT、JSON、SRT 或 VTT。
-- 长录音自动分段、跳过静音，远程上传支持断点续传。
-- 多人会议标注发言人和时间戳。macOS 会议模式可标记重叠发言，复核数字、否定词和英文术语。
-- Agent 可[检索已授权的稿件](docs/05-usage/agents.md)，按段提取原音，核对会议原话。
-- 通过 [WebSocket](docs/05-usage/http.md#实时转写) 实时转写音频流，逐句返回定稿。
+- 通过 Skill 或 MCP 接入 Codex、Claude Code 等 AI 助手，也可以直接在命令行转写。
+- [自建转写服务](#4-在另一台电脑上转写)，通过 HTTP API 或远程 MCP 调用。Linux 支持 Docker 部署。
+- 自动检测硬件，根据可用内存和显存选择推理配置。支持 Apple Silicon 上的 MLX 和 Metal、NVIDIA 显卡上的 CUDA，以及 CPU 推理。
+- 支持多语言离线转写、语种自动识别和中英混说。结果可导出为 TXT、JSON、SRT 或 VTT。
+- 长录音自动分段，跳过静音。上传文件时支持断点续传。
+- 多人录音可标注说话人和时间戳。macOS 会议模式还可标记重叠发言，复核数字、否定词和英文术语。
+- Agent 可[搜索已授权的转写稿](docs/05-usage/agents.md)，按段落提取对应的原音。
+- 通过 [WebSocket](docs/05-usage/http.md#实时转写) 发送音频流，实时接收识别结果和逐句定稿。
 - macOS 和 Windows 桌面应用支持麦克风听写，识别结果直接写入当前输入框。
 
 ## 快速开始
@@ -42,14 +44,14 @@ asr-tool 是一款支持 macOS、Windows 和 Linux 的语音转写工具。可�
 
 ### 1. 安装 Skill
 
-安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
+先安装 Python 3.11 或更高版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。Windows 用户可在 Git Bash 中运行安装命令。Linux ARM64 用户请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
 
-下面两条命令任选一条。如果用远程服务转写，选常规安装，提示下载模型时直接回车。
+如果只用远程服务转写，选常规安装，提示下载模型时直接回车。模型由服务器下载。
 
 <details>
-<summary>想把模型放到 D 盘或其他目录？安装前可以先改这里</summary>
+<summary>安装前更改模型缓存目录（例如 Windows 的 D 盘）</summary>
 
-Windows 打开 PowerShell，下面的命令把 Hugging Face 和其他缓存放到 D 盘的 AI 文件夹。设置后重开 Git Bash 和 Agent。
+在 Windows 上，打开 PowerShell，运行以下命令把 Hugging Face 等应用的缓存放到 D 盘的 AI 文件夹。设置后重启 Git Bash 和 Agent。
 
 ```powershell
 $root = Join-Path (Get-PSDrive D).Root 'AI'
@@ -57,14 +59,14 @@ setx HF_HOME "$root\huggingface"
 setx XDG_CACHE_HOME "$root\cache"
 ```
 
-macOS 和 Linux 在想存放模型的目录里运行下面两行。它们只对当前终端和从这里启动的程序生效。
+在 macOS 或 Linux 上，进入存放模型的目录，运行以下命令。设置只对当前终端及从中启动的程序生效。
 
 ```bash
 export HF_HOME="$PWD/huggingface"
 export XDG_CACHE_HOME="$PWD/cache"
 ```
 
-这些设置也会影响使用它们的其他程序。已有 `HF_HUB_CACHE` 或 `HUGGINGFACE_HUB_CACHE` 时，Hugging Face 优先用它指定的位置。装好后运行 `asr-tool models path`，看 `hub` 指向哪里。
+其他使用这些环境变量的程序也会改用新目录。如果已设置 `HF_HUB_CACHE` 或 `HUGGINGFACE_HUB_CACHE`，Hugging Face 会优先使用对应的目录。安装后运行 `asr-tool models path`，查看 `hub` 路径。
 
 </details>
 
@@ -80,11 +82,11 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash -s -- --download-models
 ```
 
-首次使用常规安装时，脚本会列出缺少的模型和下载量。输入 `y` 立即下载，直接回车就等到第一次在本机转写时自动下载。Qwen3-ASR 等模型会复用 Hugging Face 缓存。
+第一次安装时，选“常规安装”可以先查看缺少哪些模型、需要下载多少数据。输入 `y` 立即下载，直接回车则留到第一次本机转写时自动下载。Qwen3-ASR 等模型使用 Hugging Face 共享缓存，已有的文件不会重复下载。
 
-勾选 Codex、Claude Code 或 Hermes，多个客户端共用一份 CLI。单独安装 CLI 可下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh)，运行 `bash install.sh --cli-only`。
+安装时可勾选 Codex、Claude Code 或 Hermes，多个客户端共用一份 CLI。只装 CLI 时，下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 并运行 `bash install.sh --cli-only`。
 
-也可以直接指定下载方式。以下示例使用 [Bash 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh)或 [PowerShell 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1)安装 CLI 和两个 Skill。
+下载 [Bash 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 或 [PowerShell 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1)，运行以下命令即可安装 CLI 以及 Codex 和 Claude Code 的 Skill。
 
 | 何时下载模型 | Bash | Windows PowerShell |
 | --- | --- | --- |
@@ -93,7 +95,7 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 重开终端，运行 `asr-tool --version` 查看版本。[Windows 安装与升级](docs/05-usage/platforms.md#windows-安装和升级)
 
-新开一个会话，把示例中的路径换成自己的录音。
+在 Agent 里新建会话，把示例路径换成自己的音频或视频文件路径。
 
 - Codex　`$asr-tool 请把 datasets/会议.m4a 转成中文稿，保留英文术语。`
 - Claude Code　`/asr-tool 把 datasets/会议.m4a 转成 SRT 字幕。`
@@ -116,7 +118,7 @@ tools/dev skill codex claude
 
 ### 2. 让 Agent 通过 MCP 调用
 
-运行 `asr-tool mcp install codex --audio meeting.m4a` 即可共享单个文件。Claude Code 用户将 `codex` 换为 `claude`。[注册和移除 MCP](docs/05-usage/agents.md#一条命令注册-mcp)
+运行 `asr-tool mcp install codex --audio meeting.m4a` 与 Codex 共享单个文件。使用 Claude Code 时，把 `codex` 换成 `claude`。[注册和移除 MCP](docs/05-usage/agents.md#一条命令注册-mcp)
 
 <details>
 <summary>手动接入</summary>
@@ -142,24 +144,24 @@ Claude Code
 claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" mcp --inbox "$PWD/datasets/inbox"
 ```
 
-客户端自动启动和关闭本机 MCP 服务，查稿时接收所请求的文字或音频片段。[只读查稿、取消授权和工具参数](docs/05-usage/agents.md)
+客户端负责启动和关闭本机 MCP 服务。查询时，服务只返回请求的文字或音频片段。[只读查稿、取消授权和工具参数](docs/05-usage/agents.md)
 
 </details>
 
 ### 3. 本机 CLI
 
-将 `datasets/会议.m4a` 换成音视频文件路径。默认在原文件旁生成 TXT，也可指定 SRT 字幕文件名。
+将 `datasets/会议.m4a` 换成自己的音频或视频文件路径。第一条命令在原文件旁保存 TXT，第二条导出 SRT 字幕。
 
 ```bash
 asr-tool "datasets/会议.m4a"
 asr-tool "datasets/会议.m4a" -o "datasets/会议.srt"
 ```
 
-用 `-l auto` 自动识别语种，也可以直接指定语言，如中文 `-l zh`、日语 `-l ja`。中英混说可用 `--qwen -l zh-en` 开启双语复核。
+用 `-l auto` 自动识别语种，或指定语言，如中文 `-l zh`、日语 `-l ja`。中英混说可用 `--qwen -l zh-en` 开启双语复核。
 
 加 `--whisper` 可标注发言人。Mac 也支持 `--meeting`（`--qwen-meeting`）会议模式。
 
-用任务编号替换 `TASK_ID`，转写完成后导出 JSON。
+第一条命令会返回任务编号。转写完成后，用这个编号替换第二条命令中的 `TASK_ID`，导出 JSON。
 
 ```bash
 asr-tool task run "datasets/会议.m4a" --progress
@@ -168,14 +170,14 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 转写中断后，用 `asr-tool task list` 找到任务编号，再运行 `asr-tool task resume TASK_ID --progress`。
 
-在 Mac 上转写中文会议时，加 `--meeting --review` 可以复核发言人和关键数字。要实时转写麦克风输入，运行 `asr-tool --live`，按 Ctrl-C 停止。[CLI 参数和模型准备](docs/05-usage/cli.md)
+在 Mac 上，加 `--meeting --review` 可复核中文会议中的说话人和关键数字。实时转写麦克风输入时，运行 `asr-tool --live`，按 Ctrl-C 停止。[CLI 参数和模型准备](docs/05-usage/cli.md)
 
 <details>
 <summary>检查运行环境和迁移旧模型</summary>
 
 运行 `asr-tool doctor` 检查环境。在 Mac 上，用 `asr-tool models plan transcription` 估算还要下载多少数据。
 
-模型下载失败后，Agent 能从任务状态里看到[失败原因和处理建议](docs/05-usage/agents.md#模型下载失败时)。
+如果模型下载失败，Agent 可以从任务状态中查看[原因和处理建议](docs/05-usage/agents.md#模型下载失败时)。
 
 从旧版升级时，先用 `asr-tool models migrate --dry-run` 预览[离线迁移](docs/05-usage/cli.md#迁移旧版权重)结果。迁移后，其他 Hugging Face 客户端也能使用这些权重。
 
@@ -183,13 +185,13 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 ### 4. 在另一台电脑上转写
 
-在工作站上安装 asr-tool、uv 和 FFmpeg，然后启动服务。
+在运行模型的电脑上安装 asr-tool、uv 和 FFmpeg，然后启动服务。
 
 ```bash
 asr-tool serve
 ```
 
-在笔记本上建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，另开终端上传录音。
+在存放音视频文件的电脑上建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，另开一个终端上传文件。
 
 ```bash
 curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
@@ -227,9 +229,9 @@ open "build/releases/v3.9.0/ASR 文件转写.app"
 | Windows · x86-64 | Qwen3-ASR（Transformers）、Whisper | [托盘听写预览](docs/05-usage/platforms.md#windows-听写预览) |
 | Linux · x86-64、ARM64（[Docker 部署](docs/05-usage/platforms.md#docker-部署)） | Qwen3-ASR（Transformers）、Whisper | - |
 
-Apple Silicon 上，文件转写默认用 MLX 运行 Qwen3-ASR 1.7B。听写时，[M2 Pro（10 核、16 GB）](docs/07-research/experiments/30-hardware.md) 可用 `--adaptive` 开启[中英混说自动选模](docs/05-usage/macOS.md#中英混说原稿听写)，根据可用内存和热词设置选择 X-ASR 或 Zipformer + Whisper。
+Apple Silicon 默认用 MLX 运行 Qwen3-ASR 1.7B 转写文件。在 [M2 Pro（10 核、16 GB）](docs/07-research/experiments/30-hardware.md) 上听写时，可用 `--adaptive` 开启[中英混说自动选模](docs/05-usage/macOS.md#中英混说原稿听写)。程序会根据可用内存和热词设置选择 X-ASR 或 Zipformer + Whisper。
 
-Windows 和 Linux 根据可用内存和单卡剩余显存自动选择 Qwen3-ASR 的模型大小，优先使用 NVIDIA 显卡。运行 `asr-tool models plan portable` 查看选择结果。
+Windows 和 Linux 优先使用 NVIDIA 显卡，根据可用内存和单张显卡的剩余显存选择 Qwen3-ASR 的模型大小。运行 `asr-tool models plan portable` 查看模型和设备。
 
 <details>
 <summary>Qwen3-ASR 自动选模顺序与内存要求</summary>
@@ -241,7 +243,7 @@ Windows 和 Linux 根据可用内存和单卡剩余显存自动选择 Qwen3-ASR 
 | CPU | 1.7B | 12 GiB | - |
 | CPU | 0.6B | 6 GiB | - |
 
-程序从上到下选择第一个满足条件的配置。可用资源不足时，默认改用 Whisper。
+程序按表中顺序选择第一个符合条件的配置。如果可用内存或显存不足以运行这些配置，就改用 Whisper。
 
 </details>
 
@@ -255,7 +257,7 @@ Whisper 会自动选择可用的 GPU 或 CPU。运行 `asr-tool hardware` 查看
 
 ### Windows 上的 CPU 与 CUDA
 
-用 RTX 3060 转写 308.2 秒的 FLEURS 普通话录音，Whisper turbo 只用 **10.66 秒**，速度是 CPU 的 **45.8 倍**。
+测试使用同一段 308.2 秒的 FLEURS 普通话录音。
 
 | 模型 | CPU 耗时 | CUDA 耗时 | 加速比 | CPU 字错率 | CUDA 字错率 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -267,7 +269,7 @@ Windows 11 · i7-13700F · 16 GB 内存 · RTX 3060 12 GB · [中英混说测试
 
 ### 文件转写速度与准确率
 
-在 M2 Pro（16 GB）上，Qwen3-ASR 1.7B 8-bit 转写 23 份单声道录音（共 46 分 27 秒）用时 **4 分 31 秒**，约为实时速度的 **10.3 倍**。
+在 M2 Pro（16 GB）上，Qwen3-ASR 1.7B 8-bit 转写 23 份单声道录音（共 46 分 27 秒）用时 4 分 31 秒，约为实时速度的 10.3 倍。
 
 | 场景 | 数据集 | 份数 | 音频时长 | 转写耗时 | 字错率（CER） | 词错率（WER） |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -279,7 +281,7 @@ Windows 11 · i7-13700F · 16 GB 内存 · RTX 3060 12 GB · [中英混说测试
 
 ### 模型对比
 
-在 11 份 ASCEND 中英混说录音上，Mac 默认的 Qwen3-ASR 1.7B 8-bit 比 Whisper large-v3-turbo Q8 少了 **54.9%** 的字符错误。两者的字错率分别为 **10.82%** 和 23.96%。
+在 11 份 ASCEND 中英混说录音上，Mac 默认模型 Qwen3-ASR 1.7B 8-bit 的字错率为 10.82%，Whisper large-v3-turbo Q8 为 23.96%。与 Whisper 相比，Qwen 的字错率相对降低了 54.9%。
 
 ![Qwen 与 Cohere 的原稿字错率。中文演讲 2.29% 和 3.46%，普通话朗读 7.36% 和 6.31%，中英混说 10.82% 和 11.77%。](docs/04-testing/benchmark/mono-cer.svg)
 
@@ -287,7 +289,7 @@ Windows 11 · i7-13700F · 16 GB 内存 · RTX 3060 12 GB · [中英混说测试
 
 ### 解码速度与内存占用
 
-在同一段 58.46 秒的录音上，从 Qwen3-ASR 1.7B 换到 0.6B，解码时间缩短了 **53%**，MLX 峰值内存用量减少了 **1.45 GiB**。
+转写同一段 58.46 秒的录音时，Qwen3-ASR 0.6B 比 1.7B 的解码时间短 53%，MLX 峰值内存占用低 1.45 GiB。
 
 ![中英混说字错率、解码耗时与 MLX 峰值内存对比](docs/04-testing/benchmark/mlx-cost.svg)
 
@@ -295,7 +297,7 @@ Windows 11 · i7-13700F · 16 GB 内存 · RTX 3060 12 GB · [中英混说测试
 
 ### 多人会议
 
-[6 段 AliMeeting 单路远场录音](docs/04-testing/results.md#多人会议)的原稿字错率为 **14.65%**。对照整场录音复核发言人后，按发言人统计的字错率下降了 **27.25 个百分点**。
+[6 段 AliMeeting 单路远场录音](docs/04-testing/results.md#多人会议)的原稿字错率为 14.65%。结合整场录音复核说话人后，按说话人统计的字错率（cpCER）下降了 27.25 个百分点。
 
 | 指标 | 复核前 | 复核后 |
 | --- | ---: | ---: |
@@ -330,12 +332,12 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## 项目对比
 
-一场会议只需转写一次。用 asr-tool 在命令行生成会议稿后，可以直接让 Codex 查找原话、截取对应的录音，或导出整场会议的字幕。
+用命令行保存转写任务后，可以把任务共享给 Codex，让它搜索转写稿、提取原音片段或导出字幕。查询已有稿件时无需重新加载语音模型。
 
 | 使用场景 | 同类项目 | asr-tool 的优势 |
 | --- | --- | --- |
 | 桌面听写 | [Handy](https://github.com/cjpais/Handy) | Mac 上可为人名和专业术语设置热词，松开快捷键后由本机模型复核。 |
-| 录音与字幕 | [Buzz](https://github.com/chidiwilliams/buzz) | CLI、MCP 和 HTTP 共用转写记录。会议稿带发言人和时间戳，可从任意一段回听原音。 |
+| 录音与字幕 | [Buzz](https://github.com/chidiwilliams/buzz) | CLI、MCP 和 HTTP 可访问同一份转写记录。可按说话人和时间戳定位段落，回听原音。 |
 | 模型部署 | [FireRedASR](https://github.com/FireRedTeam/FireRedASR) · [whisper.cpp](https://github.com/ggml-org/whisper.cpp) · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | 一条命令启动转写服务，客户端用同一套 API 调用 Qwen3-ASR 和 Whisper。 |
 
 选模型时，可以用自己的录音对比识别错误率、耗时和内存占用。换模型或推理引擎后，通过[评测适配器](docs/04-testing/benchmark/quickstart.md#接入研究模型)复用同一套测试。

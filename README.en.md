@@ -21,17 +21,19 @@
 
 ## About
 
-asr-tool transcribes speech on macOS, Windows, and Linux using Qwen3-ASR or Whisper. It runs locally or as an HTTP or MCP service.
+asr-tool transcribes speech in audio and video files. It also transcribes live audio from a microphone or stream.
+
+On macOS, Windows, and Linux, you can run Qwen3-ASR or Whisper locally or host a transcription service over HTTP or MCP.
 
 ## Features
 
 - Use the CLI directly or connect Codex and Claude Code through a Skill or MCP.
 - [Host a transcription service](#4-remote-transcription) with an HTTP API and remote MCP access. Docker is available on Linux.
-- Automatically select an inference configuration based on available hardware. Run on Apple Silicon with MLX or Metal, on NVIDIA GPUs with CUDA, or on CPU.
-- Transcribe audio and video offline with automatic language detection and support for mixed Mandarin and English. Export TXT, JSON, SRT, or VTT.
-- Automatically split long recordings, skip silence, and resume interrupted uploads.
+- asr-tool selects a model and device based on available memory. It supports MLX and Metal on Apple Silicon, CUDA on NVIDIA GPUs, and CPU inference.
+- Transcribe multilingual audio and video offline. asr-tool can detect the language and handle Mandarin and English in the same recording. Export TXT, JSON, SRT, or VTT.
+- asr-tool splits long recordings and skips silence. You can resume an interrupted upload.
 - Label speakers and timestamp their turns. On macOS, meeting mode can flag overlapping speech and double-check numbers, negations, and English terms.
-- Let agents [search transcripts you share](docs/05-usage/agents.md) and retrieve the original audio for any passage.
+- Agents can [search transcripts you share](docs/05-usage/agents.md) and retrieve the audio for a specific passage.
 - Stream audio over [WebSocket](docs/05-usage/http.md#实时转写) and receive live updates and final transcripts for each utterance.
 - Dictate into the active text field on macOS and Windows.
 
@@ -45,7 +47,7 @@ asr-tool transcribes speech on macOS, Windows, and Linux using Qwen3-ASR or Whis
 
 Install Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, run the installer in Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
 
-Choose one of the commands below. For remote transcription, use the standard install and leave model downloads to the server.
+For remote transcription, choose the standard install and press Enter at the download prompt. The server downloads the models.
 
 <details>
 <summary>Choose a cache folder before installing</summary>
@@ -81,11 +83,11 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash -s -- --download-models
 ```
 
-The first time you run the standard installer, it lists missing models and their download size. Type `y` to download now or press Enter to download them automatically on your first local transcription. Qwen3-ASR and other Hugging Face models use the shared cache.
+On first use, the standard installer lists missing models and their download sizes. Type `y` to download them now or press Enter to wait until your first local transcription. asr-tool checks the shared Hugging Face cache for Qwen3-ASR and other models and downloads only missing files.
 
 Select Codex, Claude Code, or Hermes. All three share one CLI. For a CLI-only install, download [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run `bash install.sh --cli-only`.
 
-You can also set the download preference in the [Bash](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) or [PowerShell](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1) installer. These examples install the CLI and both Skills.
+To install the CLI and the Skills for both Codex and Claude Code, download the [Bash](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) or [PowerShell](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1) script and choose when to download the models.
 
 | Download models | Bash | Windows PowerShell |
 | --- | --- | --- |
@@ -94,7 +96,7 @@ You can also set the download preference in the [Bash](https://github.com/xpfo-g
 
 Open a new terminal and run `asr-tool --version`. [Windows installation and upgrades](docs/05-usage/platforms.md#windows-安装和升级)
 
-Start a new session and replace the example path with your recording.
+Start a new session in your agent and replace the example path with the path to your audio or video file.
 
 - Codex  `$asr-tool Transcribe datasets/meeting.m4a in English and include timestamps.`
 - Claude Code  `/asr-tool Create SRT subtitles for datasets/meeting.m4a.`
@@ -143,7 +145,7 @@ Claude Code
 claude mcp add --scope local --transport stdio asr -- "$(command -v asr-tool)" mcp --inbox "$PWD/datasets/inbox"
 ```
 
-The client starts and stops the local MCP server. Ask it to list the recordings, transcribe one, then find a quote and play back the corresponding audio. [Read-only access, permissions, and tools](docs/05-usage/agents.md)
+The client starts and stops the local MCP server. It can list and transcribe shared recordings, search the transcript, and retrieve the audio for a passage. [Read-only access, permissions, and tools](docs/05-usage/agents.md)
 
 </details>
 
@@ -184,13 +186,13 @@ When upgrading, preview the [offline migration](docs/05-usage/cli.md#迁移旧�
 
 ### 4. Remote transcription
 
-Install asr-tool, uv and FFmpeg on your workstation, then start the service.
+Install asr-tool, uv, and FFmpeg on the computer that will run the models. Start the server there.
 
 ```bash
 asr-tool serve
 ```
 
-On your laptop, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问). Upload the recording from a second terminal.
+On the computer with the audio or video file, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问). Upload the file from a second terminal.
 
 ```bash
 curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
@@ -242,7 +244,7 @@ On Windows and Linux, asr-tool chooses a Qwen3-ASR model based on free RAM and t
 | CPU | 1.7B | 12 GiB | - |
 | CPU | 0.6B | 6 GiB | - |
 
-The default selects the first configuration that fits. If none fits, it uses Whisper.
+asr-tool uses the first configuration that fits in the available memory. If none fits, it uses Whisper.
 
 </details>
 
@@ -256,7 +258,7 @@ Whisper automatically selects a GPU or CPU. Run `asr-tool hardware` to list its 
 
 ### CPU vs. CUDA on Windows
 
-Whisper turbo transcribed 308.2 seconds of FLEURS Mandarin audio in **10.66 seconds** on an RTX 3060, **45.8×** as fast as the CPU.
+The test used 308.2 seconds of Mandarin speech from FLEURS.
 
 | Model | CPU time | CUDA time | Speedup | CPU CER | CUDA CER |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -268,7 +270,7 @@ Windows 11 · i7-13700F · 16 GB RAM · RTX 3060 12 GB · [Mixed-language result
 
 ### File transcription on Apple Silicon
 
-On an M2 Pro with 16 GB of memory, Qwen3-ASR 1.7B 8-bit transcribed 23 mono recordings totaling 46 minutes 27 seconds in **4 minutes 31 seconds**, or **10.3× real time**.
+On an M2 Pro with 16 GB of memory, Qwen3-ASR 1.7B 8-bit took 4 minutes 31 seconds to transcribe 23 mono recordings totaling 46 minutes 27 seconds (10.3× real time).
 
 | Speech | Dataset | Files | Audio | Time | Character error rate (CER) | Word error rate (WER) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -280,7 +282,7 @@ On an M2 Pro with 16 GB of memory, Qwen3-ASR 1.7B 8-bit transcribed 23 mono reco
 
 ### Model comparison
 
-On 11 ASCEND recordings mixing Mandarin and English, Qwen3-ASR 1.7B 8-bit made **54.9% fewer character errors** than Whisper large-v3-turbo Q8. Their character error rates were **10.82%** and 23.96%, respectively.
+On 11 ASCEND recordings with both Mandarin and English, the character error rate was 10.82% for Qwen3-ASR 1.7B 8-bit and 23.96% for Whisper large-v3-turbo Q8. Qwen made 54.9% fewer character errors.
 
 ![Character error rates for Qwen and Cohere on Mandarin talks (2.29% vs. 3.46%), read Mandarin (7.36% vs. 6.31%), and mixed Mandarin and English (10.82% vs. 11.77%).](docs/04-testing/benchmark/mono-cer-en.svg)
 
@@ -288,7 +290,7 @@ On 11 ASCEND recordings mixing Mandarin and English, Qwen3-ASR 1.7B 8-bit made *
 
 ### Decoding speed and memory
 
-On the same 58.46-second clip, switching from Qwen3-ASR 1.7B to 0.6B cut decoding time by **53%** and peak MLX memory use by **1.45 GiB**.
+On the same 58.46-second clip, Qwen3-ASR 0.6B took 53% less time to decode than the 1.7B model and used 1.45 GiB less peak MLX memory.
 
 ![Qwen3-ASR 1.7B had the lowest character error rate. Qwen3-ASR 0.6B decoded fastest and used the least MLX memory.](docs/04-testing/benchmark/mlx-cost-en.svg)
 
@@ -296,7 +298,7 @@ On the same 58.46-second clip, switching from Qwen3-ASR 1.7B to 0.6B cut decodin
 
 ### Multi-speaker meetings
 
-The raw transcripts of [six single-channel, far-field AliMeeting recordings](docs/04-testing/results.md#多人会议) had a **14.65%** character error rate. Reviewing speaker labels across each meeting reduced speaker-attributed character error rate by **27.25 percentage points**.
+The raw transcripts of [six single-channel, far-field AliMeeting recordings](docs/04-testing/results.md#多人会议) had a character error rate of 14.65%. Reviewing speaker labels across each recording reduced cpCER by 27.25 percentage points.
 
 | Metric | Before review | After review |
 | --- | ---: | ---: |
@@ -331,7 +333,7 @@ tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev \
 
 ## Project comparison
 
-Transcribe a meeting once from the CLI. Later, ask Codex to find a quote, extract the original audio, or export subtitles for the entire meeting. Searching a saved transcript doesn't reload the speech model.
+Save a transcription task in the CLI and share it with Codex. Codex can search the transcript, extract audio clips, or export subtitles. Searching a saved transcript doesn't reload the speech model.
 
 | Task | Related projects | What asr-tool offers |
 | --- | --- | --- |
