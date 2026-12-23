@@ -41,7 +41,20 @@ class TransformersRuntime:
         if any(info.values()):
             raise RuntimeError("Weights do not match the Qwen3-ASR architecture")
         self.model = model.eval().to(self.backend)
+        if self.model.device.type != self.backend:
+            raise RuntimeError(f"Expected {self.backend} model, got {self.model.device}")
+        self.generations = 0
         self.load_seconds = time.monotonic() - started
+
+    def diagnostics(self):
+        info = dict(model_device=str(self.model.device), torch_version=str(self.torch.__version__),
+                    generation_calls=self.generations)
+        if self.backend == "cuda":
+            cuda = self.torch.cuda
+            info.update(cuda_runtime=self.torch.version.cuda, gpu=cuda.get_device_name(self.model.device),
+                        peak_allocated_bytes=cuda.max_memory_allocated(self.model.device),
+                        peak_reserved_bytes=cuda.max_memory_reserved(self.model.device))
+        return info
 
     def generate(self, chunk, *, language, temperature, verbose, max_tokens):
         with self.torch.inference_mode():
@@ -52,7 +65,12 @@ class TransformersRuntime:
             if inputs.input_features_mask.sum().item() < len(chunk) // 160:
                 raise ValueError("Audio features were truncated")
             inputs = inputs.to(self.model.device, dtype=self.model.dtype)
+            if any(value.device != self.model.device for value in inputs.values() if self.torch.is_tensor(value)):
+                raise RuntimeError("Qwen input tensors and model are on different devices")
             ids = self.model.generate(**inputs, do_sample=False, max_new_tokens=max_tokens)
+            if ids.device != self.model.device:
+                raise RuntimeError("Qwen output tokens and model are on different devices")
+            self.generations += 1
             generated = ids[0, inputs.input_ids.shape[1]:]
             raw = self.processor.decode(generated, skip_special_tokens=True)
             parsed = self.processor.parse_output(raw)
@@ -104,7 +122,7 @@ def run(resources, parser, args, progress):
         runtime, args, audio, [], checkpoint, progress=progress, bilingual_worker=bilingual)
     result = pipeline._draft_output(args, runtime, windows, duration, args.model_id, elapsed)
     result["settings"].update(engine="qwen-transformers", backend="transformers", requested_backend=args.requested,
-                              selection_reason=args.reason, dtype=str(runtime.model.dtype))
+                              selection_reason=args.reason, dtype=str(runtime.model.dtype), **runtime.diagnostics())
     if checkpoint and checkpoint.reused:
         result["settings"]["resumed_windows"] = checkpoint.reused
     if bilingual:
