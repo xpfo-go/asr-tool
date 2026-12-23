@@ -24,7 +24,7 @@ def trial(args, work):
     env = dict(os.environ, HOME=str(home), CODEX_HOME=str(home / ".codex"), CLAUDE_CONFIG_DIR=str(home / ".claude"),
                ASR_TASK_DIRECTORY=str(work / "tasks"), ASR_FIXTURE=str(args.assets), ASR_TOOL_RELEASE_TAG=args.tag,
                ASR_OFFLINE="1", HF_HUB_OFFLINE="1", UV_OFFLINE="1", XDG_CACHE_HOME=str(home / ".cache"),
-               HF_HOME=str(args.hub.parent), HF_HUB_CACHE=str(args.hub), SHELL="/bin/bash")
+               HF_HOME=str(work / "hf"), HF_HUB_CACHE=str(work / "hf/hub"), SHELL="/bin/bash")
     for key in ("ASR_SERVER", "ASR_QWEN_HOME", "ASR_QWEN_LIVE_HOME", "ASR_TOOL_INSTALL_DIR", "ZDOTDIR"):
         env.pop(key, None)
     runtime = home / "Library/Application Support/asr-tool/runtimes" / args.runtime.name
@@ -43,6 +43,10 @@ def trial(args, work):
         assert run(binary, "--version").strip().decode() == "asr-tool " + args.tag.removeprefix("v")
         for client in (".codex", ".claude"):
             assert (home / client / "skills/asr-tool/SKILL.md").is_file()
+        # Installing the CLI and Skills must work with no weights and must not fetch any.
+        assert not list((work / "hf/hub").glob("models--*"))
+        assert not list((home / ".cache/asr-tool/models").glob("*/*"))
+        env.update(HF_HOME=str(args.hub.parent), HF_HUB_CACHE=str(args.hub))
         result["installed"] = True
         output = work / "first.srt"
         start = time.monotonic()

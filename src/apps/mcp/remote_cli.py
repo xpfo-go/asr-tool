@@ -160,6 +160,8 @@ async def run(remote, args):
         raise
     if job["state"] != "succeeded":
         print(job.get("error_code") or job["state"], file=sys.stderr)
+        if job.get("reason"):
+            print(job["reason"], job.get("hint", ""), file=sys.stderr)
         return 130 if job["state"] == "cancelled" else 4
     if args.operation == "direct":
         await deliver(remote, job["id"], name, fmt)

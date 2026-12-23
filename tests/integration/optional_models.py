@@ -47,6 +47,7 @@ def verify(binary, audio, work):
         state = json.loads(process.stdout.splitlines()[-1])
         if state["state"] == "failed":
             assert process.returncode != 0 and state["error_code"] == "qwen_unavailable", process
+            assert state["reason"] == "offline_cache_miss" and state["hint"]
             return None
         assert process.returncode == 0 and state["state"] == "succeeded", process.stderr
         return json.loads(subprocess.check_output([target, "task", "result", state["id"]], env=env))

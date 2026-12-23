@@ -1,8 +1,8 @@
-"""OpenAPI description of the upload service, served behind the same bearer check."""
+"""OpenAPI description of the upload service, including its authentication mode."""
 from starlette.responses import JSONResponse
 
 
-def schema(routes, submission):
+def schema(routes, submission, *, protected=True):
     paths = {}
     for route in routes:
         if not route.path.startswith("/v1/"):
@@ -15,6 +15,8 @@ def schema(routes, submission):
                 "2XX": {"description": "Success"},
                 "401": {"description": "Missing or invalid bearer token"},
                 "4XX": {"description": "Invalid request or unavailable recording"}}}
+            if not protected:
+                del entry["responses"]["401"]
             methods[method.lower()] = entry
             if method == "POST" and route.path == "/v1/audio/transcriptions":
                 props = {"file": {"type": "string", "format": "binary"},
@@ -52,16 +54,18 @@ def schema(routes, submission):
                                    ("include_context", "boolean"), ("fact_index", "integer")):
                     parameters.append({"in": "query", "name": name, "schema": {"type": kind},
                                        "required": name in ("recording_id", "paragraph_id")})
-    return {"openapi": "3.1.0", "info": {"title": "asr-tool HTTP", "version": "1.0.0"},
-            "security": [{"bearer": []}], "paths": paths,
-            "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}}}
+    spec = {"openapi": "3.1.0", "info": {"title": "asr-tool HTTP", "version": "1.0.0"}, "paths": paths}
+    if protected:
+        spec["security"] = [{"bearer": []}]
+        spec["components"] = {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}}
+    return spec
 
 
 def content(body, media="application/json"):
     return {"required": True, "content": {media: {"schema": body}}}
 
 
-def endpoints(routes, tasks, submission):
+def endpoints(routes, tasks, submission, *, protected):
     from starlette.routing import Route
 
     async def health(_):
@@ -69,6 +73,6 @@ def endpoints(routes, tasks, submission):
                                  warm=bool(tasks.session and tasks.session.ready)))
 
     async def openapi(_):
-        return JSONResponse(schema(routes, submission))
+        return JSONResponse(schema(routes, submission, protected=protected))
 
     routes += [Route("/v1/health", health), Route("/openapi.json", openapi)]

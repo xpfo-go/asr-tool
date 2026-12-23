@@ -113,7 +113,7 @@ def _endpoint(call, tasks, tool, *, paged=False):
     return handle
 
 
-def create_app(server, tasks, token, has_recordings, has_documents):
+def create_app(server, tasks, token, has_recordings, has_documents, *, protected=False):
     # The server owns the workers. A stateless MCP request ends before its ASR task does.
     mcp_app = server.streamable_http_app()
 
@@ -166,7 +166,7 @@ def create_app(server, tasks, token, has_recordings, has_documents):
         ])
     if tasks and hasattr(tasks, "uploads"):
         from .api_schema import endpoints
-        endpoints(routes, tasks, Submission)
+        endpoints(routes, tasks, Submission, protected=protected or bool(token))
     routes.append(Mount("/", app=mcp_app))
     app = Starlette(routes=routes, lifespan=lifespan)
     if token:

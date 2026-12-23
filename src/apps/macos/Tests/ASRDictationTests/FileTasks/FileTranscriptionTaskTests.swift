@@ -13,6 +13,8 @@ final class FileTranscriptionTaskTests: XCTestCase {
         XCTAssertNil(RemoteEndpoint(address: "http://example.org", token: token))
         XCTAssertNil(RemoteEndpoint(address: "https://name@example.org", token: token))
         XCTAssertNil(RemoteEndpoint(address: "https://example.org", token: "short"))
+        let open = try XCTUnwrap(RemoteEndpoint(address: "https://example.org", token: ""))
+        XCTAssertEqual(RemoteEndpoint.environment(base, for: open), ["ASR_SERVER": open.address, "PATH": "/bin"])
         let endpoint = try XCTUnwrap(RemoteEndpoint(address: "http://127.0.0.1:8765", token: token))
         XCTAssertEqual(RemoteEndpoint.environment(base, for: endpoint),
                        ["ASR_SERVER": endpoint.address, "ASR_TOKEN": token, "PATH": "/bin"])

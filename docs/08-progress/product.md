@@ -49,3 +49,14 @@ M2 Pro 16 GB 上用上述样本执行 `plan --benchmark`，快速档耗时 3.34 
 本机通过 30 项 CTest、158 项 Swift、538 项 Python 评测、22 项 MCP 和 14 项原音提取测试。独立客户端 wheel 在新环境中安装后可直接调用服务。两个 Mac 应用签名和 DMG 校验通过，签名为本机临时签名。Linux ARM64 的 CPU 容器通过断网启动、设备选型、OpenAPI 和 Compose 健康检查。
 
 Windows 原生安装脚本已加入 CI。NVIDIA 配置在本机检查了构建目标和设备参数。Windows 执行结果、CUDA 推理和 GitHub 托管构建耗时需在对应环境核对。
+
+## 3.8.0 · 远程访问和模型下载
+
+- [x] [HTTP 和 MCP](../05-usage/http.md)默认可直接连接。上传、共享录音、远程 stdio MCP、Python 客户端和 macOS 令牌留空测试通过。配置令牌后仍隔离用户，切回共享模式不能读取此前受保护的任务。
+- [x] [文件任务](../05-usage/cli.md#排查下载失败)保留 `error_code`，增加 `reason` 和 `hint`。安装说明列出缓存配置命令，Skill 按失败原因排查和重试。
+
+在 M2 Pro 上隔离缓存并模拟 Qwen 下载失败。CLI、stdio MCP 和远程 HTTP MCP 均返回 `model_download_failed`，同步上传返回 HTTP 422 和任务 ID。服务重启后恢复已有模型缓存，用原任务 ID 重试，第二次成功取回合成英文录音的文字。离线空缓存另返回 `offline_cache_miss`。
+
+[安装回归](../../tests/acceptance/first_run.py)用空缓存和本地安装包安装 CLI、Codex 和 Claude Code Skill，确认没有写入模型。接入已有缓存后完成出稿和卸载。[服务回归](../../tests/acceptance/resident_service.py)覆盖缺模型、恢复缓存、重启和重试。无令牌的 WebSocket 也用同一段合成音频跑到了 `run_end`。
+
+Linux ARM64 CPU 容器断网启动后，两种模式的 Compose 健康检查都通过。无令牌请求在共享模式返回 200，启用鉴权后返回 401。

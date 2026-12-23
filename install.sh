@@ -922,6 +922,7 @@ main() {
   else
     warn 'Setup incomplete. Install uv and FFmpeg (including ffprobe) before first use.'
   fi
+  echo '  No models downloaded. Transcribing a file will fetch any missing models.'
   if [[ "$latest_tag" == v3.4.* ]]; then
     echo '  Run asr-tool doctor to check models.'
   else

@@ -162,8 +162,8 @@ void print_help(const char* prog) {
             "  task run FILE                  Save a task. See task --help.\n"
             "  mcp install|status|remove      Manage Codex or Claude Code\n"
             "  mcp [JSON] [--audio FILE]      Start a local stdio server\n"
-            "  serve                          Start HTTP and MCP with ASR_HTTP_TOKEN\n"
-            "  --server URL                   Upload for transcription using ASR_TOKEN\n"
+            "  serve                          Start HTTP and MCP (optional ASR_HTTP_TOKEN)\n"
+            "  --server URL                   Upload for transcription (optional ASR_TOKEN)\n"
 #endif
             "  -v, --verbose                  Show diagnostic logs\n"
             "  -h, --help | --version         Show help or version\n", prog);
@@ -212,9 +212,9 @@ void print_help(const char* prog) {
                   "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp install|status|remove   管理 Codex 和 Claude Code 接入\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
-                  "  serve [JSON] [--audio FILE]  HTTP 上传与 MCP（需要 ASR_HTTP_TOKEN）\n"
+                  "  serve [JSON] [--audio FILE]  HTTP 上传与 MCP（可选 ASR_HTTP_TOKEN）\n"
 #endif
-                  "  --server URL             上传到指定服务器转写（使用 ASR_TOKEN）\n"
+                  "  --server URL             上传到指定服务器转写（可选 ASR_TOKEN）\n"
                   "  models migrate [--dry-run]  离线迁移旧版权重到 Hugging Face 缓存\n"
                   "  models plan portable     查看 Transformers 将使用的模型和设备\n"
                   "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
@@ -835,7 +835,9 @@ int main(int argc, char* argv[]) try {
         }
         model_path = get_default_model_path(model_dir_path);
     } else {
-        if (!prepare_profile(speakers ? "native-meeting" : "native")) return 3;
+        int failure = 3;
+        if (!prepare_profile(speakers ? "native-meeting" : "native", &failure))
+            return std::getenv("ASR_INTERNAL_TASK_PARENT_PID") ? failure : 3;
         model_path = get_default_model_path();
     }
 

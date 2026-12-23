@@ -53,14 +53,14 @@ asr-tool mcp remove codex
 
 ## 录音在客户端，模型在服务器
 
-[启动上传服务并建立 SSH 隧道](http.md#从另一台电脑访问)后，在客户端给 MCP 子进程提供 `ASR_TOKEN`，将示例中的文件名换成实际路径。选择一个客户端注册。
+[启动上传服务并建立 SSH 隧道](http.md#从另一台电脑访问)后，把示例中的文件名换成实际路径，选择一个客户端注册。以下命令使用 3.8.0。
 
 ```bash
 codex mcp add asr-remote -- "$(command -v asr-tool)" mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
 claude mcp add --scope local --transport stdio asr-remote -- "$(command -v asr-tool)" mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
 ```
 
-Codex 在本机 `config.toml` 的 `[mcp_servers.asr-remote]` 下加 `env_vars = ["ASR_TOKEN"]`，从已设置该变量的终端启动客户端。Claude Code 从启动它的终端继承变量。令牌留在环境中，勿粘贴到对话或提交到仓库。
+使用 3.4.3 或启用鉴权时，参见[访问令牌配置](http.md#可选的访问令牌)。
 
 `list_recordings` 列出本机授权文件，`submit_file_task` 才上传所选录音。`read_file_task` 读取远程稿件，`read_file_task_audio` 用指纹匹配本机原音，再由本机 FFmpeg 截取片段。可换成 `--inbox DIR` 授权目录，省略文件、目录和任务时使用 `ASR_INBOX` 或用户目录下的 `asr-inbox`。重新连接时用 `--task TASK_ID` 授权已有任务。
 
@@ -136,6 +136,14 @@ claude mcp get asr
 codex mcp remove asr
 claude mcp remove --scope local asr
 ```
+
+## 模型下载失败时
+
+安装 Skill 和 CLI 不会下载 Qwen3-ASR。转写时，运行模型的电脑会检查缓存并自动补齐缺少的文件。想提前下载可以运行 `asr-tool setup`。
+
+3.8.0 的文件任务失败后，Agent 可以通过 `file_task_status` 或 `asr-tool task status TASK_ID` 读取 `error_code`、`reason` 和 `hint`。例如，`model_download_failed` 表示下载失败，`offline_cache_miss` 表示离线时缺少可用的模型或运行环境。完整列表见[模型排查](cli.md#排查下载失败)。
+
+本机任务可以先运行 `asr-tool doctor --json`。远程任务要在服务器上排查。解决后，通过 `retry_file_task` 或 `asr-tool task retry TASK_ID` 重试并保存新 ID。
 
 ## 模型什么时候占用内存
 

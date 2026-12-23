@@ -348,7 +348,10 @@ int invoke_models(const std::vector<std::filesystem::path>& args) {
     }
     command.insert(command.end(), {"-X", "utf8", "-E", "-s", "-B", root / "modelctl.py"});
     command.insert(command.end(), args.begin(), args.end());
-    return run_command(command) == 0 ? 0 : 3;
+    const int status = run_command(command);
+    // Only the internal task preparation path needs detailed failure categories.
+    if (!args.empty() && args.front() == "use" && status >= 40 && status <= 45) return status;
+    return status == 0 ? 0 : 3;
 }
 
 void configure_path(const char* key, const std::filesystem::path& value) {
@@ -374,7 +377,7 @@ int run_model_command(int argc, char* argv[]) {
     return invoke_models(args);
 }
 
-bool prepare_profile(const char* profile) {
+bool prepare_profile(const char* profile, int* failure) {
     namespace fs = std::filesystem;
     const auto resource = model_resources();
     if (resource.empty() || !fs::is_regular_file(resource / "modelctl.py")) {
@@ -396,7 +399,10 @@ bool prepare_profile(const char* profile) {
     const auto project = asr::runtime::development_root();
     const auto views = project.empty() ? base / "asr-tool/views" : project / "build/cache/views";
     const auto view = views / key;
-    if (invoke_models({"use", profile}) != 0) return false;
+    if (const int status = invoke_models({"use", profile})) {
+        if (failure) *failure = status;
+        return false;
+    }
     configure_path("ASR_NATIVE_HOME", view / "native");
     const std::string selected(profile);
     if (selected == "transcription" || selected == "meeting" || selected == "qwen")

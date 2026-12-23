@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sys
 import tempfile
 import wave
 
@@ -52,6 +53,7 @@ async def check_shared_service(http, base, rid):
     assert (await http.get("/v1/health", headers={"Authorization": "Bearer wrong"})).status_code == 401
     assert (await http.get("/openapi.json", headers={"Authorization": "Bearer wrong"})).status_code == 401
     spec = (await http.get("/openapi.json")).raise_for_status().json()
+    assert spec["security"] == [{"bearer": []}]
     assert spec["openapi"] == "3.1.0" and "post" in spec["paths"]["/v1/audio/transcriptions"]
     assert {"get", "post"} <= spec["paths"]["/v1/tasks"].keys()
     assert spec["paths"]["/v1/uploads/{key}"]["patch"]["parameters"][-1]["name"] == "Upload-Offset"
@@ -109,6 +111,44 @@ async def check_proxy(binary, base, env, audio, success):
             assert not clip.isError and clip.content[0].type == "audio", clip.content
 
 
+async def check_open_service(binary, env, store, source, protected_id):
+    sys.path.insert(0, str(binary.parent / "asr-resources"))
+    from adapters.remote.sdk import Client
+
+    env = dict(env, HF_HUB_CACHE=str(store.parent / "empty-hub"),
+               XDG_CACHE_HOME=str(store.parent / "empty-cache"))
+    for key in ("ASR_TOKEN", "ASR_HTTP_TOKEN", "ASR_EXTRA_TOKENS", "ASR_SERVER", "ASR_NATIVE_HOME"):
+        env.pop(key, None)
+    async with http_service(binary, env, "--uploads", store, token="") as (http, base):
+        assert (await http.get(f"/v1/tasks/{protected_id}")).status_code == 404
+        spec = (await http.get("/openapi.json")).raise_for_status().json()
+        assert "security" not in spec and "401" not in spec["paths"]["/v1/tasks"]["get"]["responses"]
+        async with Client(base) as sdk:
+            assert not sdk.auth and (await sdk.health())["status"] == "ok"
+            task = await sdk.submit(source, {"mode": "native"})
+            result = await sdk.wait(task["id"], timeout=60, interval=.2)
+            assert result["error_code"] == "model_unavailable" and result["reason"] == "offline_cache_miss", result
+        response = await http.post("/v1/audio/transcriptions", files={"file": ("a.wav", source.read_bytes())},
+                                   data={"model": "whisper-1"})
+        assert response.status_code == 422 and response.headers["cache-control"] == "no-store"
+        error = response.json()["error"]
+        assert error["reason"] == result["reason"] and error["hint"] and str(store) not in response.text
+        async with streamable_http_client(base + "/mcp", http_client=http) as (reader, writer, _):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                status = await session.call_tool("file_task_status", {"task_id": error["task_id"]})
+                assert status.structuredContent["reason"] == error["reason"]
+        out = await cli(binary, env, "task", "status", task["id"], "--server", base)
+        assert json.loads(out)["reason"] == result["reason"]
+        await check_proxy(binary, base, env, source, False)
+    async with http_service(binary, env, "--audio", source, token="") as (http, _):
+        assert (await http.get("/v1/recordings")).raise_for_status().json()["recordings"]
+        assert (await http.post("/v1/uploads", json={})).status_code == 404
+    env["ASR_EXTRA_TOKENS"] = secrets.token_hex(32)
+    async with http_service(binary, env, "--uploads", store, token="") as (http, _):
+        assert (await http.get("/v1/tasks")).raise_for_status().json()["tasks"] == []
+
+
 async def exercise(binary, audio, folder):
     second = secrets.token_hex(32)
     env = dict(os.environ, ASR_OFFLINE="1", UV_OFFLINE="1", ASR_EXTRA_TOKENS=second)
@@ -146,6 +186,9 @@ async def exercise(binary, audio, folder):
             response = await http.get(f"/v1/tasks/{tid}/download")
             assert response.raise_for_status().json()["paragraphs"]
             assert response.headers["cache-control"] == "no-store"
+
+    if not audio:
+        await check_open_service(binary, env, store, source, tid)
 
     async with http_service(binary, env, "--uploads", store, "--ttl", "1") as (http, _):
         # The previous primary token was rotated. It must not grant access to existing tasks.

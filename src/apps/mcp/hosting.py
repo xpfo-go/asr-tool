@@ -27,7 +27,7 @@ def default_root():
 
 
 def hosted_app(args, token, build):
-    tokens = [token, *os.environ.pop("ASR_EXTRA_TOKENS", "").split()]
+    tokens = ([token] if token else []) + os.environ.pop("ASR_EXTRA_TOKENS", "").split()
     if len(set(tokens)) != len(tokens) or any(
             not t.isascii() or not t.isprintable() or " " in t or len(t) < 32 for t in tokens):
         raise ValueError("Provide distinct access tokens of at least 32 printable ASCII characters.")
@@ -39,14 +39,16 @@ def hosted_app(args, token, build):
     session = Session(args.keep_alive)
     apps = {}
     active = set()
-    for value in tokens:
+    # The empty string has its own store and participates in the same expiry policy.
+    for value in tokens or [""]:
         folder = root / hashlib.sha256(value.encode()).hexdigest()
         active.add(folder.name)
         tasks = HostedTasks(args.asr.resolve(), folder, limits, slot)
         tasks.session = session
         tasks.quality = args.quality
         server = build(args, [], tasks, {}, None)
-        apps[b"Bearer " + value.encode()] = create_app(server, tasks, None, True, False)
+        key = b"Bearer " + value.encode() if value else None
+        apps[key] = create_app(server, tasks, None, True, False, protected=bool(tokens))
 
     async def retired():
         # A rotated key no longer authenticates, but its files still need to expire.
@@ -81,18 +83,22 @@ def hosted_app(args, token, build):
     async def dispatch(scope, receive, send):
         if scope["type"] == "lifespan":
             return await lifecycle(scope, receive, send)
-        auth = Headers(scope=scope).getlist("authorization")
-        if len(auth) == 1:
-            for expected, app in apps.items():
-                if compare_digest(expected, auth[0].encode("latin1")):
-                    if scope["type"] == "websocket":
-                        from .live_server import session
-                        return await session(scope, receive, send, args.asr, slot)
-                    async def no_store(message):
-                        if message["type"] == "http.response.start":
-                            MutableHeaders(scope=message)["Cache-Control"] = "no-store"
-                        await send(message)
-                    return await app(scope, receive, no_store)
+        app = apps.get(None)
+        if app is None:
+            auth = Headers(scope=scope).getlist("authorization")
+            if len(auth) == 1:
+                provided = auth[0].encode("latin1")
+                app = next((v for k, v in apps.items() if compare_digest(k, provided)), None)
+        if app is not None:
+            if scope["type"] == "websocket":
+                from .live_server import session
+                return await session(scope, receive, send, args.asr, slot)
+
+            async def no_store(message):
+                if message["type"] == "http.response.start":
+                    MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+                await send(message)
+            return await app(scope, receive, no_store)
         if scope["type"] == "websocket":
             return await send({"type": "websocket.close", "code": 1008})
         response = JSONResponse({"error": "Bearer token required"}, 401, headers={"WWW-Authenticate": "Bearer"})

@@ -101,6 +101,8 @@ def run(tasks, operation):
     if status == 130:
         raise KeyboardInterrupt
     if status or not event or event["state"] != "succeeded":
+        if event and event.get("reason"):
+            raise RuntimeError(f"{event['reason']}: {event.get('hint', '')}")
         raise RuntimeError(f"Transcription failed (exit {status})")
     return event["id"]
 

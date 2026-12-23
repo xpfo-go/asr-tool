@@ -71,11 +71,35 @@ On a Mac, open ASR Dictation and click in a draft email. Hold Right Option, say 
 
 [Skill](#1-install-the-skill) · [MCP](#2-connect-an-agent-over-mcp) · [CLI](#3-local-cli) · [HTTP](#4-remote-transcription) · [macOS apps](#5-macos-apps)
 
-The release installer provides 3.4.3. In a [3.7.0 source build](docs/05-usage/start.md#local-cli), you can also [transcribe a folder and search saved quotes](docs/05-usage/start.md#saved-tasks-and-batches), [time a recording or keep Qwen warm](docs/05-usage/start.md#model-selection-and-reuse), and [call the service from Python](docs/05-usage/start.md#python-client).
+The release installer provides 3.4.3. In a [3.8.0 source build](docs/05-usage/start.md#local-cli), you can also [transcribe a folder and search saved quotes](docs/05-usage/start.md#saved-tasks-and-batches), [time a recording or keep Qwen warm](docs/05-usage/start.md#model-selection-and-reuse), and [call the service from Python](docs/05-usage/start.md#python-client).
 
 ### 1. Install the Skill
 
 Install Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). The 3.4.3 Skill installer also needs Git. On Windows, run the installer in Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
+
+**The installer skips all speech models, including Qwen3-ASR.** When you transcribe a recording, asr-tool checks the Hugging Face cache and downloads any missing files. If you send the recording to a server, the server handles the download.
+
+<details>
+<summary>Choose a cache folder before installing</summary>
+
+On Windows, run these commands in PowerShell to put the Hugging Face cache and other caches in the AI folder on drive D. Restart Git Bash and your agent afterward.
+
+```powershell
+$root = Join-Path (Get-PSDrive D).Root 'AI'
+setx HF_HOME "$root\huggingface"
+setx XDG_CACHE_HOME "$root\cache"
+```
+
+On macOS and Linux, open a terminal in the folder you want to use. These settings apply to that shell and programs you start from it.
+
+```bash
+export HF_HOME="$PWD/huggingface"
+export XDG_CACHE_HOME="$PWD/cache"
+```
+
+Other programs that read these variables will use the new folders too. If set, `HF_HUB_CACHE` or `HUGGINGFACE_HUB_CACHE` takes priority over `HF_HOME`. After installation, check `hub` in `asr-tool models path`.
+
+</details>
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -167,33 +191,25 @@ On a Mac, run `asr-tool --live` to transcribe your microphone in real time. Pres
 
 Run `asr-tool doctor` to check your setup. On Apple Silicon, `asr-tool models plan transcription` estimates the remaining download size.
 
+In 3.8.0, if a model download fails, your agent can read the cause and a recovery hint from the [task status](docs/05-usage/start.md#local-cli).
+
 When upgrading, preview the [offline migration](docs/05-usage/cli.md#迁移旧版权重) with `asr-tool models migrate --dry-run`. Run `asr-tool models migrate` to share the weights with other Hugging Face clients.
 
 </details>
 
 ### 4. Remote transcription
 
-Install asr-tool 3.4.3, uv, and FFmpeg on the server. Generate a token and start the service.
+Start the server on your workstation with the [3.8.0 source build](docs/05-usage/start.md#local-cli), uv and FFmpeg. [Deploying 3.4.3](docs/05-usage/http.md#可选的访问令牌)
 
 ```bash
-export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 asr-tool serve
 ```
 
-The service listens on `127.0.0.1:8765` by default. On your laptop, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问) with `ssh -N -L 8765:127.0.0.1:8765 user@workstation`. In a second terminal, set `ASR_TOKEN` to the server's token.
-
-You can use curl directly. For CLI or MCP access, install asr-tool 3.4.3 and uv on the laptop. For Codex, [allow the MCP process to read the token](docs/05-usage/agents.md#录音在客户端模型在服务器).
+On your laptop, open an [SSH tunnel](docs/05-usage/http.md#从另一台电脑访问). Upload the recording from a second terminal.
 
 ```bash
-# Save subtitles on the laptop
-asr-tool meeting.mp4 --server http://127.0.0.1:8765 -l auto -o meeting.srt
-
-# Let Codex submit this recording to the server
-codex mcp add asr-remote -- asr-tool mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
-
-# Upload a file and receive the transcript over HTTP
-curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
-  -F model=auto -F language=auto http://127.0.0.1:8765/v1/audio/transcriptions
+curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
+  http://127.0.0.1:8765/v1/audio/transcriptions
 ```
 
 [Remote MCP setup](docs/05-usage/agents.md#录音在客户端模型在服务器) · [Deployment, resumable uploads, and retention](docs/05-usage/http.md) · [Docker](docs/05-usage/platforms.md#docker-部署)
@@ -212,7 +228,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.7.0/ASR 文件转写.app"
+open "build/releases/v3.8.0/ASR 文件转写.app"
 ```
 
 </details>
@@ -246,8 +262,6 @@ The default selects the first configuration that fits. If none fits, it uses Whi
 </details>
 
 Whisper automatically selects a GPU or CPU. Run `asr-tool hardware` to list its devices. The Windows release uses PyTorch for Qwen CUDA acceleration and runs Whisper on CPU. To run Whisper on an NVIDIA GPU, [build the CUDA version](docs/05-usage/platforms.md#windows-上的-whisper-cuda-构建).
-
-The CLI, desktop apps, and server share the same user's [Hugging Face cache](docs/05-usage/cli.md#模型). Missing weights download on first use.
 
 [Build options](docs/05-usage/platforms.md) · [Compare inference engines](docs/04-testing/benchmark/quickstart.md#对比推理引擎)
 

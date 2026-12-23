@@ -440,7 +440,7 @@ def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations
 
     @server.tool(annotations=read_only)
     async def file_task_status(task_id: str) -> TaskStatus:
-        """Check the current state of an authorized file task."""
+        """Check task state. On model failure, inspect reason and hint before retrying."""
         return tasks.status(await tasks.call("status", task_id))
 
     @server.tool(annotations=write_local)
@@ -506,7 +506,7 @@ def _parse_options():
                         help=argparse.SUPPRESS if command else "serve MCP at /mcp and JSON at /v1 on loopback")
     parser.add_argument("--port", type=int,
                         help=argparse.SUPPRESS if entry == "mcp" else
-                        "HTTP port (default 8765). Set ASR_HTTP_TOKEN first")
+                        "HTTP port (default 8765). ASR_HTTP_TOKEN is optional")
     parser.add_argument("--read-only", action="store_true", help="only read saved transcripts and matching audio")
     parser.add_argument("--asr", type=Path,
                         help=argparse.SUPPRESS if command else "path to the asr-tool executable for tasks")
@@ -520,7 +520,7 @@ def _parse_options():
     parser.add_argument("--uploads", type=Path, help="private upload directory for an HTTP service")
     parser.add_argument("--ttl", type=int, default=86400, help="seconds to keep uploaded recordings and results")
     parser.add_argument("--max-upload-mib", type=int, default=2048)
-    parser.add_argument("--quota-mib", type=int, default=8192, help="recording storage per token")
+    parser.add_argument("--quota-mib", type=int, default=8192, help="recording storage per workspace")
     from adapters.recognition.qwen.resident import duration
     parser.add_argument("--prewarm", action="store_true", help="load Qwen before accepting uploads")
     parser.add_argument("--init-token", action="store_true", help="print a new token and exit")
@@ -548,7 +548,9 @@ def _parse_options():
         parser.error("Upload service requires the CLI and positive storage and task limits.")
     server = os.environ.pop("ASR_SERVER", None)
     if not args.hosted:
-        os.environ.pop("ASR_EXTRA_TOKENS", None)
+        extras = os.environ.pop("ASR_EXTRA_TOKENS", "")
+        if args.http and extras.strip() and not os.environ.get("ASR_HTTP_TOKEN"):
+            parser.error("ASR_EXTRA_TOKENS applies only to the upload service. Set ASR_HTTP_TOKEN for shared files.")
     if not args.http:
         args.server = args.server or server
         if args.server and not (args.audio or args.inbox or args.task):
@@ -558,7 +560,7 @@ def _parse_options():
         parser.error("Remote inference cannot be combined with read-only or correction options.")
     token = os.environ.pop("ASR_HTTP_TOKEN", "")
     if args.http:
-        if not (token.isascii() and token.isprintable() and " " not in token and len(token) >= 32):
+        if token and not (token.isascii() and token.isprintable() and " " not in token and len(token) >= 32):
             parser.error("Set ASR_HTTP_TOKEN to a random token of at least 32 ASCII characters without spaces.")
         if args.port is not None and not 1 <= args.port <= 65535:
             parser.error("Choose a port in 1..65535.")

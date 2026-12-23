@@ -100,6 +100,19 @@ class ResourceCacheTests(unittest.TestCase):
                 cache.resolve(self.model, self.store, self.stamps)
             download.assert_called_once_with("example/weights", "pinned", [self.name], force=False)
 
+    def test_download_failures_have_distinct_recovery_reasons(self):
+        os.environ.update(ASR_OFFLINE="0", HF_HUB_OFFLINE="0")
+        failure = cache.PreparationError
+        for cause, expected in [(RuntimeError("private URL"), failure.DOWNLOAD),
+                                (PermissionError(13, "private path"), failure.ACCESS),
+                                (OSError(28, "disk full"), failure.SPACE),
+                                (None, failure.VERIFY)]:
+            with self.subTest(expected=expected), patch.object(cache, "hub_download", side_effect=cause):
+                with self.assertRaises(failure) as caught:
+                    cache.resolve(self.model, self.store, self.stamps)
+                self.assertEqual(caught.exception.code, expected)
+                self.assertNotIn("private", str(caught.exception))
+
     def test_model_preparation_locks_by_download_origin(self):
         with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "src"), *sys.path]):
             import modelctl

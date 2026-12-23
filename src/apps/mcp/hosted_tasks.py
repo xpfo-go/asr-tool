@@ -171,6 +171,8 @@ class HostedTasks(FileTasks):
         if last and last.state == "succeeded" and not code:
             self.finish(job, "succeeded")
         else:
+            if last and last.reason:
+                job.update(reason=last.reason, hint=last.hint)
             self.finish(job, "failed", (last and last.error_code) or "worker_error")
 
     async def call(self, operation, task_id, *options):

@@ -12,8 +12,30 @@ from adapters.remote.sdk import Client
 from agent_transports import http_service
 
 
+async def check_retry(binary, audio, folder, env):
+    options = ("--uploads", folder / "shared", "--quality", "fast")
+    env = {k: v for k, v in env.items() if k not in (
+        "ASR_EXTRA_TOKENS", "ASR_QWEN_HOME", "ASR_QWEN_LIVE_HOME", "ASR_SERVER")}
+    empty = dict(env, HF_HUB_CACHE=str(folder / "empty-hub"), XDG_CACHE_HOME=str(folder / "empty-cache"))
+    async with http_service(binary, empty, *options, token="") as (_, base):
+        async with Client(base) as client:
+            job = await client.submit(audio, {"mode": "qwen", "language": "auto"})
+            failure = await client.wait(job["id"], interval=.1)
+            assert failure["reason"] == "offline_cache_miss" and failure["hint"], failure
+    async with http_service(binary, env, *options, token="") as (_, base):
+        async with Client(base) as client:
+            saved = await client.task("status", job["id"])
+            assert saved["reason"] == failure["reason"]
+            retry = await client.task("retry", job["id"])
+            result = await client.wait(retry["id"], interval=.1)
+            assert result["state"] == "succeeded" and result["previous_id"] == job["id"], result
+            assert not result.get("reason") and (await client.download(retry["id"], "txt")).strip()
+    print("Shared service retained the failure and recovered after restoring cached weights.")
+
+
 async def test(binary, audio, folder):
     env = dict(os.environ, ASR_OFFLINE="1", UV_OFFLINE="1", HF_HUB_OFFLINE="1")
+    await check_retry(binary, audio, folder, env)
     async with http_service(binary, env, "--uploads", folder / "uploads", "--quality", "fast",
                             "--keep-alive", "4s", "--prewarm") as (http, base):
         async with Client(base, http.headers["authorization"].split()[1]) as client:

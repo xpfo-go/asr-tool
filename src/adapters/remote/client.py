@@ -45,11 +45,11 @@ def submission(options):
 
 
 class Remote:
-    def __init__(self, server, token):
+    def __init__(self, server, token=""):
         self.server = endpoint(server)
-        if not token.isascii() or not token.isprintable() or " " in token or len(token) < 32:
-            raise ValueError("Set ASR_TOKEN or ASR_HTTP_TOKEN for remote transcription.")
-        self.auth = {"Authorization": "Bearer " + token}
+        if token and (not token.isascii() or not token.isprintable() or " " in token or len(token) < 32):
+            raise ValueError("Use at least 32 printable ASCII characters without spaces for the token.")
+        self.auth = {"Authorization": "Bearer " + token} if token else {}
 
     async def __aenter__(self):
         self.http = httpx.AsyncClient(base_url=self.server + "/v1/", headers=self.auth,

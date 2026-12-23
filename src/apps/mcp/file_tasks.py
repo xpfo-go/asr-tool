@@ -35,6 +35,8 @@ class TaskStatus(BaseModel):
     attempt: int
     previous_id: str | None = None
     error_code: str | None = None
+    reason: str | None = None
+    hint: str | None = None
     progress: TaskProgress | None = None
 
 

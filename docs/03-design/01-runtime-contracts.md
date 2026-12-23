@@ -81,7 +81,7 @@ Qwen 对首包跳过采样可核实的 MP3 另查缺尾。已解码时长若比�
 
 配置 `--server` 或 `ASR_SERVER` 后，[CLI](../../src/apps/mcp/remote_cli.py)和 [stdio MCP](../../src/apps/mcp/remote_proxy.py)共用[上传客户端](../../src/adapters/remote/client.py)。MCP 先核对本机授权，回听时校验本机录音的 SHA-256。桌面文件任务只在用户确认后向子进程传递远程参数。
 
-[服务入口](../../src/apps/mcp/hosting.py)按令牌隔离文件和任务。每份录音对应一个原生任务库，外部任务 ID 映射到库内 ID。新任务排队等待同一个推理位置，重试沿用原生任务的参数和可恢复进度。文件上传与实时流的参数、限额、过期清理见 [HTTP 契约](../05-usage/http.md)。
+[服务入口](../../src/apps/mcp/hosting.py)默认使用独立的共享目录。启用鉴权后按令牌隔离文件和任务，不能读取共享目录里的任务。每份录音对应一个原生任务库，外部任务 ID 映射到库内 ID。新任务排队等待同一个推理位置，重试沿用原生任务的参数和可恢复进度。模型准备失败时，任务保留原有 `error_code`，另用 `reason` 和 `hint` 返回[原因和排查建议](../05-usage/cli.md#排查下载失败)。服务端不把推理日志转发给客户端。文件上传与实时流的参数、限额、过期清理见 [HTTP 契约](../05-usage/http.md)。
 
 ### MCP 读取稿件
 
@@ -164,7 +164,7 @@ macOS CLI 用 `asr-tool mcp` 启动 stdio，用 `asr-tool serve` 启动 [HTTP �
 先按[构建步骤](../04-testing/development.md)生成 macOS 文件版并准备模型。沿用上面的工作目录和 `uv`，替换 `args`。
 
 ```json
-["run", "--script", "src/agent.py", "--asr", "build/releases/v3.7.0/asr-file", "--audio", "datasets/meeting.wav"]
+["run", "--script", "src/agent.py", "--asr", "build/releases/v3.8.0/asr-file", "--audio", "datasets/meeting.wav"]
 ```
 
 1. 用 `list_recordings` 获取录音 ID，调用 `submit_file_task` 并保存返回的任务 ID。需要提示术语时可传 `prompt`，例如 `{"recording_id":"1","prompt":"赛轮 SAP"}`。Qwen 任务省略 `language` 时默认 `zh`，英文为主或未知语言显式传 `"language":"auto"`，其他引擎省略语言时仍自动识别。无需说话人归属时可传 `"speakers":false`。

@@ -70,11 +70,35 @@ Please send the slides to David by noon.
 
 [Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-在另一台电脑上转写) · [macOS App](#5-macos-app)
 
-安装脚本下载公开版 3.4.3。[3.7.0 源码版](docs/04-testing/development.md)还可以[整批转写、搜索原话](docs/05-usage/library.md)、[用自己的录音测速](docs/05-usage/cli.md#选模型和测速)，或[让服务预热模型，用 Python 取回字幕](docs/05-usage/http.md#模型预热和-python-客户端)。
+安装脚本下载公开版 3.4.3。[3.8.0 源码版](docs/04-testing/development.md)还可以[整批转写、搜索原话](docs/05-usage/library.md)、[用自己的录音测速](docs/05-usage/cli.md#选模型和测速)，或[让服务预热模型，用 Python 取回字幕](docs/05-usage/http.md#模型预热和-python-客户端)。
 
 ### 1. 安装 Skill
 
 安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。3.4.3 的 Skill 安装还需要 Git。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
+
+**安装 Skill 或 CLI 时不会下载任何语音模型，包括 Qwen3-ASR。** 第一次转写时，asr-tool 会先在 Hugging Face 缓存里找模型。已有的文件直接用，缺的会自动下载。如果你把录音交给服务器转写，模型就下载到服务器上。
+
+<details>
+<summary>想把模型放到 D 盘或其他目录？安装前可以先改这里</summary>
+
+Windows 打开 PowerShell，下面的命令把 Hugging Face 和其他缓存放到 D 盘的 AI 文件夹。设置后重开 Git Bash 和 Agent。
+
+```powershell
+$root = Join-Path (Get-PSDrive D).Root 'AI'
+setx HF_HOME "$root\huggingface"
+setx XDG_CACHE_HOME "$root\cache"
+```
+
+macOS 和 Linux 在想存放模型的目录里运行下面两行。它们只对当前终端和从这里启动的程序生效。
+
+```bash
+export HF_HOME="$PWD/huggingface"
+export XDG_CACHE_HOME="$PWD/cache"
+```
+
+这些设置也会影响使用它们的其他程序。已有 `HF_HUB_CACHE` 或 `HUGGINGFACE_HUB_CACHE` 时，Hugging Face 优先用它指定的位置。装好后运行 `asr-tool models path`，看 `hub` 指向哪里。
+
+</details>
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -166,33 +190,25 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 运行 `asr-tool doctor` 检查环境。在 Mac 上，用 `asr-tool models plan transcription` 估算还要下载多少数据。
 
+在 3.8.0 中，下载失败后，Agent 能从任务状态里看到[失败原因和处理建议](docs/05-usage/agents.md#模型下载失败时)。
+
 从旧版升级时，先用 `asr-tool models migrate --dry-run` 预览[离线迁移](docs/05-usage/cli.md#迁移旧版权重)结果。迁移后，其他 Hugging Face 客户端也能使用这些权重。
 
 </details>
 
 ### 4. 在另一台电脑上转写
 
-在服务器上安装 asr-tool 3.4.3、uv 和 FFmpeg，生成令牌并启动服务。
+在工作站上用 [3.8.0 源码版](docs/04-testing/development.md)启动服务，需安装 uv 和 FFmpeg。[3.4.3 部署说明](docs/05-usage/http.md#可选的访问令牌)
 
 ```bash
-export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 asr-tool serve
 ```
 
-服务默认监听 `127.0.0.1:8765`。在客户端建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，将服务端令牌存入环境变量 `ASR_TOKEN`。
-
-客户端可以直接用 curl。使用 CLI 或 MCP 时，安装 asr-tool 3.4.3 和 uv。Codex 需[允许 MCP 进程读取令牌](docs/05-usage/agents.md#录音在客户端模型在服务器)。
+在笔记本上建立 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，另开终端上传录音。
 
 ```bash
-# 把字幕存到笔记本
-asr-tool meeting.mp4 --server http://127.0.0.1:8765 -o meeting.srt
-
-# 让 Agent 从笔记本选择已授权的录音
-codex mcp add asr-remote -- asr-tool mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
-
-# 直接通过 HTTP 上传并取回文字
-curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
-  -F model=auto http://127.0.0.1:8765/v1/audio/transcriptions
+curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
+  http://127.0.0.1:8765/v1/audio/transcriptions
 ```
 
 [注册远程转写 MCP](docs/05-usage/agents.md#录音在客户端模型在服务器) · [部署、续传与删除](docs/05-usage/http.md) · [Docker](docs/05-usage/platforms.md#docker-部署)
@@ -211,7 +227,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.7.0/ASR 文件转写.app"
+open "build/releases/v3.8.0/ASR 文件转写.app"
 ```
 
 </details>
@@ -245,8 +261,6 @@ Windows 和 Linux 根据可用内存和单卡剩余显存自动选择 Qwen3-ASR 
 </details>
 
 Whisper 会自动选择可用的 GPU 或 CPU。运行 `asr-tool hardware` 查看设备。Windows 正式包通过 PyTorch 为 Qwen 提供 CUDA 加速，Whisper 默认用 CPU，也可[构建 CUDA 版](docs/05-usage/platforms.md#windows-上的-whisper-cuda-构建)。
-
-命令行、桌面应用和服务共用同一用户的 [Hugging Face 模型缓存](docs/05-usage/cli.md#模型)，首次使用时自动下载缺少的文件。
 
 [选型与构建](docs/05-usage/platforms.md) · [推理引擎对比](docs/04-testing/benchmark/quickstart.md#对比推理引擎)
 

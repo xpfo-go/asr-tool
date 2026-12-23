@@ -3,7 +3,7 @@ x-server: &server
   init: true
   restart: unless-stopped
   environment:
-    ASR_HTTP_TOKEN: ${ASR_HTTP_TOKEN:?Generate a token with asr-tool serve --init-token}
+    ASR_HTTP_TOKEN: ${ASR_HTTP_TOKEN:-}
   ports:
     - "127.0.0.1:${ASR_PORT:-8765}:8765"
   volumes:
@@ -11,7 +11,11 @@ x-server: &server
     - data:/data
   command: ["serve", "--uploads", "/data/uploads", "--keep-alive", "${ASR_KEEP_ALIVE:-0}", "--quality", "${ASR_QUALITY:-auto}"]
   healthcheck:
-    test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$ASR_HTTP_TOKEN\" http://127.0.0.1:8765/v1/health >/dev/null"]
+    test:
+      - CMD-SHELL
+      - >-
+        curl -fsS $${ASR_HTTP_TOKEN:+-H "Authorization: Bearer $$ASR_HTTP_TOKEN"}
+        http://127.0.0.1:8765/v1/health >/dev/null
     interval: 30s
     timeout: 5s
     start_period: 60s

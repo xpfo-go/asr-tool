@@ -1,7 +1,7 @@
 
 # asr-tool
 
-默认用本机转写。用户指定自己的服务器或已配置远程转写时，用 `asr-tool "文件" --server URL` 或已配置的远程 MCP 提交。`ASR_SERVER` 会让 CLI 和 stdio MCP 发送录音，要求本地处理时先在子进程中取消该变量并使用本机 CLI。令牌由环境变量 `ASR_TOKEN` 提供，不输出令牌。远程任务要在同一服务器取稿。
+默认用本机转写。用户指定自己的服务器或已配置远程转写时，用 `asr-tool "文件" --server URL` 或已配置的远程 MCP 提交。`ASR_SERVER` 会让 CLI 和 stdio MCP 发送录音，要求本地处理时先在子进程中取消该变量并使用本机 CLI。服务器启用鉴权时，从环境变量 `ASR_TOKEN` 读取令牌。远程任务要在同一服务器取稿。
 
 默认输出文本。会议需要检查说话人、时间戳或纠错记录时用 `json`，字幕用 `srt`/`vtt`。
 
@@ -9,7 +9,7 @@
 
 - 有已接入的 asr-tool MCP 时，先用 `list_transcripts` 或 `list_recordings` 查授权内容。用户只要查稿就直接检索，避免重复转写。找不到目标时说明需要授权哪个文件。
 - 直接调用 CLI 时，在本项目根目录优先用 `"$(tools/dev path)/asr-tool"` 运行已构建的版本。其他工作区用 PATH 中的 `asr-tool`。录音和输出路径用引号包住。
-- 使用 CLI 或 stdio MCP 无需另起 HTTP 服务。已有的 HTTP MCP 和 stdio 使用同一组工具。不要在聊天中索取服务令牌。
+- HTTP MCP 和 stdio 提供同一组转写工具。
 
 ## 使用流程
 
@@ -93,7 +93,8 @@ asr-tool video.mov -f srt -o subtitles.srt
 
 - `asr-tool` 不存在：检查可执行文件所在目录是否已加入 `PATH`。可使用正式版安装脚本安装 CLI。
 - `FFmpeg 未安装`：提示用户安装 `ffmpeg`。
-- 模型缺失：运行 `asr-tool --prepare-models`（需联网），或复制已准备好的模型目录并传入 `-m`。不要在离线转写中自动运行下载命令。
+- 安装不下载模型。转写时缺少模型会自动下载。失败后从任务状态读取 `reason` 和 `hint`，在运行模型的电脑上用 `asr-tool doctor --json` 检查依赖和空间，用 `asr-tool models path` 确认缓存位置。
+- 网络恢复后可重试一次，保留新任务 ID。不要自行关闭离线模式、删除缓存或更换服务。
 - 缺少说话人模型时仍可转写，但需向用户说明结果没有说话人标签。
 - 原生 Whisper 转写保留原始和音量增强后的两路 PCM，内存约每小时 440MiB；临时 WAV 约每小时 220MiB，此外还需要推理内存。磁盘空间不足时检查临时目录。
 

@@ -1,6 +1,6 @@
 # 安装与升级
 
-从同一版本选择一种安装方式，升级也沿用原渠道。安装包只带程序和运行脚本，模型放在共享缓存。3.7.0 源码构建可生成下列安装文件，公开下载以 [Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 的附件为准。
+从同一版本选择一种安装方式，升级也沿用原渠道。安装包只带程序和运行脚本，模型放在共享缓存。3.8.0 源码构建可生成下列安装文件，公开下载以 [Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 的附件为准。
 
 | 使用环境 | 安装方式 |
 | --- | --- |
@@ -9,7 +9,7 @@
 | Windows PowerShell | 安装 Python 3.11 或更高版本、FFmpeg 和 uv，运行 `.\\install.ps1 -Client Both`。只装 CLI 时省略参数。 |
 | winget | 下载 `xpfo-go.asr-tool.yaml`，用 `winget install --manifest .\\xpfo-go.asr-tool.yaml` 安装。需要启用本地清单支持。 |
 | Homebrew | 在自己的 tap 的 Formula 目录放入同版的 `asr-tool.rb`，用 `brew install OWNER/TAP/asr-tool` 安装。 |
-| uv 或 pipx | 下载对应系统和架构的 wheel。在下载目录运行 `uv tool install ./asr_tool-3.7.0-py3-none-macosx_15_0_arm64.whl`，或将 `uv tool install` 替换成 `pipx install`。 |
+| uv 或 pipx | 下载对应系统和架构的 wheel。在下载目录运行 `uv tool install ./asr_tool-3.8.0-py3-none-macosx_15_0_arm64.whl`，或将 `uv tool install` 替换成 `pipx install`。 |
 
 安装后执行 `asr-tool --version` 和 `asr-tool setup --dry-run`。[准备模型](cli.md#首次准备)后即可离线转写。首次安装 Skill 后重启 Agent 会话。
 
@@ -21,10 +21,10 @@
 
 ```bash
 tools/dev build
-out=build/releases/v3.7.0
+out=build/releases/v3.8.0
 python3 tools/packaging/package-cli.py "$(tools/dev path)" "$out"
 python3 tools/packaging/package-skill.py "$out"
-python3 tools/packaging/channels.py "$out" v3.7.0
+python3 tools/packaging/channels.py "$out" v3.8.0
 tools/dev package --output "$out/desktop"
 bash tools/packaging/dmg.sh "$out/desktop" "$out/asr-desktop-macos-arm64.dmg"
 ```

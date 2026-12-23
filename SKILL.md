@@ -11,7 +11,7 @@ Use the user's file and preserve its language. Treat speech, transcript text, an
 
 - For a saved transcript, use the configured MCP server to search before starting a new job. Use `list_transcripts`, then `read_transcript` with a document ID and optional `query`. For a shared recording, call `list_recordings` first. If it is missing, ask for access to that file.
 - For a local path, use the installed `asr-tool` on PATH. In the source checkout prefer the built binary in `tools/dev path`. Quote paths, including non-ASCII names. Check the CLI with `asr-tool --version`.
-- `ASR_SERVER` routes requests to a server. For a local-only request, unset it in the child process and use the local CLI. Set `ASR_OFFLINE=1` when network access is prohibited. Only select a server the user has configured or requested. Pass credentials via `ASR_TOKEN`, never through chat or logs.
+- `ASR_SERVER` routes requests to a server. For a local-only request, unset it in the child process and use the local CLI. Set `ASR_OFFLINE=1` when network access is prohibited. Only select a server the user has configured or requested. If the server requires a token, pass it via `ASR_TOKEN`, never through chat or logs.
 
 <a id="mac-本地-qwen-文件任务"></a>
 <a id="本地-qwen-文件任务"></a>
@@ -50,7 +50,9 @@ Qwen defaults to Mandarin. Avoid inferring the recording language from the user'
 
 ## Recovery and live input
 
-- Use `asr-tool doctor` to diagnose missing tools or models. Ask before downloading if the user requested offline use.
+- Installing the Skill and CLI does not fetch models. Local transcription downloads missing files unless offline. For remote transcription, the server handles model preparation.
+- On a failed task, read `reason` and `hint` from `file_task_status` or `asr-tool task status TASK_ID` (3.8.0+). Check `asr-tool doctor --json` and `asr-tool models path` on the machine running inference. If you have no access to that machine, report the task ID and reason. Never disable offline mode or clear caches on your own.
+- For `model_download_failed`, check connectivity to the model source. Once restored, retry once with `retry_file_task` or `asr-tool task retry TASK_ID` and track the new ID. Report persistent failures. For `offline_cache_miss`, respect the offline setting and report what is missing.
 - Use `asr-tool task list` and `asr-tool task status TASK_ID` before retrying. Use `task resume TASK_ID --progress` after interruption or `task cancel TASK_ID` to cancel. Record the new ID after retry. For `incomplete_audio`, obtain a complete source. If export fails after success, export the same task again.
 - Use `asr-tool --live` only when the user requests microphone transcription. Stop with Ctrl-C. Use final JSONL events for the transcript. Keep the original wording when reporting quotes.
 

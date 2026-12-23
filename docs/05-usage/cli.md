@@ -10,7 +10,7 @@
 
 ## 选模型和测速
 
-3.7.0 可以先看设备和选型，再用自己的录音计时。请在本机终端执行，远程服务由服务器选择模型。
+从 3.7.0 起可以先看设备和选型，再用自己的录音计时。请在本机终端执行，远程服务由服务器选择模型。
 
 ```bash
 asr-tool plan
@@ -34,7 +34,7 @@ asr-tool batch recordings --quality fast --keep-alive 10m --formats txt,srt
 
 ## 在服务器上转写
 
-远程转写需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
+远程转写需要 uv。[启动服务器](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
 
 ```bash
 asr-tool meeting.mp4 --server https://asr.example.com -o meeting.srt
@@ -45,11 +45,11 @@ asr-tool task result TASK_ID -f json -o meeting.json
 unset ASR_SERVER
 ```
 
-远程直转也会创建任务。断线后用同一令牌查询，避免重复提交。文件上传中断可重跑原命令续传。远程输入还支持带音视频扩展名的 HTTPS 对象地址，客户端先下载到临时目录，再上传给转写服务，结束后删除临时副本。签名链接放在命令参数里可能出现在进程列表中。
+远程直转也会创建任务。断线后按原任务 ID 查询，避免重复提交。文件上传中断可重跑原命令续传。远程输入还支持带音视频扩展名的 HTTPS 对象地址，客户端先下载到临时目录，再上传给转写服务，结束后删除临时副本。签名链接放在命令参数里可能出现在进程列表中。
 
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.7.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.8.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build
@@ -128,7 +128,7 @@ MCP 的 `read_transcript` 和 [HTTP](http.md) 的 `GET /v1/transcripts/{document
 
 ## 模型
 
-首次使用会联网下载缺少的文件。桌面版、CLI、MCP 按同一份[登记表](../../src/domains/models/registry/models.json)校验文件大小和 SHA-256。离线前先下载所需功能，再检查模型和 Python 依赖。
+安装 CLI 和 Skill 时不下载模型。转写时先查本机缓存，缺文件就自动下载。桌面版、CLI、MCP 按同一份[登记表](../../src/domains/models/registry/models.json)校验文件大小和 SHA-256。离线前先下载所需功能，再检查模型和 Python 依赖。
 
 ```bash
 asr-tool doctor
@@ -142,7 +142,7 @@ asr-tool models verify transcription
 ASR_OFFLINE=1 asr-tool models ensure transcription --offline
 ```
 
-先跑 `asr-tool doctor`，Apple Silicon 默认检查文件转写，其他平台检查原生模式。输出 JSON，`ready` 表示选定权重、所需 MLX 运行时和 FFmpeg 工具就绪。缺件时退出码为 3，按 `actions` 排查。此命令不会执行推理。会议加事实核对请检查 `meeting native`。
+运行 `asr-tool doctor --json` 检查本机默认的文件转写配置。`ready` 表示选定权重、所需 MLX 运行时和 FFmpeg 工具就绪。缺件时退出码为 3，按 `actions` 排查。此命令不会执行推理。会议加事实核对请检查 `meeting native`。
 
 `models plan meeting` 与 `models download --dry-run meeting` 只读检查共享缓存。查看 `missing`、`invalid` 和按磁盘汇总的 `missing_bytes`。缺失字节按最终权重计算，下载压缩包、临时文件和 Python 环境还需额外空间。`models repair meeting` 会复用校验通过的文件，补齐缺件并更新当前版本的链接。修复前可加 `--dry-run` 预览。
 
@@ -155,7 +155,22 @@ ASR_OFFLINE=1 asr-tool models ensure transcription --offline
 | 原生 CLI 英文听写 | `native-english` |
 | 英译中、中译英、双向字幕 | `opus-en-zh`、`opus-zh-en`、`translation` |
 
-`models path` 返回三个位置。`hub` 是 Hugging Face 缓存，优先级依次为 `HF_HUB_CACHE`、`HUGGINGFACE_HUB_CACHE`、`HF_HOME` 下的 hub 和默认缓存。`models` 存放其他来源的共享权重。`view` 是当前版本的运行脚本和模型链接。不同版本可以指向同一份权重。Finder 启动的应用通常读不到终端临时设置的环境变量。
+`models path` 列出缓存和程序资源的位置。`hub` 是 Hugging Face 缓存，优先级依次为 `HF_HUB_CACHE`、`HUGGINGFACE_HUB_CACHE`、`HF_HOME` 下的 hub 和默认缓存。`models` 存放其他来源的共享权重。`view` 是当前版本的运行脚本和模型链接。不同版本可以指向同一份权重。Finder 启动的应用通常读不到终端临时设置的环境变量。
+
+### 排查下载失败
+
+3.8.0 的文件任务会把模型准备失败的具体原因写进任务状态。运行 `asr-tool task status TASK_ID`，查看 `reason` 和 `hint`。直接转写时看终端错误输出。远程转写请在服务器上检查。
+
+| `reason` | 怎么处理 |
+| --- | --- |
+| `offline_cache_miss` | 当前禁止下载。用 `asr-tool setup --offline` 检查本机缺什么，联网前先确认允许下载 |
+| `model_download_failed` | 检查模型来源是否能访问。网络恢复后重试，已通过校验的文件会复用 |
+| `insufficient_space` | 运行 `asr-tool doctor --json`，对照 `volumes` 中的剩余空间和缺失文件大小 |
+| `model_cache_access_denied` | 运行 `asr-tool models path`，检查当前账号能否读写对应目录 |
+| `model_verification_failed` | 用 `asr-tool models verify` 检查所选模型，按需运行 `models repair` |
+| `model_runtime_unavailable` | 检查 uv 和 Python 环境，再运行 `asr-tool setup` |
+
+解决后运行 `asr-tool task retry TASK_ID`。如果上次直接转写没有保存任务，重新执行原命令即可。
 
 ### 迁移旧版权重
 

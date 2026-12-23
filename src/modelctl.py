@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from adapters.model_sources.cache import cache_home, hub_cache, inventory, locked, lookup, offline, resolve
+from adapters.model_sources.cache import PreparationError, cache_home, hub_cache, inventory, locked, lookup, offline, resolve
 from adapters.model_sources.migration import migrate
 from domains.models.catalog import LOCATIONS, MODELS, PROFILES, required
 
@@ -55,11 +55,11 @@ def mlx_runtime():
     python = runtime / "bin/python"
     if not python.is_file():
         if offline():
-            raise RuntimeError("Missing MLX runtime. Prepare transcription online first.")
+            raise PreparationError(PreparationError.OFFLINE, "Missing MLX runtime. Prepare transcription online first.")
         if sys.platform != "darwin" or os.uname().machine != "arm64":
             raise RuntimeError("MLX speech recognition requires Apple Silicon")
         if not shutil.which("uv"):
-            raise RuntimeError("Install uv to prepare the MLX runtime")
+            raise PreparationError(PreparationError.RUNTIME, "Install uv to prepare the MLX runtime")
         runtime.parent.mkdir(parents=True, exist_ok=True)
         with locked(runtime.parent):
             if not python.is_file():
@@ -75,7 +75,10 @@ def mlx_runtime():
 
 def workers(view, group):
     destination = view / group
-    publish_link(mlx_runtime(), destination / "venv")
+    try:
+        publish_link(mlx_runtime(), destination / "venv")
+    except subprocess.CalledProcessError as error:
+        raise PreparationError(PreparationError.RUNTIME, "Could not install the MLX runtime.") from error
     workers = ROOT / "adapters/recognition/qwen"
     target = destination / "asr"
     target.mkdir(parents=True, exist_ok=True)
@@ -259,4 +262,8 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"Model preparation failed: {error}")
+        failure = error if isinstance(error, PreparationError) else None
+        if isinstance(error, OSError):
+            failure = PreparationError.from_os(error)
+        print(f"Model preparation failed: {failure or error}", file=sys.stderr)
+        sys.exit(failure.code if failure else 3)

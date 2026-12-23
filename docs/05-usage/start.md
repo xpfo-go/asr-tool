@@ -4,7 +4,7 @@
 
 ## Install or upgrade
 
-Download [the installer](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run it with Bash. Use Python 3.11 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg including ffprobe. Use Git Bash on Windows. The installer from 3.5.0 onward checks each download and installs one CLI for all selected clients. A fresh Skill install needs no Git.
+Download [the installer](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run it with Bash. Use Python 3.11 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg including ffprobe. Use Git Bash on Windows. The 3.4.3 installer needs Git for Skills. From 3.5.0 onward, the installer verifies each download and installs the Skills without Git.
 
 ```bash
 bash install.sh --both
@@ -12,6 +12,8 @@ asr-tool --version
 ```
 
 Choose `--codex`, `--claude` or `--cli-only` for a smaller install. Run the same command to upgrade. Restart the client after changing a Skill. Use `bash install.sh --uninstall` with the 3.5.0 installer to remove managed files. Local edits, model caches, task history and recordings stay in place.
+
+The installer skips all models, including Qwen3-ASR. The first transcription checks the cache and downloads missing files. [Choose a cache folder](../../README.md#1-install-the-skill) before you start. Use `asr-tool setup` to download in advance.
 
 ## Local CLI
 
@@ -34,6 +36,8 @@ asr-tool task result TASK_ID -f txt > meeting.txt
 asr-tool task result TASK_ID -f vtt > meeting.vtt
 ```
 
+For failed file tasks on 3.8.0, check `reason` and `hint` in `asr-tool task status TASK_ID` or MCP `file_task_status`. If a download fails, check network access on the machine running inference. Once access is restored, use `asr-tool task retry TASK_ID` or `retry_file_task` and save the new task ID.
+
 ## Codex and Claude Code
 
 A Skill uses the CLI from your shell. MCP lets you specify exactly which recordings the client can use. Register one client from the project directory.
@@ -48,18 +52,17 @@ Substitute `claude` for a project-local Claude Code registration. Codex stores t
 
 ## HTTP
 
-On the machine running the models, generate a random token and start the server.
+Start the 3.8.0 source build on the machine running the models. For 3.4.3, follow the [token setup instructions](http.md#可选的访问令牌).
 
 ```bash
-export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 asr-tool serve
 ```
 
-In a second terminal set `ASR_TOKEN` to the same value. For a remote machine, forward port 8765 through SSH or use an HTTPS reverse proxy. The client only needs curl.
+Run curl from a second terminal. For a remote machine, forward port 8765 through SSH or use an HTTPS reverse proxy. The client only needs curl.
 
 ```bash
-curl --fail-with-body -H "Authorization: Bearer $ASR_TOKEN" \\
-  -F file=@meeting.m4a -F model=auto -F response_format=srt \\
+curl --fail-with-body \
+  -F file=@meeting.m4a -F model=auto -F response_format=srt \
   http://127.0.0.1:8765/v1/audio/transcriptions
 ```
 
@@ -98,22 +101,20 @@ For ordinary files, `fast` selects Qwen 0.6B and skips the extra alignment pass 
 Batch and upload servers load models on demand by default. Set `--keep-alive` to reuse a Qwen worker between files. It exits when idle or when the owner exits. To load the first model before accepting uploads, add `--prewarm`.
 
 ```bash
-export ASR_HTTP_TOKEN="$(asr-tool serve --init-token)"
 asr-tool serve --quality fast --keep-alive 10m --prewarm
 ```
 
 ## Python client
 
-Install the standalone 3.7.0 client wheel with `python -m pip install ./asr_tool_client-3.7.0-py3-none-any.whl`. Set `ASR_TOKEN` to the server token in the client shell. Use HTTPS for a remote host or forward the port over SSH.
+Install the standalone 3.8.0 client wheel with `python -m pip install ./asr_tool_client-3.8.0-py3-none-any.whl`. Use HTTPS for a remote host or forward the port over SSH.
 
 ```python
 import asyncio
-import os
 from asr_tool_client import Client
 
 
 async def main():
-    async with Client("http://127.0.0.1:8765", os.environ["ASR_TOKEN"]) as client:
+    async with Client("http://127.0.0.1:8765") as client:
         print(await client.health())
         result = await client.transcribe("clip.wav", language="auto")
         print(result["text"])
@@ -122,4 +123,4 @@ async def main():
 asyncio.run(main())
 ```
 
-Use [submit, wait and download](http.md#模型预热和-python-客户端) for resumable uploads. The upload service exposes `/v1/health` and `/openapi.json` with the same bearer token.
+Use [submit, wait and download](http.md#模型预热和-python-客户端) for resumable uploads. The upload service exposes `/v1/health` and `/openapi.json`.

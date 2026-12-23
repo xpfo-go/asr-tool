@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from adapters.model_sources.cache import cache_home, locked, lookup, offline
+from adapters.model_sources.cache import PreparationError, cache_home, locked, lookup, offline
 from domains.models.catalog import MODELS
 from domains.models.portable import Choice, select
 from modelctl import ROOT, development_root, resource_view
@@ -45,7 +45,8 @@ def prepare_runtime(device):
     if python.is_file():
         return python
     if offline() or not shutil.which("uv"):
-        raise RuntimeError("Install uv and prepare the Qwen runtime online first.")
+        raise PreparationError(PreparationError.OFFLINE if offline() else PreparationError.RUNTIME,
+                               "Install uv and prepare the Qwen runtime online first.")
     with locked(root.parent):
         if python.is_file():
             return python
@@ -61,6 +62,13 @@ def prepare_runtime(device):
                            check=True)
             stage.rename(root)
     return python
+
+
+def ensure_runtime(device):
+    try:
+        return prepare_runtime(device)
+    except subprocess.SubprocessError as error:
+        raise PreparationError(PreparationError.RUNTIME, "Could not install the Qwen runtime.") from error
 
 
 def runtime_inventory(device):
@@ -120,7 +128,8 @@ def choose_profile(hardware, size, device, accurate=False):
             stamps = cache_home() / "asr-tool/verified"
             if all(lookup(model, name, stamps) for name in model["files"]):
                 return current
-    raise RuntimeError("No compatible cached Qwen model and runtime. Run asr-tool models download portable online.")
+    raise PreparationError(PreparationError.OFFLINE, "No compatible cached Qwen model and runtime. "
+                           "Run asr-tool models download portable online.")
 
 
 def main():
@@ -145,7 +154,7 @@ def main():
         print(json.dumps(plan))
         return 0
     try:
-        python = prepare_runtime(choice.device)
+        python = ensure_runtime(choice.device)
         if choice.device == "cuda" and choice.reason != "resident":
             subprocess.run([python, "-I", "-B", "-c",
                             "import torch,sys; sys.exit(0 if torch.cuda.is_available() else 1)"],
@@ -155,11 +164,13 @@ def main():
             raise
         print("CUDA runtime unavailable. Trying Qwen on CPU.", file=sys.stderr)
         choice = choose_profile(hardware, size, "cpu")
-        python = prepare_runtime(choice.device)
+        python = ensure_runtime(choice.device)
     profiles = [choice.model]
     if args != ["--prepare"] and args[args.index("--language") + 1] == "zh-en":
         profiles.append("stream")
-    subprocess.run([binary, "models", "ensure" if args == ["--prepare"] else "use", *profiles], check=True)
+    status = subprocess.call([binary, "models", "ensure" if args == ["--prepare"] else "use", *profiles])
+    if status:
+        return status
     if args == ["--prepare"]:
         return 0
     model = MODELS[choice.model]
@@ -180,4 +191,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Qwen preparation failed: {error}", file=sys.stderr)
+        if isinstance(error, PreparationError):
+            sys.exit(error.code)
+        if isinstance(error, OSError) and (local := PreparationError.from_os(error)):
+            sys.exit(local.code)
         sys.exit(3)

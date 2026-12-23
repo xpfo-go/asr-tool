@@ -24,7 +24,7 @@ async def http_service(binary, env, *args, token=None):
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    token = token or secrets.token_hex(32)
+    token = secrets.token_hex(32) if token is None else token
     process = await asyncio.create_subprocess_exec(
         binary, "serve", "--port", str(port), *args, env=dict(env, ASR_HTTP_TOKEN=token))
     try:
@@ -39,9 +39,13 @@ async def http_service(binary, env, *args, token=None):
                     await asyncio.sleep(0.1)
             else:
                 raise RuntimeError("HTTP startup timed out")
-            assert response.status_code == 401
-            assert (await http.post("/mcp", headers={"Authorization": "Bearer invalid"})).status_code == 401
-            http.headers["Authorization"] = f"Bearer {token}"
+            access = token or next(iter(env.get("ASR_EXTRA_TOKENS", "").split()), "")
+            if access:
+                assert response.status_code == 401
+                assert (await http.post("/mcp", headers={"Authorization": "Bearer invalid"})).status_code == 401
+                http.headers["Authorization"] = f"Bearer {access}"
+            else:
+                assert response.status_code == 200
             yield http, base
     finally:
         if process.returncode is None:

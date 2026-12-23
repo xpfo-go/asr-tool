@@ -97,22 +97,20 @@ asr-tool mcp --help
 audio="$PWD/datasets/meeting.wav"
 asr-tool task run "$audio" --no-speakers
 asr-tool task list
-export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 asr-tool serve --audio "$audio"
 ```
 
-服务监听本机 8765 端口。另开终端使用相同的令牌，按 [HTTP 调用](http.md#从请求到结果)提交和取稿。也可以直接把 `asr-tool mcp --audio "$audio"` 注册为 [stdio 服务](agents.md#注册本机-mcp)。HTTP 用 `qwen` 指定 Qwen 原稿，`native` 指定 Whisper 原稿，`native-meeting` 增加说话人分析。
+服务监听本机 8765 端口。另开终端按 [HTTP 调用](http.md#从请求到结果)提交和取稿。也可以直接把 `asr-tool mcp --audio "$audio"` 注册为 [stdio 服务](agents.md#注册本机-mcp)。HTTP 用 `qwen` 指定 Qwen 原稿，`native` 指定 Whisper 原稿，`native-meeting` 增加说话人分析。
 
 开发构建的任务保存在 `build/user-data/tasks`。安装后的程序默认使用 XDG 数据目录下的 `asr-tool`，未配置时使用用户目录下的 `.local/share/asr-tool`。设置 `ASR_TASK_DIRECTORY` 可以指定独立的私有目录，权限应为 0700。同一任务库一次执行一项转写。部署容器时让应用用户拥有该目录，并单独挂载共享模型缓存。
 
 ## Docker 部署
 
-3.7.0 源码中提供 [Compose 配置](../../tools/deployment/compose.yaml)。从仓库根目录选择一个服务启动。
+3.8.0 源码中提供 [Compose 配置](../../tools/deployment/compose.yaml)。从仓库根目录选择一个服务启动。
 
 ```bash
-export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 docker compose -f tools/deployment/compose.yaml --profile cpu up -d --build
-curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" http://127.0.0.1:8765/v1/health
+curl -fsS http://127.0.0.1:8765/v1/health
 ```
 
 有 NVIDIA Container Toolkit 的 Linux x86-64 主机可将 `cpu` 换为 `nvidia`。该配置让 Qwen 使用 CUDA，Whisper 使用 CPU。首次识别按需安装对应的 PyTorch 环境。启动前可设置 `ASR_QUALITY=fast`、`ASR_KEEP_ALIVE=10m` 或 `ASR_PORT`。用同一 profile 执行 `down` 停止服务并保留命名卷。
@@ -121,15 +119,13 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" http://127.0.0.1:8765/v1/he
 
 ```bash
 docker build -f tools/deployment/Dockerfile -t asr-tool:local .
-export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 docker run --rm --name asr-local -p 127.0.0.1:8765:8765 \
-  -e ASR_HTTP_TOKEN \
   -v asr-cache:/cache -v asr-data:/data asr-tool:local
 ```
 
 使用 NVIDIA Container Toolkit 时，在 `docker run` 的镜像名之前加 `--gpus all`。要单独验证 CPU，加入 `-e ASR_QWEN_DEVICE=cpu`。容器内的 HTTP 服务监听所有网卡，示例只向宿主机回环地址发布端口。请使用可信的容器网络。
 
-在另一终端检查选型，或设置 `ASR_TOKEN` 后[上传录音](http.md#上传文件)。
+在另一终端检查选型，或直接[上传录音](http.md#上传文件)。
 
 ```bash
 docker exec asr-local asr-tool models plan portable
@@ -159,7 +155,7 @@ $asr = Join-Path $bin 'asr-tool.exe'
 
 ### PowerShell 远程转写
 
-先在工作站启动[上传服务](http.md#上传文件)，将访问令牌放在客户端环境变量 `ASR_TOKEN` 中。以下命令使用已建立的 SSH 隧道，录音保存在 Windows 电脑上。
+用 3.8.0 在工作站[启动上传服务](http.md#上传文件)，建立 SSH 隧道后，在 Windows 上运行下面的命令。使用 3.4.3 时请先[配置访问令牌](http.md#可选的访问令牌)。
 
 ```powershell
 & $asr .\meeting.mp4 --server http://127.0.0.1:8765 -o .\meeting.srt
@@ -167,14 +163,13 @@ $asr = Join-Path $bin 'asr-tool.exe'
 
 ### PowerShell 接入 Agent
 
-用安装脚本安装后，先运行 `$asr = (Get-Command asr-tool.exe).Source`。手动解压的用户在解压目录运行 `$asr = (Resolve-Path .\asr-tool.exe).Path`。把录音名换成自己的文件。选择一个客户端注册 MCP。要单独启动 HTTP 服务，使用最后两行。
+用安装脚本安装后，先运行 `$asr = (Get-Command asr-tool.exe).Source`。手动解压的用户在解压目录运行 `$asr = (Resolve-Path .\asr-tool.exe).Path`。把录音名换成自己的文件。选择一个客户端注册 MCP。要单独启动 HTTP 服务，使用最后一行。
 
 ```powershell
 $audio = (Resolve-Path .\datasets\meeting.wav).Path
 & $asr task run $audio --qwen --progress
 codex mcp add asr -- $asr mcp --audio $audio
 claude mcp add --scope local --transport stdio asr -- $asr mcp --audio $audio
-$env:ASR_HTTP_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"
 & $asr serve --audio $audio
 ```
 

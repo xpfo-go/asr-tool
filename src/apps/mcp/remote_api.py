@@ -166,7 +166,10 @@ def upload_routes(tasks, server):
         if not job:
             raise HTTPException(410, "Recording removed.")
         if job["state"] != "succeeded":
-            return JSONResponse(dict(error={"message": job.get("error_code") or job["state"], "task_id": tid}), 422,
+            error = {"message": job.get("error_code") or job["state"], "task_id": tid}
+            if job.get("reason"):
+                error.update(reason=job["reason"], hint=job["hint"])
+            return JSONResponse(dict(error=error), 422,
                                 headers={"X-Task-Id": tid, "X-Recording-Id": key})
         response = await export(tasks, tid, "openai" if fmt == "json" else fmt)
         response.headers["X-Task-Id"] = tid

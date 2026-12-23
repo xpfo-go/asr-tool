@@ -28,7 +28,7 @@
 namespace asr::tasks {
 namespace {
 
-// Raw PCM from an authenticated streaming session. No device or audio file is opened here.
+// Raw PCM from a streaming session. No device or audio file is opened here.
 int stream_pcm() {
     if (!prepare_profile("x-asr")) return 3;
     StreamingModel model(x_asr_directory(), "", StreamingModelKind::XAsr480);

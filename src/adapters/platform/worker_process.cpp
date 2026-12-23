@@ -1,6 +1,9 @@
 #include "src/adapters/platform/worker_process.hpp"
 
 #ifdef _WIN32
+#include <cstdlib>
+#include <string>
+
 namespace asr::tasks {
 
 bool worker_is_active(const std::filesystem::path& path) {
@@ -14,6 +17,8 @@ bool worker_is_active(const std::filesystem::path& path) {
 Worker start_transcriber(std::vector<std::string> args, const WorkerLease&) {
     std::vector<std::filesystem::path> command;
     for (const auto& arg : args) command.push_back(std::filesystem::u8path(arg));
+    // Match the POSIX task marker so the CLI child returns model diagnostics.
+    _wputenv_s(L"ASR_INTERNAL_TASK_PARENT_PID", std::to_wstring(GetCurrentProcessId()).c_str());
     return Worker(command, true);
 }
 

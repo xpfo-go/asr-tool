@@ -1,6 +1,7 @@
 """Resolve verified immutable files. Use huggingface_hub for all Hub downloads."""
 
 from contextlib import contextmanager
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -9,6 +10,29 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+
+
+class PreparationError(RuntimeError):
+    """Private worker exit codes shared with the native file task controller."""
+
+    OFFLINE = 40
+    SPACE = 41
+    DOWNLOAD = 42
+    VERIFY = 43
+    ACCESS = 44
+    RUNTIME = 45
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+    @classmethod
+    def from_os(cls, error):
+        if error.errno == errno.ENOSPC:
+            return cls(cls.SPACE, "Not enough space for the model or runtime.")
+        if error.errno in (errno.EROFS, errno.EPERM, errno.EACCES):
+            return cls(cls.ACCESS, "Cannot access the model cache or runtime directory.")
+        return None
 
 
 def cache_home():
@@ -130,7 +154,7 @@ def hub_download(repo, revision, files, *, force=False):
     except ImportError:
         # Bootstrap a pinned Hub client without installing packages into the system Python.
         if not shutil.which("uv"):
-            raise RuntimeError("Install uv or huggingface_hub to download from Hugging Face") from None
+            raise PreparationError(PreparationError.RUNTIME, "Install uv or huggingface_hub to download from Hugging Face") from None
         command = ["uv", "run", "--no-project", "--with", "huggingface_hub==0.36.0",
                    "python", "-I", "-B", "-c",
                    "from huggingface_hub import hf_hub_download as get; import sys; "
@@ -159,11 +183,11 @@ def external_download(model, directory):
                     with tarfile.open(partial) as archive:
                         member = archive.getmember(model["members"][name])
                         if not member.isfile() or member.size != spec[0]:
-                            raise ValueError(f"Unexpected archive entry for {name}")
+                            raise PreparationError(PreparationError.VERIFY, f"Unexpected archive entry for {name}")
                         with archive.extractfile(member) as data, source.open("xb") as output:
                             shutil.copyfileobj(data, output)
                 if not valid(source, spec):
-                    raise ValueError(f"Checksum mismatch for {name}")
+                    raise PreparationError(PreparationError.VERIFY, f"Checksum mismatch for {name}")
                 target = directory / spec[1] / name
                 target.parent.mkdir(exist_ok=True)
                 source.replace(target)
@@ -177,24 +201,34 @@ def resolve(model, directory, stamps):
         size = sum(model["files"][name][0] for name in missing)
         source = model.get("repo") or model["url"]
         if offline():
-            raise RuntimeError(f"Offline. Missing or invalid model: {source} ({', '.join(missing)})")
+            raise PreparationError(PreparationError.OFFLINE,
+                                   f"Offline. Missing or invalid model: {source} ({', '.join(missing)})")
         volume = hub_cache() if "repo" in model else directory
         volume.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(volume).free < size:
-            raise RuntimeError(f"Insufficient space for {source} ({size} bytes)")
+            raise PreparationError(PreparationError.SPACE, f"Insufficient space for {source} ({size} bytes)")
         print(f"Preparing {source} ({size / 1048576:.1f} MiB)", file=sys.stderr, flush=True)
-        if "repo" in model:
-            for index, name in enumerate(missing, 1):
-                print(f"[{index}/{len(missing)}] {name} ({model['files'][name][0] / 1048576:.1f} MiB)",
-                      file=sys.stderr, flush=True)
-                path = next(candidates(model, name))
-                hub_download(model["repo"], model["revision"], [name], force=path.exists())
-        else:
-            external_download(model, directory)
+        try:
+            if "repo" in model:
+                for index, name in enumerate(missing, 1):
+                    print(f"[{index}/{len(missing)}] {name} ({model['files'][name][0] / 1048576:.1f} MiB)",
+                          file=sys.stderr, flush=True)
+                    path = next(candidates(model, name))
+                    hub_download(model["repo"], model["revision"], [name], force=path.exists())
+            else:
+                external_download(model, directory)
+        except PreparationError:
+            raise
+        except Exception as error:
+            # Hub clients use different exception types. Keep their HTTP details out of task results.
+            if isinstance(error, OSError) and (local := PreparationError.from_os(error)):
+                raise local from error
+            raise PreparationError(PreparationError.DOWNLOAD,
+                                   f"Download failed for {source}. Check network access and retry.") from error
     result = {}
     for name in model["files"]:
         path = lookup(model, name, stamps)
         if not path:
-            raise ValueError(f"Missing or invalid model file: {name}")
+            raise PreparationError(PreparationError.VERIFY, f"Missing or invalid model file: {name}")
         result[name] = path
     return result
