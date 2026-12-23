@@ -135,7 +135,7 @@ void print_help(const char* prog) {
             "  setup [PROFILE] [--dry-run]    Prepare transcribe, meeting, dictation or native\n"
             "  doctor [PROFILE] [--json]      Check hardware, dependencies, storage and models\n"
             "  hardware                       List available Whisper devices as JSON\n"
-            "  models list|status|plan|download|repair|verify|path|migrate|clean --dry-run\n"
+            "  models inventory|list|status|plan|download|repair|verify|path|migrate|clean --dry-run\n"
             "  --prepare-models               Prepare basic offline models\n\n"
             "Transcription\n"
             "  -o, --output PATH              Default: a .txt beside the recording\n"
@@ -152,6 +152,8 @@ void print_help(const char* prog) {
 #endif
 #ifdef ASR_FILE_TASKS
             "  --qwen | --whisper             Choose an engine\n"
+            "  plan [--benchmark FILE]        Explain the route or time a cached model offline\n"
+            "  --quality auto|fast|accurate   File model preference. Preview with plan\n"
             "  --save | --no-history          Keep a local task or export privately (default)\n"
             "  --formats txt,srt,vtt,json     Write multiple formats from one run\n"
             "  --scene meeting|interview|subtitles\n"
@@ -200,6 +202,8 @@ void print_help(const char* prog) {
                   "  --qwen | --whisper       Qwen3-ASR (Transformers) 或 Whisper\n"
 #endif
 #ifdef ASR_FILE_TASKS
+                  "  plan [--benchmark FILE]    查看选型或用本地缓存模型离线测速\n"
+                  "  --quality auto|fast|accurate 自动、快速或准确，使用 plan 预览\n"
                   "  --save | --no-history      保存到任务库或仅导出文件（默认）\n"
                   "  --formats txt,srt,vtt,json 一次转写，导出多种格式\n"
                   "  --scene meeting|interview|subtitles  会议、访谈或字幕\n"
@@ -217,7 +221,7 @@ void print_help(const char* prog) {
                   "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"
                   "  setup [功能] [--dry-run]   准备转写、会议或听写所需的模型和环境\n"
                   "  doctor [功能] [--json]     检查设备、模型和运行环境\n"
-                  "  models list|status|plan|download|repair|verify|path|clean --dry-run\n"
+                  "  models inventory|list|status|plan|download|repair|verify|path|clean --dry-run\n"
                   "  --prepare-models          准备基础模型，缺失时自动下载\n"
                   "  -h, --help                显示帮助\n"
                   "  --version                 显示版本\n",
@@ -450,7 +454,7 @@ int main(int argc, char* argv[]) try {
         return launch_agent(argc, argv);
     const char* server = std::getenv("ASR_SERVER");
     const auto first = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
-    bool library = first == "history" || first == "search" || first == "export" ||
+    bool library = first == "plan" || first == "history" || first == "search" || first == "export" ||
                    first == "replay" || first == "batch";
     bool remote = server && *server;
     for (int i = 1; i < argc; ++i) {
@@ -521,6 +525,14 @@ int main(int argc, char* argv[]) try {
             setenv("ASR_VERBOSE", "1", 1);
 #endif
 #ifdef ASR_FILE_TASKS
+        } else if (arg == "--quality" && i + 1 < argc) {
+            const std::string_view value(argv[++i]);
+            if (value != "auto" && value != "fast" && value != "accurate") {
+                std::fprintf(stderr, "Use --quality auto|fast|accurate\n");
+                return 1;
+            }
+            options.fast = value == "fast";
+            options.accurate = value == "accurate";
         } else if (arg == "--qwen") {
             options.qwen = true;
 #endif

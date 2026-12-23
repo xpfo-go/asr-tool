@@ -158,14 +158,17 @@ std::optional<FileTask> FileTaskStore::find(const std::string& id) {
                coalesce(json_extract(options_json, '$.qwen'), 0),
                coalesce(json_extract(options_json, '$.check_facts'), 0),
                coalesce(json_extract(options_json, '$.check_speakers'), 0),
-               coalesce(json_extract(options_json, '$.transformers'), 0)
+               coalesce(json_extract(options_json, '$.transformers'), 0),
+               coalesce(json_extract(options_json, '$.fast'), 0),
+               coalesce(json_extract(options_json, '$.accurate'), 0)
         FROM file_tasks WHERE id = ?1
     )sql", {&id});
     if (!query.row()) return std::nullopt;
     return FileTask{query.text(0), query.optional_text(1), query.integer(2), parse_state(query.text(3)),
                     {query.text(4), query.text(5), query.text(6), query.text(9), query.text(11)},
                     query.optional_text(7), query.optional_text(8), query.integer(10) != 0, query.integer(12) != 0,
-                    query.integer(13) != 0, query.integer(14) != 0, query.integer(15) != 0};
+                    query.integer(13) != 0, query.integer(14) != 0, query.integer(15) != 0,
+                    query.integer(16) != 0, query.integer(17) != 0};
 }
 
 std::vector<std::string> FileTaskStore::queued() {

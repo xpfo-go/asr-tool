@@ -71,6 +71,8 @@ On a Mac, open ASR Dictation and click in a draft email. Hold Right Option, say 
 
 [Skill](#1-install-the-skill) · [MCP](#2-connect-an-agent-over-mcp) · [CLI](#3-local-cli) · [HTTP](#4-remote-transcription) · [macOS apps](#5-macos-apps)
 
+The release installer provides 3.4.3. In a [3.7.0 source build](docs/05-usage/start.md#local-cli), you can also [transcribe a folder and search saved quotes](docs/05-usage/start.md#saved-tasks-and-batches), [time a recording or keep Qwen warm](docs/05-usage/start.md#model-selection-and-reuse), and [call the service from Python](docs/05-usage/start.md#python-client).
+
 ### 1. Install the Skill
 
 Install Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). The 3.4.3 Skill installer also needs Git. On Windows, run the installer in Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
@@ -106,7 +108,7 @@ The last command installs the Skill for this project. For a single client, run `
 
 ### 2. Connect an agent over MCP
 
-With a [3.5.0 source build](docs/05-usage/start.md#codex-and-claude-code), run `asr-tool mcp install codex --audio meeting.m4a` to share one recording. Replace `codex` with `claude` for Claude Code.
+With a [source build](docs/05-usage/start.md#codex-and-claude-code), run `asr-tool mcp install codex --audio meeting.m4a` to share one recording. Replace `codex` with `claude` for Claude Code.
 
 <details>
 <summary>Manual setup for 3.4.3</summary>
@@ -210,7 +212,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.4.3/ASR 文件转写.app"
+open "build/releases/v3.7.0/ASR 文件转写.app"
 ```
 
 </details>

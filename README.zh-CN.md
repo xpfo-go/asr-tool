@@ -70,6 +70,8 @@ Please send the slides to David by noon.
 
 [Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-在另一台电脑上转写) · [macOS App](#5-macos-app)
 
+安装脚本下载公开版 3.4.3。[3.7.0 源码版](docs/04-testing/development.md)还可以[整批转写、搜索原话](docs/05-usage/library.md)、[用自己的录音测速](docs/05-usage/cli.md#选模型和测速)，或[让服务预热模型，用 Python 取回字幕](docs/05-usage/http.md#模型预热和-python-客户端)。
+
 ### 1. 安装 Skill
 
 安装 Python 3.11 及以上版本和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。3.4.3 的 Skill 安装还需要 Git。Windows 使用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
@@ -105,7 +107,7 @@ tools/dev skill codex claude
 
 ### 2. 让 Agent 通过 MCP 调用
 
-[3.5.0 源码版](docs/05-usage/agents.md#一条命令注册-mcp)运行 `asr-tool mcp install codex --audio meeting.m4a` 即可共享单个文件。Claude Code 用户将 `codex` 换为 `claude`。
+[源码版](docs/05-usage/agents.md#一条命令注册-mcp)运行 `asr-tool mcp install codex --audio meeting.m4a` 即可共享单个文件。Claude Code 用户将 `codex` 换为 `claude`。
 
 <details>
 <summary>3.4.3 手动接入</summary>
@@ -209,7 +211,7 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
 
 ```bash
 tools/dev package
-open "build/releases/v3.4.3/ASR 文件转写.app"
+open "build/releases/v3.7.0/ASR 文件转写.app"
 ```
 
 </details>

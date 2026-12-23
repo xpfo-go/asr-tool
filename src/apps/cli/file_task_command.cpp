@@ -1,5 +1,6 @@
 #include "src/apps/cli/file_task_command.hpp"
 
+#include "src/adapters/platform/platform.hpp"
 #include "src/adapters/speakers/sherpa/diarizer.hpp"
 #include "src/domains/models/model_manager.hpp"
 #include "src/adapters/recognition/zipformer/streaming.hpp"
@@ -115,8 +116,13 @@ void select_file_engine(FileOptions& options) {
     options.select_default();
     const char* engine = std::getenv("ASR_QWEN_RUNTIME");
     options.transformers = options.qwen && !options.check_facts && engine && std::string_view(engine) == "transformers";
+    if (options.qwen && !options.accurate && !options.fast && !options.transformers &&
+        !options.check_facts && options.language != "zh-en" &&
+        asr::inference::probe_whisper_hardware(false).pressure == "critical") {
+        options.fast = true;
+    }
 #else
-    if (!options.qwen) options.select_default(portable_qwen_available());
+    if (!options.qwen) options.select_default(portable_qwen_available(options.fast, options.accurate));
     options.transformers = options.qwen;
 #endif
 }
@@ -150,7 +156,13 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     if (run) {
         for (int i = 4; i < argc; ++i) {
             const std::string option = argv[i];
-            if (option == "--no-speakers") options.no_speakers = true;
+            if (option == "--quality" && i + 1 < argc) {
+                const std::string_view value(argv[++i]);
+                if (value != "fast" && value != "auto" && value != "accurate") { valid = false; break; }
+                options.fast = value == "fast";
+                options.accurate = value == "accurate";
+            }
+            else if (option == "--no-speakers") options.no_speakers = true;
             else if (option == "--check-facts") options.check_facts = true;
             else if (option == "--whisper") options.whisper = true;
             else if (option == "--qwen") options.qwen = true;
@@ -179,9 +191,9 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     if ((!run && operation != "retry" && operation != "status" &&
          operation != "cancel" && operation != "discard-progress" && operation != "result") || !valid) {
 #ifdef __APPLE__
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--check-speakers] [--progress]\n"
+        std::cerr << "Usage: asr-tool task run FILE [--quality auto|fast|accurate] [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen | --qwen-meeting] [--check-facts] [--check-speakers] [--progress]\n"
 #else
-        std::cerr << "Usage: asr-tool task run FILE [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen] [--progress]\n"
+        std::cerr << "Usage: asr-tool task run FILE [--quality auto|fast|accurate] [-p TERMS] [-l LANGUAGE] [--no-speakers] [--whisper | --qwen] [--progress]\n"
 #endif
                      "       asr-tool task list (20 latest tasks, JSON Lines)\n"
                      "       asr-tool task {status|cancel|discard-progress} TASK_ID\n"

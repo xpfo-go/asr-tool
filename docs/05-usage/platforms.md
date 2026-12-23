@@ -107,7 +107,17 @@ asr-tool serve --audio "$audio"
 
 ## Docker 部署
 
-在仓库根目录构建 3.4.3 服务。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
+3.7.0 源码中提供 [Compose 配置](../../tools/deployment/compose.yaml)。从仓库根目录选择一个服务启动。
+
+```bash
+export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
+docker compose -f tools/deployment/compose.yaml --profile cpu up -d --build
+curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" http://127.0.0.1:8765/v1/health
+```
+
+有 NVIDIA Container Toolkit 的 Linux x86-64 主机可将 `cpu` 换为 `nvidia`。该配置让 Qwen 使用 CUDA，Whisper 使用 CPU。首次识别按需安装对应的 PyTorch 环境。启动前可设置 `ASR_QUALITY=fast`、`ASR_KEEP_ALIVE=10m` 或 `ASR_PORT`。用同一 profile 执行 `down` 停止服务并保留命名卷。
+
+也可以直接构建自动选型镜像。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
 
 ```bash
 docker build -f tools/deployment/Dockerfile -t asr-tool:local .
@@ -128,7 +138,7 @@ ASR_SERVER=http://127.0.0.1:8765 asr-tool task list
 
 想共享已有的服务器目录时，在镜像名前加 `-v "$PWD/datasets/inbox:/inbox:ro"`，镜像名后加 `serve --inbox /inbox`。该模式会关闭上传。
 
-[镜像构建工作流](../../.github/workflows/container.yml)按需构建 Linux x86-64 和 ARM64 镜像，手动勾选 `publish` 才推送到 GHCR。标签为 `sha-` 加完整提交号。
+[镜像构建工作流](../../.github/workflows/container.yml)按需构建 Linux x86-64 和 ARM64 镜像，手动勾选 `publish` 才推送到 GHCR。自动版标签为 `sha-` 加完整提交号，CPU 和 NVIDIA 版分别追加 `-cpu` 和 `-nvidia`。
 
 ## Windows 听写预览
 

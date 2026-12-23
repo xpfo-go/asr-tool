@@ -35,12 +35,16 @@ def hosted_app(args, token, build):
     lease = acquire_store(root)
     slot = asyncio.Lock()
     limits = Limits(args.max_upload_mib * 1024**2, args.quota_mib * 1024**2, args.ttl, args.queue_limit)
+    from adapters.recognition.qwen.resident import Session
+    session = Session(args.keep_alive)
     apps = {}
     active = set()
     for value in tokens:
         folder = root / hashlib.sha256(value.encode()).hexdigest()
         active.add(folder.name)
         tasks = HostedTasks(args.asr.resolve(), folder, limits, slot)
+        tasks.session = session
+        tasks.quality = args.quality
         server = build(args, [], tasks, {}, None)
         apps[b"Bearer " + value.encode()] = create_app(server, tasks, None, True, False)
 
@@ -60,6 +64,9 @@ def hosted_app(args, token, build):
     async def lifespan(_):
         async with AsyncExitStack() as stack:
             stack.enter_context(lease)
+            stack.callback(session.close)
+            if args.prewarm:
+                await asyncio.to_thread(session.prewarm, args.asr.resolve(), args.quality)
             for app in apps.values():
                 await stack.enter_async_context(app.router.lifespan_context(app))
             cleaner = asyncio.create_task(retired())

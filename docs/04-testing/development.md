@@ -14,7 +14,7 @@ tools/dev package
 
 - `doctor` 报告工具、剩余空间和各工作目录。构建后还会显示模型缓存。用 `tools/dev path` 取得当前构建路径。
 - `check` 检查文档、版本控制中的资源、安装脚本和评测单测。无需下载识别模型。`test` 另做原生构建、CTest 和 macOS Swift 测试。
-- `package` 在 macOS 上运行原生和 Swift 测试，签名并交付两套 App 和命令行入口。默认输出 `build/releases/v3.4.3`，已有目录会拒绝覆盖。可传 `--output build/releases/review`。构建不读取开发录音或复制模型。
+- `package` 在 macOS 上运行原生和 Swift 测试，签名并交付两套 App 和命令行入口。默认输出 `build/releases/v3.7.0`，已有目录会拒绝覆盖。可传 `--output build/releases/review`。构建不读取开发录音或复制模型。
 - 首次构建联网获取第三方源码和库。已有本机依赖时按[离线构建说明](../05-usage/macOS.md#构建)设置来源。SwiftPM 需另有 TOMLDecoder 缓存。Linux 和 Windows 仍可使用[原生构建脚本](../../tools/build)，Windows 下以 `python tools/dev` 调用。
 
 ## 在新机器上复现公开评测
@@ -41,7 +41,7 @@ tools/dev eval --dataset ascend --offline
 | 验证集和评测报告 | `datasets/` 中的 `sources/` 存公开源，`cases/` 存样本，`reports/<批次>/` 存文件、实时及 VAD 评测输出。可显式设置 `ASR_LAB_HOME`。报告可能包含文字和本机路径 |
 | Python | `.venv/` 下分开放置评测、MLX 和文件版 MCP 环境。可用 `ASR_LAB_PYTHON` 指定已有评测解释器 |
 | 编译缓存 | `build/cache/<平台>-<架构>/release/` 存 CMake 和 SwiftPM 产物。`build/cache/deps/` 存本机预备的固定版本依赖，`build/cache/ccache/` 存编译器缓存，`build/cache/views/` 存指向共享模型的链接和运行脚本 |
-| 发布包 | `build/releases/v3.4.3/`。可以设置 `ASR_RELEASE_HOME` 或传入 `--output`。只分发交付子目录 |
+| 发布包 | `build/releases/v3.7.0/`。可以设置 `ASR_RELEASE_HOME` 或传入 `--output`。只分发交付子目录 |
 | 开发数据 | `build/user-data/tasks/` 存 SQLite 任务和工作锁，`build/user-data/uploads/` 存上传文件和对应任务。自动保存的开发稿件放在 `build/user-data/transcripts/`，设置存入 `build/user-data/settings/` |
 | 正式安装 | 复制到项目外的程序使用 macOS 应用支持目录 和 macOS 偏好设置。不会复制开发任务或设置 |
 | 共享模型 | 两种环境都按[模型缓存规则](../05-usage/cli.md#模型)查找和校验权重。安装和构建不清理权重 |
@@ -69,16 +69,16 @@ uv run --with mcp==1.26.0 python -B tests/integration/mcp_stdio_test.py
 在 Apple Silicon Mac 上从仓库根目录执行以下命令，生成桌面包和独立 CLI。桌面包优先使用钥匙串中的 Apple Development 证书，找不到证书时使用临时签名。设置 `ASR_CODESIGN_IDENTITY=-` 可使用与 CI 相同的临时签名。替换版本号时同步更新 CMake、应用版本、打包路径和版本说明。
 
 ```bash
-tools/dev package --output build/releases/v3.4.3
-python3 tools/packaging/package-cli.py "$(tools/dev path)" build/releases/v3.4.3-assets
-ditto -c -k --keepParent build/releases/v3.4.3 build/releases/v3.4.3-assets/asr-desktop-macos-arm64.zip
+tools/dev package --output build/releases/v3.7.0
+python3 tools/packaging/package-cli.py "$(tools/dev path)" build/releases/v3.7.0-assets
+ditto -c -k --keepParent build/releases/v3.7.0 build/releases/v3.7.0-assets/asr-desktop-macos-arm64.zip
 ```
 
-[GitHub CI](../../.github/workflows/ci-build-all.yml) 在 PR、推送到 `main` 和手动运行时执行三平台 CTest、macOS Swift 测试、Python 评测测试和集成测试，并检查目录、文档和安装脚本。只改根目录或 `docs` 下的 Markdown 时跳过自动构建。
+[GitHub CI](../../.github/workflows/ci-build-all.yml) 在 PR、推送到 `main` 和手动运行时执行三平台 CTest、macOS Swift 测试、Python 评测测试和集成测试，并检查目录、文档和安装脚本。只改根目录或 `docs` 下的 Markdown、使用指南的配图时跳过自动构建。
 
-Linux 和 Windows 使用 CPU，macOS 启用 Metal。Linux 和 macOS 复用编译缓存。Windows 还会打包 CLI，用生成的 ZIP [验证安装与升级](../09-contributing/CONTRIBUTING.md#修改和验证)。常规 CI 不上传安装包。构建故障示例见[代码审查与 CI 排障](../09-contributing/code-review.md)。
+Linux 和 Windows 使用 CPU，macOS 启用 Metal。三平台缓存 CMake 拉取的依赖源码和预编译库。Linux 和 macOS 复用编译缓存，macOS 还缓存 Swift 包。Windows 还会打包 CLI，用生成的 ZIP [验证安装与升级](../09-contributing/CONTRIBUTING.md#修改和验证)。常规 CI 不上传安装包。构建故障示例见[代码审查与 CI 排障](../09-contributing/code-review.md)。
 
-推送 `v*` 标签才会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签须与 CMake 版本一致，指向已合入 `main` 的提交，并有对应的版本说明，如 [v3.4.3](../releases/v3.4.3.md)。工作流对标签提交重新运行 CI，打包三平台 CLI 和 macOS 桌面应用。解压 CLI 检查版本、模型清单和 CPU 后端后，将压缩包、源码归档、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。重复运行可更新草稿，已公开的版本保持原样。
+推送 `v*` 标签才会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签须与 CMake 版本一致，指向已合入 `main` 的提交，并有对应的版本说明，如 [v3.7.0](../releases/v3.7.0.md)。工作流对标签提交重新运行 CI，打包三平台 CLI 和 macOS 桌面应用。解压 CLI 检查版本、模型清单和 CPU 后端后，将压缩包、磁盘映像、源码归档、[渠道文件](../05-usage/install.md)、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。重复运行可更新草稿，已公开的版本保持原样。
 
 ## 验证 Agent 入口
 

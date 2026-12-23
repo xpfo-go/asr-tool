@@ -193,6 +193,9 @@ def output_options(parser):
 
 def main(binary, argv):
     action = argv[0]
+    if action == "plan":
+        from .plan import plan
+        return plan(binary, argv[1:])
     if action not in ("history", "search", "export", "replay"):
         from .batch import transcribe
         return transcribe(binary, argv)

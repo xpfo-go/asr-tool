@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['docs/**/*.md', '*.md']
+    paths-ignore: ['docs/**/*.md', 'docs/05-usage/assets/**', '*.md']
   pull_request:
-    paths-ignore: ['docs/**/*.md', '*.md']
+    paths-ignore: ['docs/**/*.md', 'docs/05-usage/assets/**', '*.md']
 
 # A tagged release must never be cancelled by a newer branch push.
 concurrency:
@@ -83,6 +83,23 @@ jobs:
           for package in ffmpeg ccache; do
             brew list "$package" >/dev/null 2>&1 || brew install "$package"
           done
+      - name: Reuse pinned native dependencies
+        id: native-sources
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/cache/*/release/_deps/whisper-src
+            build/cache/*/release/_deps/sherpa_headers-src
+            build/cache/*/release/_deps/sherpa_libraries-src
+            build/cache/*/release/_deps/asr_sqlite-src
+            !build/cache/**/.git
+          key: deps-v2-${{ matrix.platform }}-${{ hashFiles('CMakeLists.txt', 'tools/cmake/*.cmake') }}
+      - name: Reuse Swift package downloads
+        if: runner.os == 'macOS'
+        uses: actions/cache@v5
+        with:
+          path: build/cache/darwin-arm64/release/swift/repositories
+          key: swift-deps-${{ runner.arch }}-${{ hashFiles('src/apps/macos/Package.resolved') }}
       - name: Reuse native compiler cache
         if: runner.os != 'Windows'
         uses: actions/cache@v5
@@ -91,6 +108,8 @@ jobs:
           key: ccache-v1-${{ matrix.platform }}-${{ github.sha }}
           restore-keys: ccache-v1-${{ matrix.platform }}-
       - name: Build native targets for tests
+        env:
+          ASR_OFFLINE_BUILD: ${{ steps.native-sources.outputs.cache-hit == 'true' && '1' || '0' }}
         run: python tools/dev build
       - name: Run native and integration tests
         shell: bash
@@ -143,7 +162,7 @@ jobs:
           $version = (Select-String '^ASR_APP_VERSION:INTERNAL=(.*)$' "$(python tools/dev path)/CMakeCache.txt").Matches[0].Groups[1].Value
           python tools/packaging/package-skill.py build/ci-artifacts
           python tools/packaging/channels.py build/ci-artifacts "v$version"
-          $null = [scriptblock]::Create((Get-Content -Raw build/ci-artifacts/install.ps1))
+          ./tests/integration/windows_install.ps1 -Artifacts build/ci-artifacts -Version $version
       - uses: actions/upload-artifact@v6
         if: inputs.package
         with:

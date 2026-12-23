@@ -1,7 +1,7 @@
 """One durable recording and native task store per upload. Share an inference slot."""
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 import hashlib
 import json
 import os
@@ -23,6 +23,8 @@ class HostedTasks(FileTasks):
         super().__init__(binary, [], [])
         self.uploads = Uploads(root, limits)
         self.slot = slot
+        self.session = None
+        self.quality = "auto"
         self.jobs = {}
         self.pending = {}
         self.stopping = False
@@ -126,14 +128,19 @@ class HostedTasks(FileTasks):
         key = next((k for k, path in self.recordings.items() if str(path) == value), None)
         if key is None:
             raise ToolError("Unknown recording.")
-        return self.submit(key, list(options), None, request_id)
+        options = list(options)
+        if self.quality != "auto" and not any(k in options for k in ("--qwen-meeting", "--check-facts", "zh-en")):
+            options += ["--quality", self.quality]
+        return self.submit(key, options, None, request_id)
 
     async def run(self, job):
         try:
             async with self.slot:
                 job["state"] = "running"
                 self.persist(job)
-                await self.recognize(job)
+                env = self.environment(job)
+                with self.session.job(env) if self.session else nullcontext(env) as scoped:
+                    await self.recognize(job, scoped)
         except asyncio.CancelledError:
             if self.stopping:
                 self.finish(job, "failed", "interrupted")
@@ -142,13 +149,13 @@ class HostedTasks(FileTasks):
         except (OSError, ValueError, ToolError):
             self.finish(job, "failed", "worker_error")
 
-    async def recognize(self, job):
+    async def recognize(self, job, env):
         parent = self.jobs.get(job["previous_id"])
         args = ["run", self.uploads.file(job["recording"]), *job["options"]]
         if parent and parent["native"]:
             args = ["retry", parent["native"]]
         process = await asyncio.create_subprocess_exec(
-            self.binary, "task", *args, "--progress", env=self.environment(job),
+            self.binary, "task", *args, "--progress", env=env,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         last = None
         try:

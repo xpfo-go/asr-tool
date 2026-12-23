@@ -3,6 +3,9 @@ find_package(Threads REQUIRED)
 add_compile_options($<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME resident_lifetime COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/resident_test.py")
+    set_tests_properties(resident_lifetime PROPERTIES TIMEOUT 30)
     add_test(NAME portable_qwen COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/portable_qwen_test.py")
     add_test(NAME cli_model_output COMMAND "${Python3_EXECUTABLE}"

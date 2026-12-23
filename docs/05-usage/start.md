@@ -80,3 +80,46 @@ asr-tool batch inbox --watch --scene subtitles
 ```
 
 Replace `last` with a unique ID prefix of six or more characters. Search returns the original passage, paragraph IDs and timestamps. Replay verifies the original recording. Batch jobs run serially and reuse matching saved transcripts. Use `--force` with a fresh output directory to run recognition again.
+
+## Model selection and reuse
+
+With 3.7.0, inspect the default route, then time a recording with cached models. The timing includes process startup. The benchmark discards the transcript.
+
+```bash
+asr-tool plan
+asr-tool setup --quality fast
+asr-tool plan --quality fast --benchmark meeting.wav
+asr-tool models inventory
+asr-tool batch recordings --quality fast --keep-alive 10m --formats txt,srt
+```
+
+For ordinary files, `fast` selects Qwen 0.6B and skips the extra alignment pass on Mac. `accurate` prefers 1.7B. On Windows and Linux this can favor CPU over a smaller GPU model. The default `auto` favors available acceleration and adapts to memory pressure. Use `auto` or `accurate` for meeting review or `-l zh-en`.
+
+Batch and upload servers load models on demand by default. Set `--keep-alive` to reuse a Qwen worker between files. It exits when idle or when the owner exits. To load the first model before accepting uploads, add `--prewarm`.
+
+```bash
+export ASR_HTTP_TOKEN="$(asr-tool serve --init-token)"
+asr-tool serve --quality fast --keep-alive 10m --prewarm
+```
+
+## Python client
+
+Install the standalone 3.7.0 client wheel with `python -m pip install ./asr_tool_client-3.7.0-py3-none-any.whl`. Set `ASR_TOKEN` to the server token in the client shell. Use HTTPS for a remote host or forward the port over SSH.
+
+```python
+import asyncio
+import os
+from asr_tool_client import Client
+
+
+async def main():
+    async with Client("http://127.0.0.1:8765", os.environ["ASR_TOKEN"]) as client:
+        print(await client.health())
+        result = await client.transcribe("clip.wav", language="auto")
+        print(result["text"])
+
+
+asyncio.run(main())
+```
+
+Use [submit, wait and download](http.md#模型预热和-python-客户端) for resumable uploads. The upload service exposes `/v1/health` and `/openapi.json` with the same bearer token.

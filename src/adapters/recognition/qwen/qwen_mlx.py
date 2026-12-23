@@ -35,6 +35,22 @@ MIN_TOKEN_BUDGET = 64
 MIN_RETRY_SECONDS = 4
 
 
+resident = False
+_cached = None
+
+
+def runtime_for(key, load):
+    global _cached
+    if not resident:
+        return load()
+    if _cached is None or _cached[0] != key:
+        _cached = None
+        _cached = (key, load())
+    else:
+        _cached[1].load_seconds = 0.0
+    return _cached[1]
+
+
 class QwenRuntime:
     """One verified local MLX model per worker. File, replay and live share loading."""
 
@@ -639,7 +655,8 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
 
     fixed_windows = not (args.pause_aware or args.longest_pause)
     audio = _load_input(resources, parser, args, metadata, fixed_windows, mx.array)
-    runtime = QwenRuntime(args.model_dir, digest, bounded_cache=bool(progress))
+    runtime = runtime_for((args.model_dir, digest),
+                          lambda: QwenRuntime(args.model_dir, digest, bounded_cache=bool(progress)))
     if audio is None:
         audio = load_audio(str(args.audio), sr=SAMPLE_RATE)
     duration = _validate_audio(parser, metadata, audio)
@@ -664,7 +681,7 @@ def _run(resources, benchmark, progress, speaker_worker, bilingual_worker, fact_
             output["warnings"] = ["language_check_unavailable"]
     if terms:
         output["settings"]["vocabulary_sha256"] = hashlib.sha256(", ".join(terms).encode()).hexdigest()
-    if args.align_model or fact_worker:
+    if not resident and (args.align_model or fact_worker):
         runtime.release()
     _add_playback(output, args, audio, progress, bilingual_worker=bilingual_worker, benchmark=benchmark)
     if progress:

@@ -70,14 +70,23 @@ def main(binary, argv, inspect, required):
     modes.add_argument("--human", action="store_true")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="inspect without installing")
+    parser.add_argument("--quality", choices=("auto", "fast", "accurate"), default="auto")
     args = parser.parse_intermixed_args(argv[1:])
     setup = argv[0] == "setup"
     if args.offline:
         os.environ["ASR_OFFLINE"] = "1"
     apple = sys.platform == "darwin" and platform.machine() == "arm64"
     human = args.human or (not args.json and (setup or sys.stdout.isatty()))
-    profiles, choice = profiles_for(binary, args.profiles, apple)
     hardware = json.loads(subprocess.check_output([binary, "hardware"], stderr=subprocess.DEVNULL))
+    if not args.profiles or args.profiles == ["transcribe"]:
+        apple = apple and os.environ.get("ASR_QWEN_RUNTIME") != "transformers"
+        if apple and (args.quality == "fast" or
+                      (args.quality == "auto" and hardware.get("memory_pressure") == "critical")):
+            args.profiles = ["live-qwen"]
+        elif args.quality == "fast":
+            os.environ["ASR_QWEN_SIZE"] = "0.6b"
+    os.environ["ASR_INTERNAL_QUALITY"] = args.quality
+    profiles, choice = profiles_for(binary, args.profiles, apple)
     try:
         keys = required(profiles)
     except ValueError as exc:

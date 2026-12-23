@@ -28,10 +28,16 @@ class Channels(unittest.TestCase):
             self.assertIn(channels.checksum(dest / "asr-tool-skill.zip"), script)
             self.assertNotRegex(script, r"@[A-Z_]+@")
             self.assertIn(channels.checksum(dest / "asr-tool-macos-arm64.zip"), (dest / "asr-tool.rb").read_text())
-            self.assertEqual(len(list(dest.glob("*.whl"))), len(channels.PLATFORMS))
+            self.assertEqual(len(list(dest.glob("*.whl"))), len(channels.PLATFORMS) + 1)
             for wheel in dest.glob("*.whl"):
                 with zipfile.ZipFile(wheel) as payload:
-                    record = payload.read("asr_tool-3.5.0.dist-info/RECORD").decode()
+                    name = wheel.name.split("-")[0]
+                    info = name + "-3.5.0.dist-info/"
+                    if name == "asr_tool_client":
+                        self.assertIn(b"Requires-Dist: httpx", payload.read(info + "METADATA"))
+                        self.assertIn("asr_tool_client/sdk.py", payload.namelist())
+                        self.assertNotIn("asr_tool/bin/asr-tool", payload.namelist())
+                    record = payload.read(info + "RECORD").decode()
                     for path, digest, size in csv.reader(io.StringIO(record)):
                         if path.endswith("/RECORD"):
                             continue

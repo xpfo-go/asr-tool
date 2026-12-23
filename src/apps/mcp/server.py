@@ -521,9 +521,24 @@ def _parse_options():
     parser.add_argument("--ttl", type=int, default=86400, help="seconds to keep uploaded recordings and results")
     parser.add_argument("--max-upload-mib", type=int, default=2048)
     parser.add_argument("--quota-mib", type=int, default=8192, help="recording storage per token")
+    from adapters.recognition.qwen.resident import duration
+    parser.add_argument("--prewarm", action="store_true", help="load Qwen before accepting uploads")
+    parser.add_argument("--init-token", action="store_true", help="print a new token and exit")
+    parser.add_argument("--keep-alive", type=duration, default=0, help="keep a Qwen worker warm between uploads, e.g. 10m")
+    parser.add_argument("--quality", choices=("auto", "fast", "accurate"), default="auto")
     parser.add_argument("--queue-limit", type=int, default=32)
     args = parser.parse_args()
+    if args.init_token:
+        if not args.http:
+            parser.error("--init-token requires serve")
+        import secrets
+        print(secrets.token_hex(32))
+        parser.exit()
+    if args.prewarm and not args.keep_alive:
+        parser.error("--prewarm requires a positive --keep-alive duration.")
     args.hosted = args.http and not (args.transcript or args.audio or args.task or args.inbox or args.read_only)
+    if (args.keep_alive or args.quality != "auto") and not args.hosted:
+        parser.error("Use --keep-alive and --quality with the upload server.")
     if args.uploads and not args.hosted:
         parser.error("--uploads requires a dedicated HTTP service without local authorizations.")
     if args.http and args.server:

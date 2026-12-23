@@ -14,6 +14,8 @@ struct FileOptions {
     bool check_speakers = false;
     bool whisper = false;
     bool transformers = false;
+    bool fast = false;
+    bool accurate = false;
     std::string prompt;
     std::optional<std::string> language;
 
@@ -35,6 +37,8 @@ struct FileOptions {
     }
 
     std::optional<std::string> error(bool (*supports_language)(const char*)) const {
+        if (fast && (meeting || check_facts || check_speakers || effective_language() == "zh-en"))
+            return "Use auto or accurate for meeting and review tasks.";
         if (whisper && (qwen || meeting)) return "--whisper cannot be combined with Qwen.";
         if (check_speakers && (!meeting || effective_language() != "zh"))
             return "Speaker review requires --meeting and Chinese (-l zh).";
@@ -56,6 +60,8 @@ struct FileOptions {
             ? R"({"speakers":true)" : R"({"speakers":false)";
         if (meeting || qwen) value += R"(,"qwen":true)";
         if (qwen && transformers) value += R"(,"transformers":true)";
+        if (fast && qwen) value += R"(,"fast":true)";
+        if (accurate && transformers) value += R"(,"accurate":true)";
         if (check_facts) value += R"(,"check_facts":true)";
         if (check_speakers) value += R"(,"check_speakers":true)";
         return value + "}";

@@ -38,6 +38,28 @@ class Routing(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.choose(16, device="unknown")
 
+    def test_quality_preferences_respect_budgets(self):
+        with patch.object(launcher, "offline", return_value=False), patch.object(launcher, "gpu_memory", return_value=[4 * GIB]):
+            hardware = {"available_bytes": 16 * GIB}
+            self.assertEqual(launcher.choose_profile(hardware, "auto", "auto").device, "cuda")
+            full = launcher.choose_profile(hardware, "auto", "auto", accurate=True)
+            self.assertEqual((full.device, full.model), ("cpu", "qwen-1.7b"))
+            limited = launcher.choose_profile(hardware, "auto", "cuda", accurate=True)
+            self.assertEqual(limited.model, "qwen-0.6b")
+            small = launcher.choose_profile(hardware, "0.6b", "cpu")
+            self.assertEqual(small.model, "qwen-0.6b")
+
+    def test_resident_does_not_need_two_copies_of_the_weights(self):
+        with patch.dict(os.environ, ASR_INTERNAL_WARM="cuda:qwen-1.7b", ASR_INTERNAL_RESIDENT="fixture"), \
+                patch.object(launcher, "gpu_memory", return_value=[GIB]):
+            hardware = {"available_bytes": 4 * GIB}
+            current = launcher.choose_profile(hardware, "auto", "auto")
+            self.assertEqual((current.model, current.reason), ("qwen-1.7b", "resident"))
+            with self.assertRaises(RuntimeError):
+                launcher.choose_profile(hardware, "0.6b", "cuda")
+            with self.assertRaises(RuntimeError):
+                launcher.choose_profile(dict(hardware, memory_pressure="critical"), "auto", "cuda")
+
     def test_visible_device_filter(self):
         with patch.object(subprocess, "check_output", return_value="0, GPU-x, 1024\n1, GPU-y, 8192\n"):
             for visible, expected in (("", []), ("-1", []), ("1", [8 * GIB]), ("GPU-x", [GIB])):

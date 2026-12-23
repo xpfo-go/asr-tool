@@ -1,6 +1,6 @@
 """Serial file ingestion. The native task store owns inference and retries."""
 import argparse
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 import glob
 import json
 import os
@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 
+from adapters.recognition.qwen.resident import Session, duration
 from .library import Tasks, destinations, export, output_options, requested_formats
 
 MEDIA = {".wav", ".flac", ".m4a", ".mp3", ".aac", ".opus", ".ogg", ".aiff",
@@ -62,7 +63,7 @@ def changes(args):
 
 
 def settings(args):
-    flags = []
+    flags = ["--quality", args.quality] if args.quality != "auto" else []
     if args.scene == "meeting":
         flags.append("--meeting" if sys.platform == "darwin" else "--whisper")
     if args.scene == "interview":
@@ -84,7 +85,7 @@ def settings(args):
 def run(tasks, operation):
     command = [tasks.binary, "task", *operation, "--progress"]
     event = None
-    with subprocess.Popen(command, env=tasks.env, stdout=subprocess.PIPE) as child:
+    with tasks.session.job(tasks.env) as env, subprocess.Popen(command, env=env, stdout=subprocess.PIPE) as child:
         try:
             for line in child.stdout:
                 event = json.loads(line)
@@ -136,6 +137,7 @@ def parse(argv):
     privacy = parser.add_mutually_exclusive_group()
     privacy.add_argument("--save", action="store_true", help="save a task in local history")
     privacy.add_argument("--no-history", action="store_true", help="use a temporary private task store")
+    parser.add_argument("--quality", choices=("auto", "fast", "accurate"), default="auto")
     parser.add_argument("--scene", choices=("meeting", "interview", "subtitles"))
     engine = parser.add_mutually_exclusive_group()
     for key in ("--qwen", "--meeting", "--whisper"):
@@ -147,6 +149,7 @@ def parse(argv):
         parser.add_argument(key, action="store_true")
     parser.add_argument("-v", "--verbose", action="store_true")
     if batch:
+        parser.add_argument("--keep-alive", type=duration, default=0, help="reuse Qwen between jobs, e.g. 10m")
         parser.add_argument("-r", "--recursive", action="store_true")
         parser.add_argument("--watch", action="store_true", help="poll for settled recordings until interrupted")
         parser.add_argument("--interval", type=int, default=5)
@@ -175,8 +178,10 @@ def transcribe(binary, argv):
     if args.output_dir:
         args.output_dir.mkdir(parents=True, exist_ok=True)
     keep = not args.no_history and (args.save or args.batch)
-    with nullcontext() if keep else tempfile.TemporaryDirectory() as temporary:
+    with closing(Session(getattr(args, "keep_alive", 0))) as session, (
+            nullcontext() if keep else tempfile.TemporaryDirectory()) as temporary:
         tasks = Tasks(binary, Path(temporary).resolve() / "tasks" if temporary else None)
+        tasks.session = session
         if args.verbose:
             tasks.env["ASR_VERBOSE"] = "1"
         failures = 0

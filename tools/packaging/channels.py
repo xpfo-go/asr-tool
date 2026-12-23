@@ -1,6 +1,7 @@
 """Derive package manager inputs from a release directory without publishing."""
 import argparse
 import base64
+from contextlib import contextmanager
 import csv
 import hashlib
 import io
@@ -95,13 +96,43 @@ end
     (dest / "asr-tool.rb").write_text(formula)
 
 
-def wheel(dest, version, archive, platform):
-    """Wrap the exact CLI payload in a platform wheel for uv tool and pipx."""
-    tag = "py3-none-" + PLATFORMS[platform]
-    dist = "asr_tool-" + version
+@contextmanager
+def package(dest, version, name, tag, dependencies=""):
+    dist = name.replace("-", "_") + "-" + version
     info = dist + ".dist-info/"
     record = io.StringIO()
     rows = csv.writer(record, lineterminator="\n")
+    with zipfile.ZipFile(dest / f"{dist}-{tag}.whl", "w") as out:
+        def write(name, content, executable=False):
+            member = zipfile.ZipInfo(name)
+            member.create_system = 3
+            member.external_attr = (0o100755 if executable else 0o100644) << 16
+            out.writestr(member, content, compress_type=zipfile.ZIP_DEFLATED)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).decode().rstrip("=")
+            rows.writerow((name, "sha256=" + digest, len(content)))
+
+        yield write, info
+        metadata = (f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+                    f"Requires-Python: >=3.11\nLicense: MIT\n{dependencies}")
+        write(info + "METADATA", metadata.encode())
+        pure = "true" if tag.endswith("-any") else "false"
+        write(info + "WHEEL", f"Wheel-Version: 1.0\nGenerator: asr-tool\nRoot-Is-Purelib: {pure}\nTag: {tag}\n".encode())
+        write(info + "LICENSE", (HERE.parents[1] / "LICENSE").read_bytes())
+        rows.writerow((info + "RECORD", "", ""))
+        out.writestr(info + "RECORD", record.getvalue())
+
+
+def sdk(dest, version):
+    source = HERE.parents[1] / "src/adapters/remote"
+    with package(dest, version, "asr-tool-client", "py3-none-any", "Requires-Dist: httpx>=0.27,<1\n") as (write, _):
+        for file in ("client.py", "sdk.py"):
+            write("asr_tool_client/" + file, (source / file).read_bytes())
+        write("asr_tool_client/__init__.py", b"from .sdk import Client\n")
+
+
+def wheel(dest, version, archive, platform):
+    """Wrap the exact CLI payload in a platform wheel for uv tool and pipx."""
+    tag = "py3-none-" + PLATFORMS[platform]
     entry = b'''import os
 from pathlib import Path
 import subprocess
@@ -116,37 +147,26 @@ def main():
         return subprocess.call(args)
     os.execv(executable, args)
 '''
-    with zipfile.ZipFile(archive) as source, zipfile.ZipFile(dest / f"{dist}-{tag}.whl", "w") as out:
-        def write(name, content, executable=False):
-            member = zipfile.ZipInfo(name)
-            member.create_system = 3
-            member.external_attr = (0o100755 if executable else 0o100644) << 16
-            out.writestr(member, content, compress_type=zipfile.ZIP_DEFLATED)
-            digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).decode().rstrip("=")
-            rows.writerow((name, "sha256=" + digest, len(content)))
-
+    with zipfile.ZipFile(archive) as source, package(dest, version, "asr-tool", tag) as (write, info):
         if ("asr-tool.exe" if platform.startswith("windows") else "asr-tool") not in source.namelist():
             raise ValueError("Missing CLI")
         for path in source.namelist():
             write("asr_tool/bin/" + path, source.read(path), path == "asr-tool")
         write("asr_tool/__init__.py", entry)
-        write(info + "METADATA", f"Metadata-Version: 2.1\nName: asr-tool\nVersion: {version}\nRequires-Python: >=3.11\nLicense: MIT\n".encode())
-        write(info + "WHEEL", f"Wheel-Version: 1.0\nGenerator: asr-tool\nRoot-Is-Purelib: false\nTag: {tag}\n".encode())
         write(info + "entry_points.txt", b"[console_scripts]\nasr-tool = asr_tool:main\n")
-        write(info + "LICENSE", (HERE.parents[1] / "LICENSE").read_bytes())
-        rows.writerow((info + "RECORD", "", ""))
-        out.writestr(info + "RECORD", record.getvalue())
 
 
 def generate(dest, tag):
     if not re.fullmatch(r"v\d+\.\d+\.\d+(-rc(\.\d+)?)?", tag):
         raise ValueError("Invalid release tag")
     version = tag[1:]
+    normalized = version.replace("-rc", "rc").replace("rc.", "rc")
+    sdk(dest, normalized)
     for platform in PLATFORMS:
         archive = dest / f"asr-tool-{platform}.zip"
         if not archive.is_file():
             continue
-        wheel(dest, version.replace("-rc", "rc").replace("rc.", "rc"), archive, platform)
+        wheel(dest, normalized, archive, platform)
         if platform == "windows-x86_64":
             powershell(dest, tag, archive)
             winget(dest, version, archive)

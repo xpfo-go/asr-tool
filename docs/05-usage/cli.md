@@ -8,6 +8,30 @@
 
 `asr-tool doctor --human` 显示诊断和修复建议。脚本用 `--json`，未就绪时返回 3。终端语言跟随系统，可用 `ASR_UI_LANGUAGE=zh` 或 `en` 指定，录音语种由 `-l` 控制。
 
+## 选模型和测速
+
+3.7.0 可以先看设备和选型，再用自己的录音计时。请在本机终端执行，远程服务由服务器选择模型。
+
+```bash
+asr-tool plan
+asr-tool setup --quality fast
+asr-tool plan --quality fast --benchmark meeting.wav
+asr-tool models inventory
+asr-tool batch recordings --quality fast --keep-alive 10m --formats txt,srt
+```
+
+| 策略 | Apple Silicon 上的 MLX | Windows 和 Linux 上的 Transformers |
+| --- | --- | --- |
+| `auto` | 默认 1.7B，系统内存压力达到 critical 时选 0.6B | 优先单张可用显存最多的 NVIDIA 卡。按当前显存和内存选择模型，必要时使用 CPU |
+| `fast` | 0.6B，跳过额外的逐字对齐 | 0.6B，优先使用 GPU |
+| `accurate` | 1.7B，准备对齐模型 | 优先 1.7B，显卡只能运行小模型时也检查 CPU 预算。资源不足时允许小模型 |
+
+这三档用于普通文件转写。需要会议复核或 `-l zh-en` 时用 `auto` 或 `accurate`。指定 Whisper、提示词或其他语言时仍沿用原有的引擎规则。便携版 Qwen 的[内存预算和手动选项](platforms.md#模型和硬件加速)也适用于服务器。
+
+`plan` 只看当前配置。加 `--benchmark` 后用已缓存的模型识别一次，返回音频时长、整次调用耗时、速度倍数和实际模型。临时稿件随命令结束删除。要比较精度，请用[有参考稿的录音](../04-testing/benchmark/quickstart.md)。
+
+`models inventory` 列出模型来源、用途、总字节数、缺少的字节数和最近使用时间。可在末尾加用途，如 `fast`。时间按 UTC 记录在识别任务准备好权重时，单纯下载不会刷新。没有记录时返回 `null`。
+
 ## 在服务器上转写
 
 远程转写需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
@@ -25,7 +49,7 @@ unset ASR_SERVER
 
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.3/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.7.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build

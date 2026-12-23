@@ -30,6 +30,13 @@ def main():
     signal.signal(signal.SIGTERM, cancel_task)
     threading.Thread(target=watch_parent, args=(parent,), daemon=True).start()
 
+    if os.environ.get("ASR_INTERNAL_RESIDENT"):
+        from resident import relay
+        sys.exit(relay())
+    recognize()
+
+
+def recognize():
     def progress(phase, completed, total):
         try:
             tmp = staging / "progress.tmp"

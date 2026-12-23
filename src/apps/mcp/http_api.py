@@ -164,6 +164,9 @@ def create_app(server, tasks, token, has_recordings, has_documents):
             Route("/v1/tasks/{task_id}/subtitles", endpoint("read_file_task_subtitles")),
             Route("/v1/tasks/{task_id}/cancel", endpoint("cancel_file_task"), methods=["POST"]),
         ])
+    if tasks and hasattr(tasks, "uploads"):
+        from .api_schema import endpoints
+        endpoints(routes, tasks, Submission)
     routes.append(Mount("/", app=mcp_app))
     app = Starlette(routes=routes, lifespan=lifespan)
     if token:

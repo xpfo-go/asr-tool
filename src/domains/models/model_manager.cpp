@@ -320,14 +320,16 @@ bool try_download_coreml_encoder(const std::string& model_name,
 
 using asr::runtime::model_resources;
 
-int portable_command(const char* action, bool quiet = false) {
+int portable_command(const char* action, bool quiet = false, const char* quality = nullptr) {
 #ifdef _WIN32
     const auto python = "python";
 #else
     const auto python = "python3";
 #endif
-    return run_command({python, "-X", "utf8", "-E", "-s", "-B", model_resources() / "portable_qwen.py",
-                        asr::runtime::executable_path(), action}, quiet);
+    std::vector<std::filesystem::path> command{python, "-X", "utf8", "-E", "-s", "-B",
+        model_resources() / "portable_qwen.py", asr::runtime::executable_path(), action};
+    if (quality) command.emplace_back(quality);
+    return run_command(command, quiet);
 }
 
 int invoke_models(const std::vector<std::filesystem::path>& args) {
@@ -359,8 +361,8 @@ void configure_path(const char* key, const std::filesystem::path& value) {
 
 }  // namespace
 
-bool portable_qwen_available() {
-    return portable_command("--probe", true) == 0;
+bool portable_qwen_available(bool fast, bool accurate) {
+    return portable_command("--probe", true, fast ? "--fast" : accurate ? "--accurate" : nullptr) == 0;
 }
 
 int run_model_command(int argc, char* argv[]) {
@@ -394,7 +396,7 @@ bool prepare_profile(const char* profile) {
     const auto project = asr::runtime::development_root();
     const auto views = project.empty() ? base / "asr-tool/views" : project / "build/cache/views";
     const auto view = views / key;
-    if (invoke_models({"ensure", profile}) != 0) return false;
+    if (invoke_models({"use", profile}) != 0) return false;
     configure_path("ASR_NATIVE_HOME", view / "native");
     const std::string selected(profile);
     if (selected == "transcription" || selected == "meeting" || selected == "qwen")
@@ -411,7 +413,7 @@ bool prepare_profile(const char* profile) {
             if (!vocabulary.good() || !replace_file(partial, target / "bpe.vocab")) return false;
         }
     }
-    if (selected == "bilingual" || selected == "english")
+    if (selected == "bilingual" || selected == "english" || selected == "live-qwen")
         configure_path("ASR_QWEN_LIVE_HOME", view / "qwen-live");
     if (selected == "x-asr") configure_path("ASR_X_ASR_HOME", view / "x-asr");
     return true;

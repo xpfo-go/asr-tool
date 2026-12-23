@@ -2,6 +2,15 @@
 
 [3.4.3 版本说明](../releases/v3.4.3.md) · [评测指南](../04-testing/benchmark/quickstart.md) · [Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)
 
+## 源码版 3.7.0
+
+[产品迭代和验收记录](product.md)按版本列出变化。公开下载仍为 3.4.3。
+
+- [3.4.4](../releases/v3.4.4.md) 修复英文导出时相邻句子连写的问题。
+- [3.5.0](../releases/v3.5.0.md) 简化安装、模型准备和 Agent 接入。
+- [3.6.0](../releases/v3.6.0.md) 提供历史、搜索、回听、多格式导出和批处理。
+- [3.7.0](../releases/v3.7.0.md) 提供模型选择、测速、服务预热、Python 客户端和 Compose 部署。
+
 ## 3.4.3
 
 - [Windows 安装脚本](../05-usage/platforms.md#windows-安装和升级)把 CLI、托盘程序和 DLL 放进独立目录。新版 MSVC 构建随包提供运行库，Whisper 可单独构建 CUDA 包。

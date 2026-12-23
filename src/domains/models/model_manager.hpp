@@ -30,5 +30,5 @@ bool ensure_coreml_encoder_model(const std::filesystem::path& model_path, bool a
 
 // A separate helper receives only feature names. Inference workers stay offline.
 int run_model_command(int argc, char* argv[]);
-bool portable_qwen_available();
+bool portable_qwen_available(bool fast, bool accurate);
 bool prepare_profile(const char* profile);

@@ -30,6 +30,43 @@ curl -fsS -H "Authorization: Bearer $ASR_TOKEN" \
 
 返回 `{"text":"…"}`，响应头 `X-Task-Id` 和 `X-Recording-Id` 可用于下载或删除。`model` 支持 `auto`、`qwen` 和 `whisper-1`（也可写 `whisper`），`response_format` 支持 `json`、`text`、`verbose_json`、`srt` 和 `vtt`。英文录音加 `-F language=en`。`prompt` 用于 Whisper，`temperature` 只接受 0。
 
+## 模型预热和 Python 客户端
+
+从 3.7.0 起，连续处理短录音时可以让 Qwen 留在内存里。下面的命令生成令牌，启动服务时加载快速模型，空闲十分钟后释放。
+
+```bash
+export ASR_HTTP_TOKEN="$(asr-tool serve --init-token)"
+asr-tool serve --quality fast --keep-alive 10m --prewarm
+```
+
+默认按需加载，每个任务结束后释放。只传 `--keep-alive` 时，第一份录音触发加载。同一服务按顺序处理文件，切换 Qwen 权重或设备时替换旧进程。有效期支持秒、分、小时，最长 24 小时。预热需要受管的 Qwen 模型。模型驻留时间和上传内容的保存期限分开设置。
+
+在客户端设置 `ASR_TOKEN` 后，带令牌读取 `GET /v1/health` 和 `GET /openapi.json`。健康检查返回服务状态、推理位置是否繁忙、当前令牌下未结束的任务数，以及是否有可复用的空闲模型。上传服务提供这两个地址。
+
+从[渠道产物](install.md#生成渠道文件)中取客户端 wheel，用 Python 3.11 或以上版本运行 `python -m pip install ./asr_tool_client-3.7.0-py3-none-any.whl`。客户端只依赖 HTTPX。示例通过本机端口或 SSH 隧道提交一段录音。
+
+```python
+import asyncio
+import os
+from pathlib import Path
+from asr_tool_client import Client
+
+
+async def main():
+    async with Client("http://127.0.0.1:8765", os.environ["ASR_TOKEN"]) as client:
+        print(await client.health())
+        job = await client.submit("meeting.m4a", {"language": "auto"})
+        result = await client.wait(job["id"])
+        if result["state"] != "succeeded":
+            raise RuntimeError(result)
+        Path("meeting.srt").write_bytes(await client.download(job["id"], "srt"))
+
+
+asyncio.run(main())
+```
+
+短录音也可在同一连接内直接执行 `await client.transcribe("clip.wav", language="auto")`，返回带 `text` 的对象。
+
 ## 分片续传与异步任务
 
 长录音建议用 `asr-tool task run meeting.mp4 --server "$base" --progress`。CLI 每次最多传 4 MiB，重跑时根据文件摘要从已收字节继续。自行接入的客户端可以按下面的顺序调用，每个请求都带 `Authorization: Bearer $ASR_TOKEN`。

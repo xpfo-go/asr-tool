@@ -120,7 +120,8 @@ def run(resources, parser, args, progress):
     identity = [args.model_id, args.device, args.language, fingerprint(Path(__file__))]
     args.language = {"zh": "Chinese", "en": "English"}.get(args.language, "auto")
     checkpoint = pipeline._open_checkpoint(args, digest, identity)
-    runtime = TransformersRuntime(args)
+    runtime = pipeline.runtime_for((args.device, args.model_id), lambda: TransformersRuntime(args))
+    runtime.generations = 0
     windows, checks, primary, elapsed = pipeline._decode_draft(
         runtime, args, audio, [], checkpoint, progress=progress, bilingual_worker=bilingual)
     result = pipeline._draft_output(args, runtime, windows, duration, args.model_id, elapsed)
@@ -148,6 +149,10 @@ def main():
         if os.getpgrp() != os.getpid() or os.getppid() != parent:
             return 130
         threading.Thread(target=watch_parent, args=(parent,), daemon=True).start()
+
+    if os.environ.get("ASR_INTERNAL_RESIDENT"):
+        from resident import relay
+        return relay()
 
     def progress(phase, completed, total):
         tmp = args.output.with_name("progress.tmp")

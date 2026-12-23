@@ -1,6 +1,7 @@
 """Model preparation is a separate process which never receives audio or transcripts."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -150,7 +151,7 @@ def inspect_installation(profiles, keys, *, doctor):
     return report
 
 
-def _install_models(cache, view, keys):
+def _install_models(cache, view, keys, *, track_usage=False):
     for key in keys:
         model = MODELS[key]
         # A new multi-GB download must not block a different, cached recognizer.
@@ -167,6 +168,14 @@ def _install_models(cache, view, keys):
                 workers(view, "qwen")
             elif key == "live-qwen":
                 workers(view, "qwen-live")
+            # Report successful preparation separately from use during recognition.
+            if track_usage:
+                usage = cache / "usage"
+                try:
+                    usage.mkdir(parents=True, exist_ok=True)
+                    (usage / key).touch()
+                except OSError:
+                    pass
 
 
 def main():
@@ -175,7 +184,7 @@ def main():
         raise SystemExit(setup(sys.argv[2], sys.argv[3:], inspect_installation, required))
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["list", "status", "verify", "path", "clean", "download", "ensure",
-                                            "doctor", "plan", "repair", "migrate"])
+                                            "doctor", "plan", "repair", "migrate", "inventory", "use"])
     parser.add_argument("profiles", nargs="*")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--offline", action="store_true")
@@ -196,6 +205,16 @@ def main():
         for path in sorted((cache / "models").glob("*/*")):
             if path.is_file() and not path.is_symlink():
                 print(path.stat().st_size, path)
+        return
+    if args.action == "inventory":
+        keys = required(args.profiles or list(MODELS))
+        report = inventory({k: MODELS[k] for k in keys})
+        for key, item in report["weights"].items():
+            marker = cache / "usage" / key
+            used = datetime.fromtimestamp(marker.stat().st_mtime, timezone.utc).isoformat() if marker.is_file() else None
+            item.update(profiles=[p for p, members in PROFILES.items() if key in members] or [key],
+                        source=MODELS[key].get("repo") or MODELS[key].get("url"), last_used=used)
+        print(json.dumps(report, indent=2))
         return
     if args.action == "list":
         print(json.dumps(PROFILES, indent=2))
@@ -232,7 +251,7 @@ def main():
         if missing and args.action == "verify":
             raise SystemExit(3)
         return
-    _install_models(cache, view, keys)
+    _install_models(cache, view, keys, track_usage=args.action == "use")
 
 
 if __name__ == "__main__":

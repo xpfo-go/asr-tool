@@ -10,7 +10,7 @@ import tempfile
 
 from adapters.model_sources.cache import cache_home, locked, lookup, offline
 from domains.models.catalog import MODELS
-from domains.models.portable import select
+from domains.models.portable import Choice, select
 from modelctl import ROOT, development_root, resource_view
 
 
@@ -86,9 +86,23 @@ print(json.dumps(dict(python=sys.version, torch=torch.__version__, transformers=
     return inventory
 
 
-def choose_profile(hardware, size, device):
+def choose_profile(hardware, size, device, accurate=False):
+    # A live worker already holds its weights. Requiring room for a second copy
+    # would send the next request to a different device after a successful warmup.
+    warm = os.getenv("ASR_INTERNAL_WARM", "")
+    if os.getenv("ASR_INTERNAL_RESIDENT") and warm in (
+            "cuda:qwen-0.6b", "cuda:qwen-1.7b", "cpu:qwen-0.6b", "cpu:qwen-1.7b"):
+        backend, model = warm.split(":")
+        if (device in ("auto", backend) and size in ("auto", model[5:])
+                and hardware.get("memory_pressure") != "critical"):
+            return Choice(model, backend, "resident")
     free = gpu_memory() if device != "cpu" else []
     choice = select(hardware, free, size, device)
+    if accurate and size == "auto" and choice.model != "qwen-1.7b":
+        try:
+            choice = select(hardware, free, "1.7b", device)
+        except RuntimeError:
+            pass
     if not offline():
         return choice
 
@@ -114,7 +128,13 @@ def main():
     hardware = json.loads(subprocess.check_output([binary, "hardware"]))
     device = os.environ.get("ASR_QWEN_DEVICE", "auto")
     size = os.environ.get("ASR_QWEN_SIZE", "auto")
-    choice = choose_profile(hardware, size, device)
+    if "--fast" in args:
+        args.remove("--fast")
+        size = "0.6b"
+    accurate = "--accurate" in args or os.getenv("ASR_INTERNAL_QUALITY") == "accurate"
+    if "--accurate" in args:
+        args.remove("--accurate")
+    choice = choose_profile(hardware, size, device, accurate)
     if args == ["--probe"]:
         return 0 if interpreter(runtime_path(choice.device)).is_file() or shutil.which("uv") else 3
     if args == ["--plan"]:
@@ -126,7 +146,7 @@ def main():
         return 0
     try:
         python = prepare_runtime(choice.device)
-        if choice.device == "cuda":
+        if choice.device == "cuda" and choice.reason != "resident":
             subprocess.run([python, "-I", "-B", "-c",
                             "import torch,sys; sys.exit(0 if torch.cuda.is_available() else 1)"],
                            timeout=45, check=True)
@@ -139,7 +159,7 @@ def main():
     profiles = [choice.model]
     if args != ["--prepare"] and args[args.index("--language") + 1] == "zh-en":
         profiles.append("stream")
-    subprocess.run([binary, "models", "ensure", *profiles], check=True)
+    subprocess.run([binary, "models", "ensure" if args == ["--prepare"] else "use", *profiles], check=True)
     if args == ["--prepare"]:
         return 0
     model = MODELS[choice.model]

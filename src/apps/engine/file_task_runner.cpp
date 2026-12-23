@@ -242,6 +242,8 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
 #endif
         std::vector<std::string> args{python, "-X", "utf8", "-E", "-s", "-B", script.u8string(), executable,
             task.request.source_path, "-o", target.u8string(), "--language", task.request.language};
+        if (task.fast) args.emplace_back("--fast");
+        if (task.accurate) args.emplace_back("--accurate");
         if (!checkpoint.empty()) {
             args.emplace_back("--checkpoint");
             args.push_back(checkpoint.u8string());
@@ -252,19 +254,20 @@ std::vector<std::string> worker_arguments(const FileTask& task, const std::files
 #ifdef __APPLE__
         bool speakers = task.speakers;
         bool facts = task.check_facts;
-        bool alignment = true;
+        bool alignment = !task.fast;
         bool overlap = true;
-        if (!std::getenv("ASR_QWEN_HOME")) {
+        const auto* home_key = task.fast ? "ASR_QWEN_LIVE_HOME" : "ASR_QWEN_HOME";
+        if (!std::getenv(home_key)) {
             // A failed optional download must never hide a verified recognizer.
-            if (!prepare_profile("qwen")) return {};
-            alignment = prepare_profile("aligner");
+            if (!prepare_profile(task.fast ? "live-qwen" : "qwen")) return {};
+            alignment = !task.fast && prepare_profile("aligner");
             speakers = speakers && alignment && prepare_profile("speaker") && prepare_profile("segments");
             if (speakers) overlap = prepare_profile("overlap");
             if (facts && !prepare_profile("native")) facts = false;
             if (task.request.language == "zh-en" && !prepare_profile("stream")) return {};
         }
         // Paths come from local installation only, never from the recording or MCP.
-        const char* configured = std::getenv("ASR_QWEN_HOME");
+        const char* configured = std::getenv(home_key);
         const char* home = std::getenv("HOME");
         const std::filesystem::path root = configured && *configured ? std::filesystem::path(configured) :
             std::filesystem::path(home ? home : "") / "Library/Application Support/asr-tool/qwen";

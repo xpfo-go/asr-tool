@@ -8,6 +8,7 @@ PROFILES = {
     "bench-cohere": ("cohere-2-q8",),
     "portable-small": ("qwen-0.6b",),
     "portable-large": ("qwen-1.7b",),
+    "fast": ("live-qwen",),
     "transcription": ("qwen", "aligner"),
     "meeting": ("qwen", "aligner", "speaker", "segments", "overlap"),
     "native": ("whisper", "vad"),

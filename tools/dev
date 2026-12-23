@@ -106,7 +106,7 @@ def main():
     skill = commands.add_parser("skill", help="Link the project Skill for Codex or Claude Code")
     skill.add_argument("clients", nargs="+", choices=["codex", "claude"])
     package = commands.add_parser("package")
-    package.add_argument("--output", type=Path, default=RELEASE / "v3.6.0")
+    package.add_argument("--output", type=Path, default=RELEASE / "v3.7.0")
     cache = commands.add_parser("cache")
     cache.add_argument("operation", choices=["status"])
     clean = commands.add_parser("clean")

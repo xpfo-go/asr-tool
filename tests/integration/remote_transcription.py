@@ -48,6 +48,13 @@ async def upload(http, data, other):
 
 
 async def check_shared_service(http, base, rid):
+    assert (await http.get("/v1/health")).raise_for_status().json()["status"] == "ok"
+    assert (await http.get("/v1/health", headers={"Authorization": "Bearer wrong"})).status_code == 401
+    assert (await http.get("/openapi.json", headers={"Authorization": "Bearer wrong"})).status_code == 401
+    spec = (await http.get("/openapi.json")).raise_for_status().json()
+    assert spec["openapi"] == "3.1.0" and "post" in spec["paths"]["/v1/audio/transcriptions"]
+    assert {"get", "post"} <= spec["paths"]["/v1/tasks"].keys()
+    assert spec["paths"]["/v1/uploads/{key}"]["patch"]["parameters"][-1]["name"] == "Upload-Offset"
     request = {"recording_id": rid, "mode": "qwen"}
     headers = {"Idempotency-Key": "submission"}
     first = (await http.post("/v1/tasks", json=request, headers=headers)).raise_for_status().json()

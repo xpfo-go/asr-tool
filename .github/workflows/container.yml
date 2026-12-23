@@ -28,12 +28,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - name: Share the native build across server variants
+        uses: docker/bake-action@v6
         with:
-          context: .
-          file: tools/deployment/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          source: .
+          files: tools/deployment/docker-bake.hcl
           push: ${{ inputs.publish }}
-          tags: ${{ env.IMAGE }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          set: |
+            *.cache-from=type=gha,scope=server
+            auto.cache-to=type=gha,scope=server,mode=max
