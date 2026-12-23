@@ -15,6 +15,13 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(live_translation PROPERTIES TIMEOUT 180)
 endif()
 if(TARGET asr_file_tasks)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME batch_watch COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/batch_watch.py")
+        add_test(NAME library_cli COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/library_cli.py" "$<TARGET_FILE:${ASR_TARGET_NAME}>")
+        set_tests_properties(library_cli PROPERTIES TIMEOUT 90)
+    endif()
     add_executable(file_task_store_test src/domains/jobs/tests/file_task_store_test.cpp)
     target_link_libraries(file_task_store_test PRIVATE asr_file_tasks Threads::Threads)
     target_compile_options(file_task_store_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -Wpedantic>)

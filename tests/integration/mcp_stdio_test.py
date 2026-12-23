@@ -120,6 +120,20 @@ def _write_test_recordings(source, other):
 
 
 class TranscriptToolTest(unittest.IsolatedAsyncioTestCase):
+    async def test_reuse_requires_a_matching_task_grant(self):
+        from unittest.mock import AsyncMock, patch
+        task_id = "a" * 32
+        tasks = server.FileTasks(Path("unused"), [], ["b" * 32])
+        child = AsyncMock()
+        child.returncode = 0
+        child.communicate.return_value = (json.dumps(dict(id=task_id, state="succeeded", attempt=1)).encode(), b"")
+        with patch.object(asyncio, "create_subprocess_exec", return_value=child):
+            self.assertIsNone(await tasks.reuse(Path("meeting.wav"), []))
+            tasks.task_ids.add(task_id)
+            self.assertEqual((await tasks.reuse(Path("meeting.wav"), [])).id, task_id)
+            tasks.task_ids.clear()
+            self.assertIsNone(await tasks.reuse(Path("meeting.wav"), []))
+
     async def test_request_keys_match_once_per_authorized_operation_and_file(self):
         from unittest.mock import AsyncMock
 

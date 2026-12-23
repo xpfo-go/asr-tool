@@ -40,7 +40,7 @@ def package(build, output):
                         raise ValueError(f"Missing {name}. Install the x64 MSVC redistributable build components.")
         files.extend(payload.glob("*.dll" if system == "windows" else "*.so*"))
         resources = payload / "asr-resources"
-        for name in ("resource.key", "agent.py", "apps/cli/setup.py", "apps/mcp/registration.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
+        for name in ("resource.key", "agent.py", "apps/cli/setup.py", "library_cli.py", "apps/cli/library.py", "apps/cli/batch.py", "apps/mcp/registration.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
                      "domains/models/portable.py", "adapters/recognition/qwen/transformers_task.py",
                      "apps/mcp/remote_cli.py", "apps/mcp/hosted_tasks.py", "apps/mcp/remote_api.py",
                      "apps/mcp/hosting.py", "apps/mcp/remote_proxy.py", "apps/mcp/live_server.py",

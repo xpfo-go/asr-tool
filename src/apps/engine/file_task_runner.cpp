@@ -1,4 +1,5 @@
 #include "src/apps/engine/progress.hpp"
+#include "src/contracts/native/json_string.hpp"
 #include "src/apps/engine/file_task_runner.hpp"
 #include "src/adapters/platform/worker_process.hpp"
 #include "src/adapters/platform/runtime_paths.hpp"
@@ -547,6 +548,25 @@ int run_file_task(const std::string& operation, const std::string& argument, con
         }
         return *task;
     };
+    if (operation == "match") {
+        const auto input = std::filesystem::canonical(std::filesystem::u8path(argument));
+        const auto hash = checked_source(input, fingerprint, cancelled);
+        const auto id = store.matching({input.u8string(), hash, options.settings_json(), options.prompt,
+                                        options.effective_language()});
+        if (id) print_status(current(*id));
+        return std::cout.flush() ? 0 : 4;
+    }
+    if (operation == "catalog") {
+        // Only this explicit local command exposes paths. Keep task list and MCP unchanged.
+        for (const auto& id : store.recent(true)) {
+            const auto task = current(id);
+            std::cout << "{\"id\":\"" << id << "\",\"state\":\"" << state_name(task.state)
+                      << "\",\"path\":";
+            write_json_string(std::cout, task.request.source_path);
+            std::cout << "}" << std::endl;
+        }
+        return std::cout.flush() ? 0 : 4;
+    }
     if (operation == "list") {
         for (const auto& id : store.recent()) {
             const auto task = current(id);

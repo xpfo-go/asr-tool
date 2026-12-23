@@ -47,6 +47,10 @@ asr-tool mcp remove codex
 
 把 `codex` 换成 `claude` 即可在当前项目注册 Claude Code。Codex 使用用户级配置。可用 `--task TASK_ID` 共享已有任务，或用 `--inbox DIR` 共享目录中现有和后续添加的录音。省略授权参数会创建专用空目录并显示位置。修改范围时先移除再注册，关闭旧会话后重开客户端。
 
+## 引用已有任务
+
+已授权的稿件用 `read_file_task` 的 `query` 查询并引用段落 ID、时间和原文。3.6.0 本机 MCP 同时持有录音和任务权限时，`submit_file_task` 可设 `reuse=true`，有匹配的成功任务就直接返回。仅共享录音不会开放同名文件的历史稿件。`request_id` 用于原请求重发，和 `reuse` 分开使用。
+
 ## 录音在客户端，模型在服务器
 
 [启动上传服务并建立 SSH 隧道](http.md#从另一台电脑访问)后，在客户端给 MCP 子进程提供 `ASR_TOKEN`，将示例中的文件名换成实际路径。选择一个客户端注册。

@@ -112,6 +112,28 @@ class FileTasks:
         except ValidationError as error:
             raise ToolError("The native task command returned an invalid status.") from error
 
+    async def reuse(self, recording: Path, options: list[str]) -> TaskStatus | None:
+        """A matching recording alone never grants access to an existing task."""
+        if not self.task_ids:
+            return None
+        process = await asyncio.create_subprocess_exec(
+            self.binary, "task", "match", str(recording), *options,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            out, _ = await asyncio.wait_for(process.communicate(), timeout=60)
+        finally:
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
+                await process.wait()
+        if process.returncode:
+            raise ToolError("Could not verify the recording for reuse.")
+        if out:
+            match = self.status(out)
+            if match.state == "succeeded" and match.id in self.task_ids:
+                return match
+        return None
+
     async def start(self, *arguments: str, request_id: str | None = None) -> TaskStatus:
         """Deduplicate lost submit/retry responses only within this authorization scope."""
         if request_id is None:

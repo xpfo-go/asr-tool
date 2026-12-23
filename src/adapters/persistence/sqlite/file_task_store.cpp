@@ -175,11 +175,27 @@ std::vector<std::string> FileTaskStore::queued() {
     return ids;
 }
 
-std::vector<std::string> FileTaskStore::recent() {
-    Statement query(impl_->connection.get(), "SELECT id FROM file_tasks ORDER BY rowid DESC LIMIT 20", {});
+std::vector<std::string> FileTaskStore::recent(bool all) {
+    Statement query(impl_->connection.get(), all ? "SELECT id FROM file_tasks ORDER BY rowid DESC" :
+                    "SELECT id FROM file_tasks ORDER BY rowid DESC LIMIT 20", {});
     std::vector<std::string> ids;
     while (query.row()) ids.push_back(query.text(0));
     return ids;
+}
+
+std::optional<std::string> FileTaskStore::matching(const FileTaskRequest& request) {
+    // Reuse only a task for the same verified path, bytes, engine, language and options.
+    // Match the serialization used by submit, including omitted default values.
+    return impl_->returning_text(R"sql(
+        WITH options(value) AS (
+            SELECT CASE WHEN ?4 = '' THEN ?3 ELSE json_set(?3, '$.prompt', ?4) END
+        )
+        SELECT id FROM file_tasks, options
+        WHERE source_path = ?1 AND source_sha256 = ?2
+          AND options_json = CASE WHEN ?5 = 'auto' THEN value ELSE json_set(value, '$.language', ?5) END
+        ORDER BY (state = 'succeeded') DESC, file_tasks.rowid DESC LIMIT 1
+    )sql", {&request.source_path, &request.source_sha256, &request.options_json, &request.prompt,
+            &request.language});
 }
 
 bool FileTaskStore::start(const std::string& id, const std::string& effective_settings_json) {

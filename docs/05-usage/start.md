@@ -64,3 +64,19 @@ curl --fail-with-body -H "Authorization: Bearer $ASR_TOKEN" \\
 ```
 
 For long recordings use `asr-tool task run meeting.m4a --server http://127.0.0.1:8765 --progress`. Repeating an interrupted upload resumes from the last accepted byte.
+
+## Saved tasks and batches
+
+With 3.6.0, add `--save` to keep a local task. A single recording otherwise leaves only the requested files. To keep a batch out of history, use `--no-history`.
+
+```bash
+asr-tool meeting.wav --save -l auto --formats txt,json,srt
+asr-tool history
+asr-tool search Friday --task last --json
+asr-tool replay last --at 00:02.720 -o excerpt.wav
+asr-tool export last --vtt -o review.vtt
+asr-tool batch recordings --recursive --resume
+asr-tool batch inbox --watch --scene subtitles
+```
+
+Replace `last` with a unique ID prefix of six or more characters. Search returns the original passage, paragraph IDs and timestamps. Replay verifies the original recording. Batch jobs run serially and reuse matching saved transcripts. Use `--force` with a fresh output directory to run recognition again.

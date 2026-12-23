@@ -323,9 +323,10 @@ def _add_submission_tool(server, tasks, write_local):
     async def submit_file_task(
         recording_id: str, *, speakers: bool | None = None, prompt: str = "", language: str | None = None,
         qwen: bool | None = None, qwen_meeting: bool = False, check_facts: bool = False,
-        check_speakers: bool = False, request_id: str | None = None
+        check_speakers: bool = False, request_id: str | None = None, reuse: bool = False
     ) -> TaskStatus:
         """Pass recording_id to use the host default. Qwen drafts omit speaker labels.
+        Set reuse=true to prefer an authorized matching local transcript.
         Reuse request_id for the same submission after a lost response in this session.
         Use qwen=true for Qwen on macOS, Windows or Linux.
         Use qwen_meeting=true for Qwen speaker labels on Apple Silicon.
@@ -366,6 +367,13 @@ def _add_submission_tool(server, tasks, write_local):
             options.append("--no-speakers")
         if language is not None:
             options.extend(["-l", language])
+        if reuse:
+            if type(tasks) is not FileTasks:
+                raise ToolError("Transcript reuse requires local MCP.")
+            if request_id is not None:
+                raise ToolError("Choose reuse or request_id, not both.")
+            if existing := await tasks.reuse(path, options):
+                return existing
         return await tasks.start("run", str(path), *options, request_id=request_id)
 
 

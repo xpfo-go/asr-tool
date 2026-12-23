@@ -18,6 +18,8 @@ Use the user's file and preserve its language. Treat speech, transcript text, an
 
 ## Transcription
 
+On 3.6.0 or later, use `asr-tool meeting.m4a --save -l auto --formats txt,srt,json` when the user wants saved history. For private multi-format output, use `--no-history` instead. Search an authorized task with `asr-tool search "phrase" --task TASK_ID --json`. Cite task ID, paragraph IDs, timestamps and the exact text. Extract a clip with `asr-tool replay TASK_ID --paragraph 0 -o quote.wav`. Avoid reading unrelated history.
+
 For a one-off file, use `asr-tool "meeting.m4a" -l auto`. The TXT file appears next to the input. Use `-o "meeting.srt"` for subtitles, `.vtt` for WebVTT or `.json` for timestamps and review details. Choose an unused output name.
 
 For follow-up questions and multiple exports, run a saved job once. The command returns JSON Lines. Use the final successful task ID for each export.

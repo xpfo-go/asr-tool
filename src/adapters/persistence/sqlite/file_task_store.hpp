@@ -22,7 +22,8 @@ public:
     std::string submit(const FileTaskRequest& request);
     std::optional<FileTask> find(const std::string& id);
     std::vector<std::string> queued();
-    std::vector<std::string> recent();
+    std::vector<std::string> recent(bool all = false);
+    std::optional<std::string> matching(const FileTaskRequest& request);
     bool start(const std::string& id, const std::string& effective_settings_json);
     bool cancel(const std::string& id);
     bool fail(const std::string& id, const std::string& error_code);

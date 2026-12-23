@@ -125,7 +125,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
                           const CancellationCheck& cancelled) {
     std::string operation = argc >= 3 ? argv[2] : "";
     if (operation == "resume") operation = "retry";
-    if (operation == "list" && argc == 3)
+    if ((operation == "list" || operation == "catalog") && argc == 3)
         return run_file_task(operation, "", {}, false, OutputFormat::Json, fingerprint, cancelled);
 #ifdef _WIN32
     if (operation == "_live-pcm" || operation == "_speaker-vectors" || operation == "_speaker-turns" || operation == "_bilingual-preview")
@@ -143,7 +143,7 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     }
     if (operation == "_speaker-turns" && argc == 4) return process_pcm(argv[3], false);
     if (operation == "_bilingual-preview" && argc == 4) return process_pcm(argv[3], true);
-    const bool run = operation == "run";
+    const bool run = operation == "run" || operation == "match";
     bool valid = argc >= 4, stream_progress = false;
     OutputFormat result_format = OutputFormat::Json;
     FileOptions options;

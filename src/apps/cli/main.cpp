@@ -58,6 +58,25 @@ namespace {
 static_assert(std::atomic<bool>::is_always_lock_free, "Signal cancellation requires a lock-free flag");
 std::atomic<bool> file_cancel_requested{false};
 
+int launch_library(int argc, char* argv[]) {
+    const auto resource = asr::runtime::model_resources() / "library_cli.py";
+    const auto binary = asr::runtime::executable_path();
+#ifdef _WIN32
+    std::vector<std::filesystem::path> args{"python", "-X", "utf8", "-E", "-s", "-B", resource, binary};
+    for (int i = 1; i < argc; ++i) args.push_back(std::filesystem::u8path(argv[i]));
+    return asr::windows::Process(args).wait().value();
+#else
+    std::vector<std::string> args{"python3", "-X", "utf8", "-E", "-s", "-B", resource.string(), binary.string()};
+    args.insert(args.end(), argv + 1, argv + argc);
+    std::vector<char*> command;
+    for (auto& arg : args) command.push_back(arg.data());
+    command.push_back(nullptr);
+    execvp("python3", command.data());
+    std::perror("Starting Python for local tasks");
+    return 1;
+#endif
+}
+
 int launch_agent(int argc, char* argv[], bool remote_cli = false) {
 #ifdef _WIN32
     const bool http = std::string_view(argv[1]) == "serve";
@@ -133,6 +152,11 @@ void print_help(const char* prog) {
 #endif
 #ifdef ASR_FILE_TASKS
             "  --qwen | --whisper             Choose an engine\n"
+            "  --save | --no-history          Keep a local task or export privately (default)\n"
+            "  --formats txt,srt,vtt,json     Write multiple formats from one run\n"
+            "  --scene meeting|interview|subtitles\n"
+            "  history | search QUERY | export last --srt | replay last --at 12:30\n"
+            "  batch FILE... [--recursive] [--watch] [--resume]\n"
             "  task run FILE                  Save a task. See task --help.\n"
             "  mcp install|status|remove      Manage Codex or Claude Code\n"
             "  mcp [JSON] [--audio FILE]      Start a local stdio server\n"
@@ -176,6 +200,11 @@ void print_help(const char* prog) {
                   "  --qwen | --whisper       Qwen3-ASR (Transformers) 或 Whisper\n"
 #endif
 #ifdef ASR_FILE_TASKS
+                  "  --save | --no-history      保存到任务库或仅导出文件（默认）\n"
+                  "  --formats txt,srt,vtt,json 一次转写，导出多种格式\n"
+                  "  --scene meeting|interview|subtitles  会议、访谈或字幕\n"
+                  "  history | search 关键词 | export last --srt | replay last --at 12:30\n"
+                  "  batch FILE... [--recursive] [--watch] [--resume]  批量转写\n"
                   "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp install|status|remove   管理 Codex 和 Claude Code 接入\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
@@ -421,21 +450,30 @@ int main(int argc, char* argv[]) try {
         return launch_agent(argc, argv);
     const char* server = std::getenv("ASR_SERVER");
     const auto first = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
+    bool library = first == "history" || first == "search" || first == "export" ||
+                   first == "replay" || first == "batch";
     bool remote = server && *server;
     for (int i = 1; i < argc; ++i) {
         const std::string_view option(argv[i]);
+        if (first != "task" && (option == "--save" || option == "--no-history" ||
+            option == "--formats" || option == "--scene")) library = true;
         if (option == "--server" || option.rfind("--server=", 0) == 0) remote = true;
         if (option == "-p" || option == "--prompt" || option == "-o" || option == "--output" ||
             option == "-l" || option == "--language" || option == "-f" || option == "--format") ++i;
     }
+    if (library && remote) {
+        std::fprintf(stderr, "Local history and batch commands require an unset ASR_SERVER and no --server.\n");
+        return 1;
+    }
     if (remote && first != "--prepare-models" && !first.empty() && first != "--version" && first != "-h" && first != "--help")
         return launch_agent(argc, argv, true);
+    if (library) return launch_library(argc, argv);
     const std::string_view subcommand = argc >= 3 ? argv[2] : "";
     const bool pcm_child = subcommand == "_live-pcm" || subcommand == "_speaker-turns" || subcommand == "_bilingual-preview";
     if (argc >= 2 && std::string_view(argv[1]) == "task" &&
         (subcommand == "run" || subcommand == "status" || subcommand == "cancel" ||
          subcommand == "result" || subcommand == "retry" || subcommand == "resume" ||
-         subcommand == "list" || subcommand == "discard-progress" || pcm_child ||
+         subcommand == "list" || subcommand == "catalog" || subcommand == "match" || subcommand == "discard-progress" || pcm_child ||
          !std::filesystem::is_regular_file(argv[1]))) {
         // Only the task controller polls this flag. The PCM child must exit
         // immediately on group cancellation, including while inside inference.
