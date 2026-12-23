@@ -109,6 +109,13 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 Select Codex, Claude Code, or Hermes. All three share one CLI. For a CLI-only install, download [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run `bash install.sh --cli-only`.
 
+With the **3.9.0 installer scripts**, you can also choose when to download models on the command line. These examples install the CLI and the Skills for both Codex and Claude Code.
+
+| Download models | Bash | Windows PowerShell |
+| --- | --- | --- |
+| During installation | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
+| On first transcription | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+
 Open a new terminal and run `asr-tool --version`. [Windows installation and upgrades](docs/05-usage/platforms.md#windows-安装和升级)
 
 Start a new session and replace the example path with your recording.

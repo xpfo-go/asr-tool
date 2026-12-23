@@ -108,6 +108,13 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 勾选 Codex、Claude Code 或 Hermes，多个客户端共用一份 CLI。单独安装 CLI 可下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh)，运行 `bash install.sh --cli-only`。
 
+使用 **3.9.0 的安装脚本**时，也可以直接指定下载方式。下面的命令会安装 CLI、Codex 和 Claude Code Skill。
+
+| 何时下载模型 | Bash | Windows PowerShell |
+| --- | --- | --- |
+| 安装时下载 | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
+| 首次转写时下载 | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+
 重开终端，运行 `asr-tool --version` 查看版本。[Windows 安装与升级](docs/05-usage/platforms.md#windows-安装和升级)
 
 新开一个会话，把示例中的路径换成自己的录音。
