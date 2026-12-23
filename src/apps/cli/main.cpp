@@ -145,6 +145,7 @@ void print_help(const char* prog) {
                   "  serve [JSON] [--audio FILE]  HTTP 上传与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
                   "  --server URL             上传到指定服务器转写（使用 ASR_TOKEN）\n"
+                  "  models migrate [--dry-run]  离线迁移旧版权重到 Hugging Face 缓存\n"
                   "  models plan portable     查看 Transformers 将使用的模型和设备\n"
                   "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
                   "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"

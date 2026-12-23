@@ -1,6 +1,10 @@
 # 当前进度
 
-[3.4.1 版本说明](../releases/v3.4.1.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+[3.4.2 版本说明](../releases/v3.4.2.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+
+## 3.4.2
+
+[模型缓存](../05-usage/cli.md#迁移旧版权重)支持离线迁移。安装器分别列出 Hugging Face 和其他来源的缓存目录。Skill 安装和更新时只拉取指定版本的标签。
 
 ## 3.4.1
 

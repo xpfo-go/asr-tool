@@ -108,7 +108,7 @@ binary_release_marker() {
   printf '%s\n' "$(binary_install_dir)/.asr-tool-release"
 }
 
-model_cache_dir() {
+cache_root_dir() {
   local cache_root
   cache_root="${XDG_CACHE_HOME:-}"
   if [[ -z "$cache_root" ]]; then
@@ -118,7 +118,17 @@ model_cache_dir() {
       cache_root="$HOME/.cache"
     fi
   fi
-  printf '%s\n' "${cache_root%/}/asr-tool/models"
+  printf '%s\n' "${cache_root%/}"
+}
+
+model_cache_dir() {
+  printf '%s/asr-tool/models\n' "$(cache_root_dir)"
+}
+
+hub_cache_dir() {
+  local hf_home
+  hf_home="${HF_HOME:-$(cache_root_dir)/huggingface}"
+  printf '%s\n' "${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-${hf_home%/}/hub}}"
 }
 
 choose_shell_rc_file() {
@@ -444,6 +454,12 @@ backup_legacy_skill_dir() {
   printf '%s\n' "$backup_dir"
 }
 
+fetch_skill_release() {
+  local ref="refs/tags/$2"
+  git -C "$1" fetch --depth=1 --no-tags origin "$ref:$ref"
+  git -C "$1" checkout --quiet --detach "$ref^{commit}"
+}
+
 install_or_update_skill() {
   local label root_dir release_tag skill_dir current_tag backup_dir
   label="$1"
@@ -466,8 +482,15 @@ install_or_update_skill() {
 
   if [[ ! -d "$skill_dir" ]]; then
     log "Installing ${label} Skill into $skill_dir"
-    git -c advice.detachedHead=false clone --depth 1 --branch "$release_tag" --single-branch \
-      "$REPO_URL" "$skill_dir"
+    mkdir -p "$root_dir"
+    (
+      stage="$(mktemp -d "$root_dir/.asr-install.XXXXXX")"
+      trap 'rm -rf "$stage"' EXIT
+      git init -q "$stage"
+      git -C "$stage" remote add origin "$REPO_URL"
+      fetch_skill_release "$stage" "$release_tag"
+      mv "$stage" "$skill_dir"
+    )
     return
   fi
 
@@ -479,9 +502,7 @@ install_or_update_skill() {
   fi
 
   log "Updating ${label} Skill to ${release_tag}"
-  git -C "$skill_dir" fetch --force --tags origin
-  git -c advice.detachedHead=false -C "$skill_dir" checkout --force "$release_tag"
-  git -C "$skill_dir" reset --hard "$release_tag"
+  fetch_skill_release "$skill_dir" "$release_tag"
 }
 
 download_file() {
@@ -806,8 +827,9 @@ main() {
   printf '\nInstall complete.\n'
   printf '  Skills installed: %d\n' "${#targets[@]}"
   printf '  Shared binary: %s\n' "$(binary_install_dir)/asr-tool"
-  printf '  Local model store: %s\n' "$(model_cache_dir)"
-  printf '  Run asr-tool models path to see the Hub cache. Missing models download on first use.\n'
+  printf '  Hugging Face Hub: %s\n' "$(hub_cache_dir)"
+  printf '  Other sources and legacy models: %s\n' "$(model_cache_dir)"
+  printf '  Missing models download on first use. Preview offline import with asr-tool models migrate --dry-run.\n'
   printf 'Open a new terminal or source your shell rc file if the PATH change is not visible yet.\n'
 }
 

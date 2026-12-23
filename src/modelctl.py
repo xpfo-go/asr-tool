@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from adapters.model_sources.cache import cache_home, hub_cache, inventory, locked, lookup, offline, resolve
+from adapters.model_sources.migration import migrate
 from domains.models.catalog import LOCATIONS, MODELS, PROFILES, required
 
 ROOT = Path(__file__).resolve().parent
@@ -144,7 +145,6 @@ def inspect_installation(profiles, keys, *, doctor):
 
 
 def _install_models(cache, view, keys):
-    (cache / "models").mkdir(parents=True, exist_ok=True)
     for key in keys:
         model = MODELS[key]
         # A new multi-GB download must not block a different, cached recognizer.
@@ -166,13 +166,13 @@ def _install_models(cache, view, keys):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["list", "status", "verify", "path", "clean", "download", "ensure",
-                                            "doctor", "plan", "repair"])
+                                            "doctor", "plan", "repair", "migrate"])
     parser.add_argument("profiles", nargs="*")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_intermixed_args()
-    if args.dry_run and args.action not in {"clean", "download", "ensure", "repair", "plan"}:
-        parser.error("--dry-run requires clean, download, ensure, repair or plan")
+    if args.dry_run and args.action not in {"clean", "download", "ensure", "repair", "plan", "migrate"}:
+        parser.error("--dry-run requires clean, download, ensure, repair, plan or migrate")
     if args.offline:
         os.environ["ASR_OFFLINE"] = "1"
     cache = cache_home() / "asr-tool"
@@ -184,11 +184,18 @@ def main():
         if not args.dry_run:
             parser.error("Shared weights are protected. Use clean --dry-run for an inventory.")
         for path in sorted((cache / "models").glob("*/*")):
-            if path.is_file():
+            if path.is_file() and not path.is_symlink():
                 print(path.stat().st_size, path)
         return
     if args.action == "list":
         print(json.dumps(PROFILES, indent=2))
+        return
+    if args.action == "migrate":
+        keys = required(args.profiles or list(MODELS))
+        report = migrate({key: MODELS[key] for key in keys}, dry_run=args.dry_run)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report["errors"]:
+            raise SystemExit(3)
         return
     profiles = args.profiles or ["basic"]
     if args.action == "doctor" and not args.profiles:
