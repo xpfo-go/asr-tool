@@ -17,6 +17,8 @@ and [Chinese to English](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) unde
 
 | Component | Version/model | License | Source |
 |---|---|---|---|
+| MCP Python SDK | 1.26.0 | MIT | https://github.com/modelcontextprotocol/python-sdk |
+| websockets | 15.0.1 | BSD-3-Clause | https://github.com/python-websockets/websockets |
 | whisper.cpp / ggml | v1.8.3 | MIT | https://github.com/ggml-org/whisper.cpp |
 | sherpa-onnx | v1.13.8 | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime | v1.28.2 | MIT | https://github.com/microsoft/onnxruntime |
@@ -41,6 +43,12 @@ the model directory. Voice embeddings are computed locally and are not saved.
 Full license texts, copyrights, and ONNX Runtime's dependency notices are in
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). CMake installs that file next
 to the executable. All CLI archives include it. Both Mac apps carry a copy in Resources.
+
+## Remote transcription
+
+The CLI uses uv to install the MCP Python SDK and websockets on first use of the remote client or service.
+HTTPX, Starlette, Uvicorn and python-multipart are installed with the SDK.
+The CLI and desktop archives contain the launch scripts. The Docker image also includes the Python environment and its license files.
 
 ## Saved file tasks
 

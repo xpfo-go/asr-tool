@@ -1,0 +1,93 @@
+"""Isolate an HTTP/MCP application, jobs and upload directory per access token."""
+
+import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
+import hashlib
+from hmac import compare_digest
+import os
+import re
+from pathlib import Path
+import time
+
+from starlette.applications import Starlette
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.responses import JSONResponse
+
+from adapters.remote.storage import Limits, Uploads, acquire_store, private
+from .hosted_tasks import HostedTasks
+from .http_api import create_app
+
+
+def default_root():
+    from modelctl import development_root
+    if root := development_root():
+        return root / "build/user-data/uploads"
+    base = os.getenv("XDG_DATA_HOME") or os.getenv("LOCALAPPDATA") or Path.home() / ".local/share"
+    return Path(base) / "asr-tool/uploads"
+
+
+def hosted_app(args, token, build):
+    tokens = [token, *os.environ.pop("ASR_EXTRA_TOKENS", "").split()]
+    if len(set(tokens)) != len(tokens) or any(
+            not t.isascii() or not t.isprintable() or " " in t or len(t) < 32 for t in tokens):
+        raise ValueError("Provide distinct access tokens of at least 32 printable ASCII characters.")
+    root = private(args.uploads or default_root())
+    lease = acquire_store(root)
+    slot = asyncio.Lock()
+    limits = Limits(args.max_upload_mib * 1024**2, args.quota_mib * 1024**2, args.ttl, args.queue_limit)
+    apps = {}
+    active = set()
+    for value in tokens:
+        folder = root / hashlib.sha256(value.encode()).hexdigest()
+        active.add(folder.name)
+        tasks = HostedTasks(args.asr.resolve(), folder, limits, slot)
+        server = build(args, [], tasks, {}, None)
+        apps[b"Bearer " + value.encode()] = create_app(server, tasks, None, True, False)
+
+    async def retired():
+        # A rotated key no longer authenticates, but its files still need to expire.
+        while True:
+            for folder in root.iterdir():
+                if folder.name in active or not re.fullmatch("[a-f0-9]{64}", folder.name):
+                    continue
+                uploads = Uploads(folder, limits)
+                for key, item in list(uploads.items.items()):
+                    if item["updated"] < time.time() - limits.ttl:
+                        await asyncio.to_thread(uploads.remove, key)
+            await asyncio.sleep(min(limits.ttl, 60))
+
+    @asynccontextmanager
+    async def lifespan(_):
+        async with AsyncExitStack() as stack:
+            stack.enter_context(lease)
+            for app in apps.values():
+                await stack.enter_async_context(app.router.lifespan_context(app))
+            cleaner = asyncio.create_task(retired())
+            try:
+                yield
+            finally:
+                cleaner.cancel()
+                await asyncio.gather(cleaner, return_exceptions=True)
+
+    lifecycle = Starlette(lifespan=lifespan)
+
+    async def dispatch(scope, receive, send):
+        if scope["type"] == "lifespan":
+            return await lifecycle(scope, receive, send)
+        auth = Headers(scope=scope).getlist("authorization")
+        if len(auth) == 1:
+            for expected, app in apps.items():
+                if compare_digest(expected, auth[0].encode("latin1")):
+                    if scope["type"] == "websocket":
+                        from .live_server import session
+                        return await session(scope, receive, send, args.asr, slot)
+                    async def no_store(message):
+                        if message["type"] == "http.response.start":
+                            MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+                        await send(message)
+                    return await app(scope, receive, no_store)
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        response = JSONResponse({"error": "Bearer token required"}, 401, headers={"WWW-Authenticate": "Bearer"})
+        return await response(scope, receive, send)
+    return dispatch

@@ -1,6 +1,6 @@
 # Windows 和 Linux
 
-[3.3.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.3.0) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
+[3.4.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.0) · [命令行](cli.md) · [Agent 接入](agents.md) · [HTTP API](http.md)
 
 ## 各平台支持范围
 
@@ -62,25 +62,28 @@ asr-tool serve --audio "$audio"
 
 ## Docker 部署
 
-在仓库根目录构建。容器以普通用户运行，只读挂载录音目录。命名卷分别保存模型缓存、运行环境和任务。镜像不含模型。收件目录中的新录音也会对持有令牌的客户端开放。
+在仓库根目录构建 3.4.0 服务。容器以普通用户运行，默认接收上传，不需要映射录音目录。命名卷 `asr-cache` 保存模型和运行环境，`asr-data` 保存上传内容和任务。镜像不含模型。
 
 ```bash
 docker build -f tools/deployment/Dockerfile -t asr-tool:local .
-mkdir -p datasets/inbox
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
 docker run --rm --name asr-local -p 127.0.0.1:8765:8765 \
-  -e ASR_HTTP_TOKEN -v "$PWD/datasets/inbox:/inbox:ro" \
+  -e ASR_HTTP_TOKEN \
   -v asr-cache:/cache -v asr-data:/data asr-tool:local
 ```
 
 使用 NVIDIA Container Toolkit 时，在 `docker run` 的镜像名之前加 `--gpus all`。要单独验证 CPU，加入 `-e ASR_QWEN_DEVICE=cpu`。容器内的 HTTP 服务监听所有网卡，示例只向宿主机回环地址发布端口。请使用可信的容器网络。
 
-在另一终端检查选型，或用同一个令牌[提交录音](http.md#从请求到结果)。
+在另一终端检查选型，或设置 `ASR_TOKEN` 后[上传录音](http.md#上传文件)。
 
 ```bash
 docker exec asr-local asr-tool models plan portable
-docker exec asr-local asr-tool task list
+ASR_SERVER=http://127.0.0.1:8765 asr-tool task list
 ```
+
+想共享已有的服务器目录时，在镜像名前加 `-v "$PWD/datasets/inbox:/inbox:ro"`，镜像名后加 `serve --inbox /inbox`。该模式会关闭上传。
+
+[镜像构建工作流](../../.github/workflows/container.yml)按需构建 Linux x86-64 和 ARM64 镜像，手动勾选 `publish` 才推送到 GHCR。标签为 `sha-` 加完整提交号。
 
 ## Windows 听写预览
 
@@ -98,6 +101,14 @@ $asr = Join-Path $bin 'asr-tool.exe'
 ```
 
 托盘程序启动时加载 X-ASR。把光标放进标准 Windows 文本框，按 Ctrl + Alt + 空格开始听写，再按一次定稿。右键托盘图标可以关闭自动写入。密码框、只读框、已有选区、焦点或光标变化时只保留预览。浏览器和自绘编辑器可从小窗选中复制。关闭小窗会停止采音，退出托盘程序会释放模型。
+
+### PowerShell 远程转写
+
+先在工作站启动[上传服务](http.md#上传文件)，将访问令牌放在客户端环境变量 `ASR_TOKEN` 中。以下命令使用已建立的 SSH 隧道，录音保存在 Windows 电脑上。
+
+```powershell
+& $asr .\meeting.mp4 --server http://127.0.0.1:8765 -o .\meeting.srt
+```
 
 ### PowerShell 接入 Agent
 

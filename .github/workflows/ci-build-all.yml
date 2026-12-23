@@ -106,6 +106,9 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then cli="$build_dir/Release/asr-tool.exe"; fi
           "$cli" mcp --help
           python tests/integration/agent_transports.py "$cli"
+          if [[ "$RUNNER_OS" != "Windows" ]]; then
+            python tests/integration/remote_transcription.py "$cli"
+          fi
       - name: Run macOS desktop tests
         if: runner.os == 'macOS'
         run: swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release --jobs 4

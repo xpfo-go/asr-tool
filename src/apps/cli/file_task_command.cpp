@@ -4,6 +4,11 @@
 #include "src/domains/models/model_manager.hpp"
 #include "src/adapters/recognition/zipformer/streaming.hpp"
 
+#include "src/domains/models/x_asr_model.hpp"
+#include "src/domains/transcripts/output.hpp"
+#include <atomic>
+#include <chrono>
+#include <mutex>
 #include <whisper.h>
 #ifdef _WIN32
 #include <io.h>
@@ -21,6 +26,42 @@
 
 namespace asr::tasks {
 namespace {
+
+// Raw PCM from an authenticated streaming session. No device or audio file is opened here.
+int stream_pcm() {
+    if (!prepare_profile("x-asr")) return 3;
+    StreamingModel model(x_asr_directory(), "", StreamingModelKind::XAsr480);
+    std::mutex writer;
+    uint64_t count = 0;
+    std::atomic<int64_t> received{0};
+    const auto epoch = std::chrono::steady_clock::now();
+    auto emit = [&](LiveEvent event) {
+        std::lock_guard<std::mutex> guard(writer);
+        count = std::max(count, event.utterance_id);
+        event.received_samples = received.load();
+        event.emitted_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch).count();
+        write_live_event(std::cout, event);
+        std::cout.flush();
+    };
+    LiveReviewQueue queue([](const auto&) { return LiveReviewResult{"", false, "streaming_final"}; }, emit);
+    StreamingTranscriber stream(model, queue, emit, PreviewLevel::Original, EndpointMode::ContinuousBilingual);
+    std::cout << R"({"type":"run_start","mode":"remote","sample_rate":16000,"stream_model":")"
+              << X_ASR_STREAM_MODEL << "\"}" << std::endl;
+    int16_t block[1600];
+    float samples[1600];
+    while (std::cin.read(reinterpret_cast<char*>(block), sizeof(block)) || std::cin.gcount()) {
+        if (std::cin.gcount() % 2) return 1;
+        const auto n = static_cast<size_t>(std::cin.gcount()) / 2;
+        for (size_t i = 0; i < n; ++i) samples[i] = block[i] / 32768.0f;
+        received += n;
+        stream.push(samples, n);
+    }
+    if (!std::cin.eof() || std::cin.bad()) return 4;
+    stream.finish();
+    queue.finish();
+    write_live_end(std::cout, received.load(), queue.pending_samples(), count, LiveRunOutcome::Completed);
+    return std::cout.flush() ? 0 : 4;
+}
 
 // Private child of the network-denied MLX worker. Read the very same mono
 // PCM used by the aligner rather than decoding the recording a second time.
@@ -87,9 +128,10 @@ int run_file_task_command(int argc, char* argv[], SourceFingerprint fingerprint,
     if (operation == "list" && argc == 3)
         return run_file_task(operation, "", {}, false, OutputFormat::Json, fingerprint, cancelled);
 #ifdef _WIN32
-    if (operation == "_speaker-vectors" || operation == "_speaker-turns" || operation == "_bilingual-preview")
+    if (operation == "_live-pcm" || operation == "_speaker-vectors" || operation == "_speaker-turns" || operation == "_bilingual-preview")
         _setmode(_fileno(stdin), _O_BINARY);
 #endif
+    if (operation == "_live-pcm" && argc == 3) return stream_pcm();
     if (operation == "_speaker-vectors" && argc == 4) {
         const std::string_view arg(argv[3]);
         size_t count = 0;

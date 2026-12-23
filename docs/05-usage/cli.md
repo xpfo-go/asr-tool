@@ -2,9 +2,24 @@
 
 [macOS 操作](macOS.md) · [模型](#模型) · [Agent](#agent-访问) · [实时转写](#实时转写) · [实时翻译](#实验性实时翻译)
 
+## 在服务器上转写
+
+3.4.0 需要 uv。[配置服务器和访问令牌](http.md)后，在客户端运行以下命令。`--server` 只影响一次调用，设置 `ASR_SERVER` 后，当前环境里的文件、任务、实时转写和 stdio MCP 都会使用该服务器。`unset ASR_SERVER` 恢复本机处理。
+
+```bash
+asr-tool meeting.mp4 --server https://asr.example.com -o meeting.srt
+export ASR_SERVER=https://asr.example.com
+asr-tool task run meeting.mp4 --progress
+asr-tool task list
+asr-tool task result TASK_ID -f json -o meeting.json
+unset ASR_SERVER
+```
+
+远程直转也会创建任务。断线后用同一令牌查询，避免重复提交。文件上传中断可重跑原命令续传。远程输入还支持带音视频扩展名的 HTTPS 对象地址，客户端先下载到临时目录，再上传给转写服务，结束后删除临时副本。签名链接放在命令参数里可能出现在进程列表中。
+
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.3.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.4.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build

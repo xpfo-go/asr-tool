@@ -1,10 +1,74 @@
-# 通过 HTTP 使用本机转写
+# HTTP 转写服务
 
-[快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [模型与缓存](cli.md#模型)
+[快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
 
-在 macOS、Windows 或 Linux 上运行转写服务，脚本通过 JSON API 调用，Codex 和 Claude Code 通过 Streamable HTTP MCP 调用。服务持有录音授权，任务按需启动推理。适合个人自动化和同一用户的多个客户端。
+录音在笔记本上，模型在工作站上。用 3.4.0 启动上传服务，就能在笔记本上取回稿件、字幕或段落原音。工作站安装 uv 和 FFmpeg。客户端可以只用 curl，使用 CLI 或 MCP 时再装 asr-tool 和 uv。
 
-## 启动
+## 上传文件
+
+在工作站上设置随机令牌并启动服务。示例用前台进程，按 Ctrl-C 停止。令牌至少 32 位，使用不含空格的可打印 ASCII 字符。通过密码管理器等安全渠道把同一个值交给客户端。
+
+```bash
+export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
+asr-tool serve
+```
+
+在客户端[建立 SSH 隧道](#从另一台电脑访问)，在另一终端设置 `ASR_TOKEN`，将示例中的文件名换成自己的。已有 HTTPS 反向代理时，将 `base` 换成服务的 HTTPS 地址，允许 PATCH、WebSocket 和足够长的请求超时。
+
+```bash
+base=http://127.0.0.1:8765
+asr-tool meeting.mp4 --server "$base" -o meeting.srt
+```
+
+只想拿到文字，可直接发一次请求。这个接口兼容 OpenAI 音频转写的常用参数。
+
+```bash
+curl -fsS -H "Authorization: Bearer $ASR_TOKEN" \
+  -F file=@meeting.mp4 -F model=auto -F response_format=json \
+  "$base/v1/audio/transcriptions"
+```
+
+返回 `{"text":"…"}`，响应头 `X-Task-Id` 和 `X-Recording-Id` 可用于下载或删除。`model` 支持 `auto`、`qwen` 和 `whisper-1`（也可写 `whisper`），`response_format` 支持 `json`、`text`、`verbose_json`、`srt` 和 `vtt`。英文录音加 `-F language=en`。`prompt` 用于 Whisper，`temperature` 只接受 0。
+
+## 分片续传与异步任务
+
+长录音建议用 `asr-tool task run meeting.mp4 --server "$base" --progress`。CLI 每次最多传 4 MiB，重跑时根据文件摘要从已收字节继续。自行接入的客户端可以按下面的顺序调用，每个请求都带 `Authorization: Bearer $ASR_TOKEN`。
+
+| 请求 | 请求内容和响应 |
+| --- | --- |
+| `GET /v1/limits` | 单文件字节上限、每个令牌的总字节数、保留秒数和任务上限 |
+| `POST /v1/uploads` | JSON 包含 `name`、`size`（字节）和可选的 `sha256`（小写十六进制）。返回 `recording_id`、`offset` 和 `ready`。服务器只取扩展名 |
+| `GET /v1/uploads/{id}` | 查询偏移量。连接中断后从 `offset` 指向的字节继续上传 |
+| `PATCH /v1/uploads/{id}` | 请求头 `Upload-Offset` 填当前偏移量，请求体为二进制文件片段。最后一段校验摘要和音轨，通过后 `ready` 为真 |
+| `POST /v1/tasks` | `{"recording_id":"…","mode":"qwen"}`，返回任务 `id`。可提供 `Idempotency-Key` 防止重复提交 |
+| `GET /v1/tasks` | 列出当前令牌下的任务。按下文的[接口](#接口)查询、取消、重试、搜索和回听 |
+| `GET /v1/tasks/{id}/download?format=json` | 成功后取回完整原稿。也可选 `txt`、`srt`、`vtt` |
+| `DELETE /v1/uploads/{id}` | 删除这份上传及其所有任务和结果。先取消仍在运行或排队的任务 |
+
+偏移冲突返回 409，超出单文件上限返回 413，无法读取音轨返回 415，摘要不一致返回 422 并归零，存储空间不足返回 507。
+
+### 存储与排队
+
+`asr-tool serve` 默认接收上传。`--uploads` 可指定专用目录，Unix 下已有目录须归当前用户所有且权限为 0700。开发构建默认使用 `build/user-data/uploads`。每个目录只启动一个服务进程。`ASR_EXTRA_TOKENS` 可指定空格分隔的其他令牌。每个令牌有独立的录音、任务和配额，共享一个推理位置。相同令牌的客户端可访问和删除彼此的任务。
+
+默认单文件 2048 MiB，每个令牌可存 8192 MiB 音频，同时运行和排队最多 32 项。可用 `--max-upload-mib`、`--quota-mib`、`--queue-limit` 修改。给临时文件、识别中间结果和模型另留空间。
+
+上传和任务结束后默认保留 24 小时，`--ttl` 以秒计。服务启动时和运行期间定期清理，活动任务保留。使用同一目录和令牌重启可以继续取稿，中断任务可以重试。已撤销令牌的内容也按期清理。
+
+### 实时转写
+
+`asr-tool --live --server "$base"` 在客户端通过 FFmpeg 采音，Windows 另传 `--input-device` 指定 DirectShow 麦克风。也可回放文件。
+
+```bash
+ffmpeg -v error -i meeting.mp4 -ac 1 -ar 16000 -f s16le - | \
+  asr-tool --live --pcm-stdin --server "$base"
+```
+
+连接 `/v1/audio/stream` 时使用同一 Bearer 令牌。收到 `run_start` 后发送 16 kHz、单声道、有符号 16 位小端 PCM 二进制帧，每帧最多 64 KiB。最后发文本 `end`。服务端用 X-ASR 返回 JSON 事件，按 `utterance_id` 更新临时结果，收到 `final` 后定稿，以 `run_end` 结束。实时连接不创建文件任务。推理忙时返回 WebSocket 1013，30 秒没有新帧或连续使用 4 小时会断开。
+
+## 共享服务器上已有的录音
+
+3.3.0 和 3.4.0 都支持以下用法。指定 `--audio`、`--inbox`、`--task` 或已有稿件时，服务只开放授权内容，关闭上传和实时流。
 
 Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。在 Apple Silicon Mac 上按[构建说明](../04-testing/development.md)运行 `tools/dev build`，Linux 按[服务构建说明](platforms.md#linux-服务)设置 PATH 并跳过下面第一行。准备好 uv、FFmpeg 和一份中文录音。下面在同一个终端启动、调用和停止服务，替换示例文件名即可。
 
@@ -17,7 +81,7 @@ asr_pid=$!
 
 看到 Uvicorn 启动提示后再发请求。使用已有令牌时，至少需要 32 个无空格的可打印 ASCII 字符。客户端和服务要使用同一个值。需要轮换时停止进程，用新令牌重启。不要把令牌写进项目配置、截图或聊天记录。
 
-每个服务实例有一组授权，持有令牌的客户端共享这组文件、任务和操作权限。需要不同权限时，分别使用不同端口和令牌启动。只读服务可以传 `--read-only "$PWD/datasets/meeting.json"`。
+这种模式下，每个服务实例有一组授权，持有令牌的客户端共享这组文件、任务和操作权限。需要不同权限时，分别使用不同端口和令牌启动。只读服务可以传 `--read-only "$PWD/datasets/meeting.json"`。
 
 ## 从请求到结果
 
@@ -54,7 +118,7 @@ asr_request "$base/v1/tasks/$task_id/audio?recording_id=1&paragraph_id=0" -o fir
 
 结果按段落分页。每页最多 20 段。若返回的 `next_paragraph` 为 20，下一次请求加 `?start=20`。搜索时翻页保留相同的 `query`。要导出完整 JSON，在服务所在主机的同一任务库执行 `asr-tool task result "$task_id"`。
 
-提交或重试时建议用 `Idempotency-Key`。响应丢失时用原键重发相同请求，服务返回已有任务的最新状态。换录音、换参数或主动发起下一次重试时请换键。每个服务进程和它的 MCP 客户端共用最近 1024 个成功提交的键，重启后失效。键长 1 到 128 个字符，可用英文字母、数字和 `._:-`。重启后先用 `asr-tool task list` 查找已有任务。
+提交或重试时建议用 `Idempotency-Key`。响应丢失时用原键重发相同请求，服务返回已有任务的最新状态。换录音、换参数或主动发起下一次重试时请换键。共享已有录音时，服务进程和它的 MCP 客户端共用最近 1024 个成功提交的键，重启后失效。键长 1 到 128 个字符，可用英文字母、数字和 `._:-`。重启后先用 `asr-tool task list` 查找已有任务。
 
 ## 接口
 
@@ -76,7 +140,7 @@ asr_request "$base/v1/tasks/$task_id/audio?recording_id=1&paragraph_id=0" -o fir
 
 提交请求必填字符串 `recording_id`。三端都支持 `qwen`、`native` 和 `native-meeting`，分别用于 Qwen 原稿、Whisper 原稿和 Whisper 多人会议。省略 `mode` 时沿用本机 CLI 的选型。Apple Silicon 还支持 `qwen-meeting`。`language` 可选 `zh`、`en`、`auto`，普通 Qwen 原稿还可选 `zh-en`。Qwen 默认中文，原生 Whisper 默认自动识别。Apple Silicon 上 Qwen 的 `check_facts: true` 会增加一次 Whisper 复核。中文会议可同时提交 `{"recording_id":"1","mode":"qwen-meeting","check_facts":true,"check_speakers":true}`，用 OpenMOSS 核对说话人。先检查 `warnings`，再按 `speaker_check_paragraph_ids` 和 `fact_paragraph_ids` 查找待核听段落。
 
-同一任务库同时执行一个转写任务。令牌无效返回 401，未开放的接口或未知任务 ID 返回 404，参数格式错误返回 400，任务忙或结果尚未就绪等工具错误返回 409。提交 JSON 上限为 4 KiB。服务重启后，已有任务需用 `--task TASK_ID` 重新授权。
+同一任务库同时执行一个转写任务。令牌无效返回 401，未开放的接口或未知任务 ID 返回 404，参数格式错误返回 400，任务忙或结果尚未就绪等工具错误返回 409。提交 JSON 上限为 4 KiB。共享已有录音的服务重启后，已有任务需用 `--task TASK_ID` 重新授权。
 
 ## 从 Agent 连接
 
@@ -92,13 +156,13 @@ claude mcp add --scope local --transport http asr-http http://127.0.0.1:8765/mcp
 
 ## 从另一台电脑访问
 
-服务只绑定 `127.0.0.1`。有 SSH 访问权限时，在客户端建立隧道，把 `user@mac-host` 换成运行服务的账号和主机名。
+默认监听 `127.0.0.1`。有 SSH 访问权限时，在客户端建立隧道，把 `user@mac-host` 换成运行服务的账号和主机名。
 
 ```bash
 ssh -N -L 8765:127.0.0.1:8765 user@mac-host
 ```
 
-保持隧道运行。在客户端另一个终端设置与服务器相同的令牌，沿用上面的请求地址。识别读取服务器上的文件，HTTP 接口不接收录音上传。如果客户端已有本地服务占用 8765，可将隧道的第一个端口改为 8766，并相应调整客户端地址。
+保持隧道运行。在客户端另一个终端设置与服务器相同的令牌，沿用上面的请求地址。上传模式下，客户端可直接提交本机音视频。共享已有录音时，客户端通过服务器给出的 ID 选择文件。如果客户端已有本地服务占用 8765，可将隧道的第一个端口改为 8766，并相应调整客户端地址。
 
 ## 停止
 

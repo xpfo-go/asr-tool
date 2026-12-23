@@ -22,7 +22,7 @@ COPY --from=builder /opt/asr /opt/asr
 ENV PATH="/opt/asr/bin:${PATH}" ASR_TASK_DIRECTORY=/data/tasks XDG_CACHE_HOME=/cache \
     ASR_CONTAINER_BIND=1 NVIDIA_DRIVER_CAPABILITIES=compute,utility
 USER ubuntu
-RUN asr-tool models list > /dev/null && asr-tool hardware
+RUN mkdir -p /cache/asr-tool && asr-tool models list > /dev/null && asr-tool hardware && asr-tool serve --help > /dev/null
 EXPOSE 8765
 ENTRYPOINT ["asr-tool"]
-CMD ["serve", "--inbox", "/inbox"]
+CMD ["serve", "--uploads", "/data/uploads"]

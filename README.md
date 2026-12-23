@@ -20,7 +20,7 @@ asr-tool 可以把手机录音、会议录音和视频里的语音转成文字�
 
 在 macOS、Windows 和 Linux 上，命令行、MCP 和 HTTP 可以访问同一份转写任务。比如你在终端转写了一场会议，之后可以让 Agent 搜索“预算”，列出原文和时间戳。查已有的稿件不用再跑一次识别。
 
-识别在运行 asr-tool 的设备上完成。命令行、桌面应用和服务共用[模型缓存](docs/05-usage/cli.md#模型)，已有的 Hugging Face 权重可以直接复用。首次使用时自动下载缺少的模型。通过 Agent 查询时，客户端会收到请求的文字或音频片段。[Agent 能访问哪些内容](docs/05-usage/agents.md)
+默认在本机识别。你也可以把录音交给[自己的服务器](docs/05-usage/http.md)处理，客户端无需安装语音模型。命令行、桌面应用和服务共用[模型缓存](docs/05-usage/cli.md#模型)，已有的 Hugging Face 权重可以直接复用。首次使用时自动下载缺少的模型。通过 Agent 查询时，客户端会收到请求的文字或音频片段。[Agent 能访问哪些内容](docs/05-usage/agents.md)
 
 ## 功能
 
@@ -33,7 +33,7 @@ asr-tool 可以把手机录音、会议录音和视频里的语音转成文字�
 
 ## 平台与硬件
 
-[3.3.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.3.0) · [版本说明](docs/releases/v3.3.0.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
+[3.4.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.0) · [版本说明](docs/releases/v3.4.0.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
 
 | 平台 | 文件转写 | 桌面应用 | CLI、Skill、MCP 和 HTTP |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ Windows 和 Linux 会根据可用内存和显存选择 Qwen3-ASR 1.7B 或 0.6B�
 
 ## 快速开始
 
-[Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-http-服务) · [macOS App](#5-macos-app)
+[Skill](#1-安装-skill) · [MCP](#2-让-agent-通过-mcp-调用) · [CLI](#3-本机-cli) · [HTTP](#4-在另一台电脑上转写) · [macOS App](#5-macos-app)
 
 ### 1. 安装 Skill
 
@@ -127,32 +127,34 @@ asr-tool task result TASK_ID > datasets/meeting.json
 
 任务中断后，用 `asr-tool task list` 找到编号，运行 `asr-tool task resume TASK_ID --progress` 重试。Mac 上的中文会议可以加 `--meeting --review` 复核发言人和关键数字。[CLI 参数和模型准备](docs/05-usage/cli.md)
 
-### 4. HTTP 服务
+### 4. 在另一台电脑上转写
 
-在录音所在的电脑上启动服务，授权它读取一份录音。服务默认只监听本机，`/v1` 提供 JSON API，`/mcp` 提供 Streamable HTTP MCP。
+例如，录音在笔记本上，模型跑在 Linux 工作站。两端都安装 asr-tool 3.4.0 和 uv，工作站还需要 FFmpeg。先在工作站设置随机令牌并启动服务。
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
-asr-tool serve --audio "$PWD/datasets/会议.m4a" &
-asr_pid=$!
+asr-tool serve
 ```
 
-等服务启动后，在同一个终端列出录音并提交转写任务。
+服务默认监听 `127.0.0.1:8765`。在笔记本上打开 [SSH 隧道](docs/05-usage/http.md#从另一台电脑访问)，将工作站的令牌安全地传给客户端环境变量 `ASR_TOKEN`。然后选一种方式使用。Codex 还需要[配置令牌环境变量](docs/05-usage/agents.md#录音在客户端模型在服务器)。
 
 ```bash
-base=http://127.0.0.1:8765
-curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" "$base/v1/recordings"
-curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"recording_id":"1"}' "$base/v1/tasks"
+# 把字幕存到笔记本
+asr-tool meeting.mp4 --server http://127.0.0.1:8765 -o meeting.srt
+
+# 让 Agent 从笔记本选择已授权的录音
+codex mcp add asr-remote -- asr-tool mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
+
+# 直接通过 HTTP 上传并取回文字
+curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
+  -F model=auto http://127.0.0.1:8765/v1/audio/transcriptions
 ```
 
-第二次请求会返回任务编号。服务可以一直运行，模型在转写时加载，任务进程退出后释放。等任务完成后，用 `kill "$asr_pid"` 停止服务。
-
-[查询进度和下载结果](docs/05-usage/http.md) · [从 Windows 等其他电脑连接](docs/05-usage/http.md#从另一台电脑访问)
+[注册远程转写 MCP](docs/05-usage/agents.md#录音在客户端模型在服务器) · [部署、续传与删除](docs/05-usage/http.md) · [Docker](docs/05-usage/platforms.md#docker-部署)
 
 ### 5. macOS App
 
-[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.3.0/asr-desktop-macos-arm64.zip)，需要 Apple Silicon 和 macOS 15 或更高版本。解压后有两个应用。
+[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.0/asr-desktop-macos-arm64.zip)，需要 Apple Silicon 和 macOS 15 或更高版本。解压后有两个应用。
 
 - `ASR 文件转写.app` 用于导入录音和视频。点击段落时间戳可以回听原音。按 ⇧⌘G 粘贴 Agent 返回的 `稿件ID#段落编号`，可以直接跳到对应段落。
 - `ASR Dictation.app` 在菜单栏运行。授权麦克风和辅助功能后，按住右 Option 说话。听写时 Zipformer 先显示文字，句末再由 Whisper 复核。退出应用会释放听写模型。
@@ -165,7 +167,7 @@ curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" -H 'Content-Type: applicati
 
 ```bash
 tools/dev package
-open "build/releases/v3.3.0/ASR 文件转写.app"
+open "build/releases/v3.4.0/ASR 文件转写.app"
 ```
 
 ## Benchmark

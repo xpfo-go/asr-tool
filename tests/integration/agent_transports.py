@@ -19,12 +19,12 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 @asynccontextmanager
-async def http_service(binary, env, *args):
+async def http_service(binary, env, *args, token=None):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    token = secrets.token_hex(32)
+    token = token or secrets.token_hex(32)
     process = await asyncio.create_subprocess_exec(
         binary, "serve", "--port", str(port), *args, env=dict(env, ASR_HTTP_TOKEN=token))
     try:

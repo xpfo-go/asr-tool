@@ -10,11 +10,11 @@ Transcribe recordings and videos locally. Export text or subtitles, dictate into
 
 On macOS, Windows and Linux, the CLI, MCP server and HTTP API share saved tasks. You can transcribe a meeting in the terminal, then ask an agent for the exact wording and timestamp of a decision. Searching a saved transcript does not reload the speech model.
 
-Recognition runs on the machine that has the recording. The apps and CLI share a model cache and download missing files on first use. An agent receives the text or audio it requests.
+Recognition runs locally by default. You can also send a recording to your own server. The apps and CLI share a model cache and download missing files on first use. An agent receives the text or audio it requests.
 
 ## Platforms and hardware
 
-[Download 3.3.0](https://github.com/xpfo-go/asr-tool/releases/tag/v3.3.0) · [Release notes](../releases/v3.3.0.md) · [Windows and Linux setup](platforms.md)
+[Download 3.4.0](https://github.com/xpfo-go/asr-tool/releases/tag/v3.4.0) · [Release notes](../releases/v3.4.0.md) · [Windows and Linux setup](platforms.md)
 
 | Platform | File transcription | Desktop apps | CLI, Skills, MCP and HTTP |
 | --- | --- | --- | --- |
@@ -83,29 +83,31 @@ Run `asr-tool doctor` to check your environment. On Apple Silicon, `asr-tool mod
 
 ### 4. HTTP
 
-Start the service with access to one recording.
+Install asr-tool 3.4.0 on both machines. Install uv on both and FFmpeg on the server. Start the server on loopback with a random token.
 
 ```bash
 export ASR_HTTP_TOKEN="$(openssl rand -hex 32)"
-asr-tool serve --audio "$PWD/datasets/meeting.m4a" &
-asr_pid=$!
+asr-tool serve
 ```
 
-Once startup finishes, run this request in the same shell. Stop the service with `kill "$asr_pid"`.
+On your laptop, run `ssh -N -L 8765:127.0.0.1:8765 user@workstation`. In another terminal, set `ASR_TOKEN` to the same secret and choose one of these commands. The laptop needs no speech model. For Codex, add `env_vars = ["ASR_TOKEN"]` under `[mcp_servers.asr-remote]` in your local config after registration.
 
 ```bash
-curl -fsS -H "Authorization: Bearer $ASR_HTTP_TOKEN" http://127.0.0.1:8765/v1/recordings
+asr-tool meeting.mp4 --server http://127.0.0.1:8765 -l auto -o meeting.srt
+codex mcp add asr-remote -- asr-tool mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
+curl -fsS -H "Authorization: Bearer $ASR_TOKEN" -F file=@meeting.mp4 \
+  -F language=auto http://127.0.0.1:8765/v1/audio/transcriptions
 ```
 
-See [JSON API and Streamable HTTP MCP](http.md). Both services load speech models on demand and release them when the file task exits.
+The server keeps uploads and results for 24 hours by default. [Upload API and retention](http.md) · [MCP configuration](agents.md)
 
 ### 5. macOS apps
 
-On Apple Silicon with macOS 15 or later, download and unzip the [desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.3.0/asr-desktop-macos-arm64.zip) or build them from source.
+On Apple Silicon with macOS 15 or later, download and unzip the [desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.4.0/asr-desktop-macos-arm64.zip) or build them from source.
 
 ```bash
 tools/dev package
-open "build/releases/v3.3.0/ASR 文件转写.app"
+open "build/releases/v3.4.0/ASR 文件转写.app"
 ```
 
 Select a timestamp to replay the original audio. For dictation, launch `ASR Dictation.app` and hold right Option while speaking. The dictation engine stays ready in the background until you quit the app.
@@ -122,7 +124,7 @@ On an M2 Pro with 16 GB of memory, [RC3.3](../07-research/experiments/01-deliver
 | ASCEND Mandarin and English | 11 | 10.82% CER |
 | CoVoST English reading | 6 | 4.50% WER |
 
-We used these recordings for model selection. The mixed-language sample covers three speakers. Scoring just the 839 English reference words gave 24.31% WER. See [benchmark details and model comparisons](../04-testing/results.md) and [3.3.0 verification](../releases/v3.3.0.md#本机验证) for the separate release checks.
+We used these recordings for model selection. The mixed-language sample covers three speakers. Scoring just the 839 English reference words gave 24.31% WER. See [benchmark details and model comparisons](../04-testing/results.md) and [3.4.0 verification](../releases/v3.4.0.md#本机验证) for the separate release checks.
 
 Run `tools/dev bench compare --models qwen-1.7b-q8,whisper-turbo --suite mixed` from the repository root. The [benchmark guide](../04-testing/benchmark/quickstart.md) covers whole-file transcription, parameter sweeps and release comparisons. You can [compare inference engines](../04-testing/benchmark/quickstart.md#对比推理引擎) on the same audio or [add a model adapter](../04-testing/benchmark/quickstart.md#接入研究模型).
 

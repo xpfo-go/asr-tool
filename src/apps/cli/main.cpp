@@ -56,7 +56,7 @@ namespace {
 static_assert(std::atomic<bool>::is_always_lock_free, "Signal cancellation requires a lock-free flag");
 std::atomic<bool> file_cancel_requested{false};
 
-int launch_agent(int argc, char* argv[]) {
+int launch_agent(int argc, char* argv[], bool remote_cli = false) {
 #ifdef _WIN32
     const bool http = std::string_view(argv[1]) == "serve";
     _putenv_s("ASR_AGENT_ENTRY", http ? "serve" : "mcp");
@@ -69,7 +69,8 @@ int launch_agent(int argc, char* argv[]) {
     std::vector<std::filesystem::path> args{"uv", "run", "--script",
         asr::runtime::model_resources() / "agent.py", "--asr", asr::runtime::executable_path()};
     if (http) args.emplace_back("--http");
-    for (int i = 2; i < argc; ++i) args.push_back(std::filesystem::u8path(argv[i]));
+    if (remote_cli) args.emplace_back("--remote-cli");
+    for (int i = remote_cli ? 1 : 2; i < argc; ++i) args.push_back(std::filesystem::u8path(argv[i]));
     return asr::windows::Process(args).wait().value();
 #else
     const auto script = asr::runtime::model_resources() / "apps/mcp/launch.sh";
@@ -80,7 +81,8 @@ int launch_agent(int argc, char* argv[]) {
     }
     std::vector<std::string> args{"bash", script.string(), "--asr", binary.string()};
     if (std::string_view(argv[1]) == "serve") args.emplace_back("--http");
-    args.insert(args.end(), argv + 2, argv + argc);
+    if (remote_cli) args.emplace_back("--remote-cli");
+    args.insert(args.end(), argv + (remote_cli ? 1 : 2), argv + argc);
     std::vector<char*> command;
     for (auto& argument : args) command.push_back(argument.data());
     command.push_back(nullptr);
@@ -140,8 +142,9 @@ void print_help(const char* prog) {
 #ifdef ASR_FILE_TASKS
                   "  task run FILE       提交文件任务，另见 task --help\n"
                   "  mcp [JSON] [--audio FILE]  为 Agent 启动 stdio 服务（需要 uv）\n"
-                  "  serve [JSON] [--audio FILE]  本机 HTTP API 与 MCP（需要 ASR_HTTP_TOKEN）\n"
+                  "  serve [JSON] [--audio FILE]  HTTP 上传与 MCP（需要 ASR_HTTP_TOKEN）\n"
 #endif
+                  "  --server URL             上传到指定服务器转写（使用 ASR_TOKEN）\n"
                   "  models plan portable     查看 Transformers 将使用的模型和设备\n"
                   "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
                   "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"
@@ -376,8 +379,19 @@ int main(int argc, char* argv[]) try {
 #ifdef ASR_FILE_TASKS
     if (argc >= 2 && (std::string_view(argv[1]) == "mcp" || std::string_view(argv[1]) == "serve"))
         return launch_agent(argc, argv);
+    const char* server = std::getenv("ASR_SERVER");
+    const auto first = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
+    bool remote = server && *server;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view option(argv[i]);
+        if (option == "--server" || option.rfind("--server=", 0) == 0) remote = true;
+        if (option == "-p" || option == "--prompt" || option == "-o" || option == "--output" ||
+            option == "-l" || option == "--language" || option == "-f" || option == "--format") ++i;
+    }
+    if (remote && first != "--prepare-models" && !first.empty() && first != "--version" && first != "-h" && first != "--help")
+        return launch_agent(argc, argv, true);
     const std::string_view subcommand = argc >= 3 ? argv[2] : "";
-    const bool pcm_child = subcommand == "_speaker-turns" || subcommand == "_bilingual-preview";
+    const bool pcm_child = subcommand == "_live-pcm" || subcommand == "_speaker-turns" || subcommand == "_bilingual-preview";
     if (argc >= 2 && std::string_view(argv[1]) == "task" &&
         (subcommand == "run" || subcommand == "status" || subcommand == "cancel" ||
          subcommand == "result" || subcommand == "retry" || subcommand == "resume" ||

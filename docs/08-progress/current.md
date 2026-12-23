@@ -1,6 +1,16 @@
 # 当前进度
 
-[3.3.0 版本说明](../releases/v3.3.0.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+[3.4.0 版本说明](../releases/v3.4.0.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
+
+## 3.4.0
+
+[跨机器转写](../05-usage/http.md)允许把笔记本上的录音交给工作站处理。CLI、MCP 和 macOS 文件转写可以选择服务器。服务端按令牌隔离上传内容，任务支持排队、取消、重试、过期清理和完整稿件下载。
+
+| 验证 | 结果 |
+| --- | --- |
+| Mac 客户端 → 本机 Ubuntu ARM64 容器 | 只读挂载模型，未映射录音目录。12 秒普通话 WAV 经 Whisper 转写，取回的原音指纹一致。X-ASR 实时回放接收 192,000 个采样点，返回定稿和结束事件 |
+| Mac 上两个独立进程 | Qwen 完成文件转写，客户端取回 TXT、JSON、SRT 和 VTT。stdio MCP 读取远程稿件并回听本机段落。macOS 应用内的 CLI 将 MP4 转为 SRT |
+| 服务管理 | [集成测试](../../tests/integration/remote_transcription.py)覆盖分片续传、重复提交、令牌隔离、服务重启、排队与取消、删除和到期清理 |
 
 ## 3.3.0
 

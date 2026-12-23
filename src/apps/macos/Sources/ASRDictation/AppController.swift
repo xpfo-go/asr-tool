@@ -53,7 +53,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var captureInterrupted = false
     private var modelPreparation: Process?
     private var fileJob: FileTranscription?
-    private var retrySource: (id: String, file: URL, language: FileTranscription.DraftLanguage?)?
+    private var retrySource: (id: String, file: URL, language: FileTranscription.DraftLanguage?, remote: RemoteEndpoint?)?
     private let retryFile = NSMenuItem(title: "重试上次转写…", action: #selector(retryLastFile), keyEquivalent: "")
     private let meetings = MeetingWindows()
     private var focusObserver: NSObjectProtocol?
@@ -901,22 +901,22 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func startFileTranscription(draftLanguage: FileTranscription.DraftLanguage? = nil) {
         guard state == .idle, fileJob == nil, modelPreparation == nil else { return }
         guard let selection = FileSelection.pick(filesOnly: filesOnly, draftLanguage: draftLanguage) else { return }
-        transcribe(file: selection.file, draftLanguage: selection.language, checkFacts: selection.checkFacts)
+        transcribe(file: selection.file, draftLanguage: selection.language, checkFacts: selection.checkFacts, remote: selection.remote)
     }
 
     @objc private func retryLastFile() {
         guard state == .idle, fileJob == nil, modelPreparation == nil, let source = retrySource else { return }
-        transcribe(file: source.file, draftLanguage: source.language, retrying: source.id)
+        transcribe(file: source.file, draftLanguage: source.language, retrying: source.id, remote: source.remote)
     }
 
     private func transcribe(file: URL, draftLanguage: FileTranscription.DraftLanguage? = nil,
-                            checkFacts: Bool = false, retrying previousID: String? = nil) {
+                            checkFacts: Bool = false, retrying previousID: String? = nil, remote: RemoteEndpoint? = nil) {
         retrySource = nil
         retryFile.isHidden = true
         meetings.stopAll()
         microphoneIndicator.hide()
         engine.shutdown(immediately: true)
-        let job = FileTranscription()
+        let job = FileTranscription(remote: remote)
         fileJob = job
         panel.show()
         job.progress = { [weak self] status in
@@ -949,12 +949,13 @@ final class AppController: NSObject, NSApplicationDelegate {
                 }
             case .failure(let error):
                 if let retryID {
-                    self.retrySource = (retryID, file, draftLanguage)
-                    self.retryFile.title = "从头重试原稿（不纠错）"
+                    self.retrySource = (retryID, file, draftLanguage, remote)
+                    self.retryFile.title = remote == nil ? "从头重试原稿（不纠错）" : "在原服务器重试转写"
                     self.retryFile.toolTip = file.lastPathComponent
                     self.retryFile.isHidden = false
                 }
                 let status = error is CancellationError ? "已取消" :
+                    remote != nil ? "远程转写失败，请检查服务器、令牌和录音" :
                     (error as? FileTaskFailure)?.errorDescription ??
                     (previousID == nil ? "转写失败，请检查录音与本地模型" : "重试失败，请检查原录音是否已移动或变更")
                 self.panel.update(text: "", status: status,

@@ -113,7 +113,10 @@ final class FileTranscription {
     var progress: ((String) -> Void)?
     var completion: ((Result<Output, Error>) -> Void)?
 
-    init(executable: URL? = nil) {
+    private let remote: RemoteEndpoint?
+
+    init(executable: URL? = nil, remote: RemoteEndpoint? = nil) {
+        self.remote = remote
         self.executable = executable
     }
 
@@ -159,7 +162,7 @@ final class FileTranscription {
                 guard let binary = executable ?? Bundle.main.url(forAuxiliaryExecutable: "asr-tool") else {
                     throw ConfigurationError.unavailable
                 }
-                progress?("正在本地转写录音")
+                progress?(remote == nil ? "正在本地转写录音" : (previousID == nil ? "正在上传录音并等待服务器转写" : "正在服务器上重试"))
                 var arguments = ["task", "run", file.path, "--progress"]
                 if let previousID {
                     arguments = ["task", "retry", previousID, "--progress"]
@@ -167,7 +170,7 @@ final class FileTranscription {
                     arguments += draftLanguage.arguments
                     if checkFacts { arguments.append("--check-facts") }
                 }
-                else {
+                else if remote == nil {
                     // The dictation app's native import keeps its terms and correction workflow.
                     arguments.append("--whisper")
                     if !terms.isEmpty { arguments += ["-p", terms] }
@@ -180,7 +183,7 @@ final class FileTranscription {
                 let recording = MeetingRecording(url: file, sha256: sha256, audioStartMS: document.audioStartMS)
                 // The task store resolves symbolic links. A user-selected alias
                 // may now point elsewhere even if the original is unchanged.
-                if previousID != nil { try await recording.verify() }
+                if previousID != nil || remote != nil { try await recording.verify() }
                 var corrected = (document: document, fallback: document.correctionFallback)
                 if previousID == nil, draftLanguage == nil, let configuration {
                     let client = CorrectionClient()
@@ -270,7 +273,7 @@ final class FileTranscription {
         child.standardError = FileHandle.nullDevice
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
-        child.environment = environment
+        child.environment = RemoteEndpoint.environment(environment, for: remote)
         process = child
         let status: Int32 = try await withCheckedThrowingContinuation { continuation in
             child.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }

@@ -29,6 +29,21 @@ bash install.sh --cli-only
 
 执行 `asr-tool --version` 确认当前终端使用的版本。若要使用源码构建的 MCP 或 HTTP 功能，先执行 `export PATH="$(tools/dev path):$PATH"`，再用 `asr-tool mcp --help` 检查环境。
 
+## 录音在客户端，模型在服务器
+
+[启动上传服务并建立 SSH 隧道](http.md#从另一台电脑访问)后，在客户端给 MCP 子进程提供 `ASR_TOKEN`，将示例中的文件名换成实际路径。选择一个客户端注册。
+
+```bash
+codex mcp add asr-remote -- "$(command -v asr-tool)" mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
+claude mcp add --scope local --transport stdio asr-remote -- "$(command -v asr-tool)" mcp --server http://127.0.0.1:8765 --audio "$PWD/meeting.mp4"
+```
+
+Codex 在本机 `config.toml` 的 `[mcp_servers.asr-remote]` 下加 `env_vars = ["ASR_TOKEN"]`，从已设置该变量的终端启动客户端。Claude Code 从启动它的终端继承变量。令牌留在环境中，勿粘贴到对话或提交到仓库。
+
+`list_recordings` 列出本机授权文件，`submit_file_task` 才上传所选录音。`read_file_task` 读取远程稿件，`read_file_task_audio` 用指纹匹配本机原音，再由本机 FFmpeg 截取片段。可换成 `--inbox DIR` 授权目录，省略文件、目录和任务时使用 `ASR_INBOX` 或用户目录下的 `asr-inbox`。重新连接时用 `--task TASK_ID` 授权已有任务。
+
+直接连接服务器的 `/mcp` 可处理已经传到服务器的文件。要让 Agent 选取笔记本上的文件，用上面的 stdio 配置。
+
 ## 注册本机 MCP
 
 以下示例使用 Bash。Windows 也可以用 [PowerShell 注册](platforms.md#windows-听写预览)。先准备 uv 和 FFmpeg，确保 `asr-tool` 在 PATH 中。stdio 模式下，客户端在连接时启动子进程。直接在终端运行 `asr-tool mcp` 并传入文件后，它会等待 MCP 消息，终端不会显示聊天界面。

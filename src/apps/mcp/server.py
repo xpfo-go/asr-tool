@@ -425,7 +425,7 @@ def _add_correction_tool(server, tasks, read_only, correction_helper):
 
 def add_task_tools(server: FastMCP, tasks: FileTasks, read_only: ToolAnnotations,
                    correction_helper: Path | None, playback: ParagraphPlayback):
-    write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
+    write_local = ToolAnnotations(readOnlyHint=False, openWorldHint=hasattr(tasks, "remote"))
     if tasks.accepts_recordings:
         _add_submission_tool(server, tasks, write_local)
         _add_task_audio(server, tasks, read_only, playback)
@@ -488,7 +488,7 @@ def _parse_options():
     command = f"asr-tool {entry}" if entry in ("mcp", "serve") else None
     parser = argparse.ArgumentParser(
         prog=command,
-        description="Share selected recordings and transcripts over MCP stdio or local HTTP.",
+        description="Use --server URL for remote MCP. Bare serve accepts uploads. Local grants disable uploads.",
         epilog=(f"Example: {command} --audio meeting.m4a" if command else None),
     )
     parser.add_argument("transcript", type=Path, nargs="*", help="CLI JSON or desktop .asr.json")
@@ -506,7 +506,31 @@ def _parse_options():
     parser.add_argument("--task", action="append", default=[], help="authorize an existing task and its retries")
     parser.add_argument("--correction-helper", type=Path,
                         help="path to the macOS ASRDictation executable for local correction")
+    parser.add_argument("--server", help="send selected local recordings to this ASR server (stdio only)")
+    parser.add_argument("--uploads", type=Path, help="private upload directory for an HTTP service")
+    parser.add_argument("--ttl", type=int, default=86400, help="seconds to keep uploaded recordings and results")
+    parser.add_argument("--max-upload-mib", type=int, default=2048)
+    parser.add_argument("--quota-mib", type=int, default=8192, help="recording storage per token")
+    parser.add_argument("--queue-limit", type=int, default=32)
     args = parser.parse_args()
+    args.hosted = args.http and not (args.transcript or args.audio or args.task or args.inbox or args.read_only)
+    if args.uploads and not args.hosted:
+        parser.error("--uploads requires a dedicated HTTP service without local authorizations.")
+    if args.http and args.server:
+        parser.error("--server is a client option.")
+    if args.hosted and (not args.asr or args.correction_helper or
+                        min(args.max_upload_mib, args.ttl, args.quota_mib, args.queue_limit) < 1):
+        parser.error("Upload service requires the CLI and positive storage and task limits.")
+    server = os.environ.pop("ASR_SERVER", None)
+    if not args.hosted:
+        os.environ.pop("ASR_EXTRA_TOKENS", None)
+    if not args.http:
+        args.server = args.server or server
+        if args.server and not (args.audio or args.inbox or args.task):
+            args.inbox = Path(os.environ.get("ASR_INBOX") or Path.home() / "asr-inbox")
+            args.inbox.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if args.server and (args.read_only or args.correction_helper):
+        parser.error("Remote inference cannot be combined with read-only or correction options.")
     token = os.environ.pop("ASR_HTTP_TOKEN", "")
     if args.http:
         if not (token.isascii() and token.isprintable() and " " not in token and len(token) >= 32):
@@ -521,8 +545,10 @@ def _parse_options():
         args.asr = None
     if args.inbox and (not args.asr or not args.inbox.is_dir() or args.inbox.is_symlink()):
         parser.error("--inbox requires a local directory and enabled file tasks.")
-    if not (args.transcript or args.audio or args.task or args.inbox):
+    if not (args.hosted or args.server or args.transcript or args.audio or args.task or args.inbox):
         parser.error("Supply a transcript, --audio FILE, --inbox DIR or --task ID.")
+    client_token = os.environ.pop("ASR_TOKEN", "")
+    args.client_token = (client_token or token) if args.server else ""
     return parser, args, token
 
 
@@ -539,6 +565,13 @@ def _authorized_tasks(parser, args):
         if not all(TASK_ID.fullmatch(task_id) for task_id in args.task):
             parser.error("--task requires a native file task ID.")
         tasks = FileTasks(args.asr.resolve(), paths, args.task, args.inbox.resolve() if args.inbox else None)
+    if args.server:
+        from .remote_proxy import RemoteTasks
+        try:
+            tasks = RemoteTasks(args.asr, paths, args.task, args.inbox.resolve() if args.inbox else None,
+                                args.server, args.client_token)
+        except ValueError as error:
+            parser.error(str(error))
     return paths, tasks
 
 
@@ -651,27 +684,41 @@ def _add_recording_tools(server, tasks, paths, documents, read_only, playback):
                                         paragraph_id, include_context, fact_index)]
 
 
-def main():
-    parser, args, token = _parse_options()
-    paths, tasks = _authorized_tasks(parser, args)
-    correction_helper = _correction_helper(parser, args, tasks)
-    documents = _load_documents(parser, args.transcript)
+def build_server(args, paths, tasks, documents, correction_helper):
     server = FastMCP("asr-tool", lifespan=tasks.lifespan if tasks and not args.http else None,
                      stateless_http=args.http, json_response=args.http, host="127.0.0.1")
     playback = ParagraphPlayback()
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     _add_transcript_tools(server, documents, read_only)
-    if paths or args.inbox:
+    if args.hosted or args.server or paths or args.inbox:
         _add_recording_tools(server, tasks, paths, documents, read_only, playback)
     if tasks:
         add_task_tools(server, tasks, read_only, correction_helper, playback)
+    return server
+
+
+def main():
+    parser, args, token = _parse_options()
+    if args.hosted:
+        from .hosting import hosted_app
+        try:
+            app = hosted_app(args, token, build_server)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    else:
+        paths, tasks = _authorized_tasks(parser, args)
+        helper = _correction_helper(parser, args, tasks)
+        documents = _load_documents(parser, args.transcript)
+        server = build_server(args, paths, tasks, documents, helper)
     if args.http:
         import uvicorn
         from .http_api import create_app
-        app = create_app(server, tasks, token, bool(paths or args.inbox), bool(documents))
+        if not args.hosted:
+            app = create_app(server, tasks, token, bool(paths or args.inbox), bool(documents))
         host = "0.0.0.0" if os.environ.get("ASR_CONTAINER_BIND") == "1" else "127.0.0.1"
         uvicorn.run(app, host=host, port=args.port or 8765,
-                    proxy_headers=False, access_log=False, ws="none")
+                    proxy_headers=False, access_log=False, ws="websockets-sansio" if args.hosted else "none",
+                    ws_max_size=65536, ws_max_queue=8)
     else:
         server.run(transport="stdio")
 

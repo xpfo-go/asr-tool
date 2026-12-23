@@ -11,6 +11,7 @@ set(scripts portable_qwen.py domains/models/portable.py agent.py apps/mcp/launch
     domains/transcripts/paragraph_audio.py domains/transcripts/search.py)
 file(GLOB workers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/apps/mcp/*.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/remote/*.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/recognition/qwen/*.py")
 list(APPEND scripts ${workers})
 foreach(script IN LISTS scripts)

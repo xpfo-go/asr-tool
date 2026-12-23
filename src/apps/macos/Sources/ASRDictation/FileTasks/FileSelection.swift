@@ -4,6 +4,7 @@ struct FileSelection {
     let file: URL
     let language: FileTranscription.DraftLanguage?
     let checkFacts: Bool
+    let remote: RemoteEndpoint?
 
     @MainActor
     static func pick(filesOnly: Bool, draftLanguage: FileTranscription.DraftLanguage?) -> Self? {
@@ -20,41 +21,44 @@ struct FileSelection {
             meeting: FileTranscription.qwenMeetingAvailable) : []
         let mode = NSPopUpButton()
         if filesOnly {
-            guard !modes.isEmpty else {
-                let alert = NSAlert()
-                alert.messageText = "未找到本机转写模型"
-                alert.informativeText = "请检查文件版关联的 Qwen 目录。已有稿件仍可从菜单栏打开。"
-                alert.runModal()
-                return nil
-            }
             mode.addItems(withTitles: modes.map { $0.title })
             mode.setAccessibilityLabel("转写模式")
-            choices.append(mode)
-            picker.message = "在本机转写。中英交替时优先选中文与混说。会议模式的说话人编号仅供核对。"
+            if !modes.isEmpty { choices.append(mode) }
+            picker.message = "中英交替时优先选中文与混说。会议模式的说话人编号仅供核对。"
         }
         if draftLanguage == .automatic && FileTranscription.bilingualAvailable { choices.append(check) }
         if (draftLanguage != nil || filesOnly) && FileTranscription.factReviewAvailable { choices.append(facts) }
-        if !choices.isEmpty {
-            let stack = NSStackView(views: choices)
-            stack.orientation = .vertical
-            stack.alignment = .leading
-            stack.setFrameSize(stack.fittingSize)
-            picker.accessoryView = stack
-            picker.isAccessoryViewDisclosed = true
+        let upload = NSButton(checkboxWithTitle: "上传到服务器转写…", target: nil, action: nil)
+        if filesOnly && modes.isEmpty {
+            upload.state = .on
+            upload.isEnabled = false
+            picker.message = "没有可用的本机模型。可选择服务器转写，上传前会再次确认。"
         }
+        choices.append(upload)
+        let stack = NSStackView(views: choices)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.setFrameSize(stack.fittingSize)
+        picker.accessoryView = stack
+        picker.isAccessoryViewDisclosed = true
         if draftLanguage == .chineseMeeting {
-            picker.message = "用本地 Qwen 转写并估计说话人，不使用术语和文字纠错。重叠或不确定的发言可能没有编号，重要内容请回听原音。"
+            picker.message = "用 Qwen 转写并估计说话人，不使用术语和文字纠错。重叠或不确定的发言可能没有编号，重要内容请回听原音。"
         } else if let draftLanguage {
             let hint = draftLanguage == .chinese ? "适合普通话或中英混说。英文长段可能被译成中文。"
                 : "自动识别语言，适合英文会议。频繁切换语言请用中文与混说原稿。"
-            picker.message = hint + "本地 Qwen 不区分说话人，不使用术语表或文字纠错。"
+            picker.message = hint + "Qwen 不区分说话人，不使用术语表或文字纠错。"
         }
         let location = AppStorage.build == nil ? "稿件保存在录音旁。" : "开发稿件保存在 build/user-data/transcripts/。"
         picker.message = (picker.message ?? "") + location
         NSApp.activate(ignoringOtherApps: true)
         guard picker.runModal() == .OK, let file = picker.url else { return nil }
-        let language = filesOnly ? modes[mode.indexOfSelectedItem] : draftLanguage
+        var remote: RemoteEndpoint?
+        if upload.state == .on {
+            guard let endpoint = RemoteEndpoint.confirm(file: file) else { return nil }
+            remote = endpoint
+        }
+        let language = filesOnly ? (modes.isEmpty ? .chinese : modes[mode.indexOfSelectedItem]) : draftLanguage
         return Self(file: file, language: check.state == .on ? .bilingual : language,
-                    checkFacts: facts.state == .on)
+                    checkFacts: facts.state == .on, remote: remote)
     }
 }

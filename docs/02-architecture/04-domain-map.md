@@ -12,6 +12,7 @@
 | 查找发言人、核对原音 | [会议归属](../../src/domains/meetings)对齐发言人与文字，[稿件](../../src/domains/transcripts)处理成段、查询与导出 | [声纹与分段](../../src/adapters/speakers/sherpa)提供证据。[原音位置](../../src/apps/macos/Sources/DictationCore/Meetings/RecordingLocations.swift)只在同一录音的打开窗口间共享，播放前仍核对指纹 |
 | 实时听写和复核 | [听写](../../src/domains/dictation)管理实时队列，[纠错](../../src/domains/correction)判断是否接受改写 | [桌面服务](../../src/apps/engine/desktop_service.cpp)连接[采音](../../src/adapters/platform)和[识别器](../../src/adapters/recognition)，[Swift 听写核心](../../src/apps/macos/Sources/DictationCore/Dictation)控制定稿时限和写入范围 |
 | 翻译实时字幕 | [译文质量与定稿覆盖](../../src/domains/translation)按原文修订号核对结果 | [翻译适配器](../../src/adapters/translation/live_translation.py)负责模型进程、排队、超时与事件读写 |
+| 跨机器转写 | [远程任务](../../src/apps/mcp/hosted_tasks.py)管理排队、重试和过期，推理复用本机任务执行器 | [传输与存储](../../src/adapters/remote)供 [HTTP](../../src/apps/mcp/remote_api.py)、[CLI](../../src/apps/mcp/remote_cli.py) 和 [MCP](../../src/apps/mcp/remote_proxy.py) 使用 |
 | Agent 和 HTTP 查询 | [检索](../../src/domains/transcripts/search.py)保留数字和英文单词边界，限制跨段拼接 | [MCP](../../src/apps/mcp)和 [HTTP API](../../src/apps/mcp/http_api.py)共用授权与分页规则，回听复用[音频工具](../../src/domains/transcripts/paragraph_audio.py) |
 
 [Windows 托盘原型](../../src/apps/windows/dictation.cpp)单独构建，快捷键和录音设备的处理见[平台说明](../05-usage/platforms.md#windows-听写预览)。

@@ -5,6 +5,19 @@ import XCTest
 
 @MainActor
 final class FileTranscriptionTaskTests: XCTestCase {
+    func testRemoteRequiresExplicitSelection() throws {
+        let token = String(repeating: "x", count: 32)
+        let base = ["ASR_SERVER": "https://wrong.example", "ASR_HTTP_TOKEN": token, "ASR_TOKEN": token,
+                    "ASR_EXTRA_TOKENS": token, "PATH": "/bin"]
+        XCTAssertEqual(RemoteEndpoint.environment(base, for: nil), ["PATH": "/bin"])
+        XCTAssertNil(RemoteEndpoint(address: "http://example.org", token: token))
+        XCTAssertNil(RemoteEndpoint(address: "https://name@example.org", token: token))
+        XCTAssertNil(RemoteEndpoint(address: "https://example.org", token: "short"))
+        let endpoint = try XCTUnwrap(RemoteEndpoint(address: "http://127.0.0.1:8765", token: token))
+        XCTAssertEqual(RemoteEndpoint.environment(base, for: endpoint),
+                       ["ASR_SERVER": endpoint.address, "ASR_TOKEN": token, "PATH": "/bin"])
+    }
+
     private func fixtureScript(in directory: URL, body: String) throws -> (URL, URL, String) {
         let recording = directory.appendingPathComponent("meeting.wav")
         let recordingData = Data("synthetic audio fixture".utf8)
@@ -16,6 +29,37 @@ final class FileTranscriptionTaskTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o700],
                                                ofItemAtPath: executable.path)
         return (executable, recording, digest)
+    }
+
+    func testRemoteSubmissionAndResultUseSelectedServerAndOriginalAudio() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (executable, recording, _) = try fixtureScript(in: directory, body: #"""
+#!/bin/sh
+[ "$ASR_SERVER" = "https://asr.example" ] && [ "${#ASR_TOKEN}" = 32 ] || exit 1
+case "$2" in
+    run)
+        [ "$5" = --qwen ] || exit 2
+        echo '{"id":"0123456789abcdef0123456789abcdef","state":"succeeded"}'
+        ;;
+    result)
+        echo '{"duration":1,"source":{"sha256":"SOURCE_HASH","file_name":"recording.wav"},"paragraphs":[{"id":0,"start_ms":0,"end_ms":500,"overlap":false,"timing":"estimated","text":"hello"}]}'
+        ;;
+    *) exit 1 ;;
+esac
+"""#)
+        let remote = try XCTUnwrap(RemoteEndpoint(address: "https://asr.example", token: String(repeating: "x", count: 32)))
+        let job = FileTranscription(executable: executable, remote: remote)
+        let finished = expectation(description: "verified remote draft")
+        job.completion = { result in
+            defer { finished.fulfill() }
+            guard case .success(let output) = result else { return XCTFail("Expected a verified remote draft") }
+            XCTAssertEqual(output.document.text, "hello\n")
+            XCTAssertEqual(output.recording?.url, recording)
+        }
+        job.start(file: recording, terms: "", configuration: nil, draftLanguage: .chinese)
+        await fulfillment(of: [finished], timeout: 5)
     }
 
     func testStreamsWindowProgressAndPublishesTaskResult() async throws {

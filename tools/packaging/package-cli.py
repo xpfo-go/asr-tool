@@ -38,6 +38,10 @@ def package(build, output):
         resources = payload / "asr-resources"
         for name in ("resource.key", "agent.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
                      "domains/models/portable.py", "adapters/recognition/qwen/transformers_task.py",
+                     "apps/mcp/remote_cli.py", "apps/mcp/hosted_tasks.py", "apps/mcp/remote_api.py",
+                     "apps/mcp/hosting.py", "apps/mcp/remote_proxy.py", "apps/mcp/live_server.py",
+                     "adapters/remote/client.py", "adapters/remote/storage.py",
+                     "adapters/remote/live_client.py", "adapters/remote/sources.py",
                      "domains/models/registry/models.json"):
             if not (resources / name).stat().st_size:
                 raise ValueError(f"Empty resource: {name}")

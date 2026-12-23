@@ -18,11 +18,15 @@ class Submission(BaseModel):
     recording_id: str = Field(min_length=1, max_length=32)
     mode: Literal["qwen", "qwen-meeting", "native", "native-meeting"] | None = None
     language: Literal["zh", "en", "zh-en", "auto"] | None = None
+    no_speakers: bool = False
+    prompt: str = Field(default="", max_length=1024)
     check_facts: bool = False
     check_speakers: bool = False
 
     def arguments(self):
-        options = self.model_dump(exclude={"mode"})
+        options = self.model_dump(exclude={"mode", "no_speakers"})
+        if self.no_speakers:
+            options["speakers"] = False
         if self.mode is not None:
             options.update(speakers=self.mode.endswith("-meeting"), qwen=self.mode == "qwen",
                            qwen_meeting=self.mode == "qwen-meeting")
@@ -58,6 +62,8 @@ def _submission_handler(call, tasks):
         except ValidationError:
             message = "Expected recording_id and optional mode, language, check_facts, check_speakers"
             return JSONResponse({"error": message}, 400)
+        if submission.no_speakers and submission.mode in ("native-meeting", "qwen-meeting"):
+            return JSONResponse({"error": "Conflicting speaker options"}, 400)
         if submission.recording_id not in tasks.recordings:
             return JSONResponse({"error": "Unknown recording_id"}, 404)
         return await call("submit_file_task", dict(submission.arguments(),
@@ -144,6 +150,10 @@ def create_app(server, tasks, token, has_recordings, has_documents):
     if has_recordings and has_documents:
         routes.append(Route("/v1/transcripts/{document_id}/audio", endpoint("read_transcript_audio")))
     if tasks:
+        from .remote_api import download_route, upload_routes
+        if hasattr(tasks, "uploads"):
+            routes.extend(upload_routes(tasks, server))
+            routes.append(download_route(tasks))
         if tasks.accepts_recordings:
             routes.append(Route("/v1/tasks", _submission_handler(call, tasks), methods=["POST"]))
             routes.append(Route("/v1/tasks/{task_id}/audio", endpoint("read_file_task_audio")))
@@ -156,5 +166,6 @@ def create_app(server, tasks, token, has_recordings, has_documents):
         ])
     routes.append(Mount("/", app=mcp_app))
     app = Starlette(routes=routes, lifespan=lifespan)
-    app.add_middleware(BearerAuth, token=token)
+    if token:
+        app.add_middleware(BearerAuth, token=token)
     return app
