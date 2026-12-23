@@ -32,6 +32,7 @@ asr-tool task run datasets/meeting.m4a --progress
 
 ```bash
 asr-tool task result TASK_ID > build/user-data/meeting.asr.json
+asr-tool task result TASK_ID -f txt > build/user-data/meeting.txt
 asr-tool task result TASK_ID -f srt > build/user-data/meeting.srt
 ```
 

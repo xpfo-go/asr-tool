@@ -35,7 +35,7 @@ asr-tool task run datasets/meeting.wav --qwen -l zh --progress
 
 ### Windows 上的 Whisper CUDA 构建
 
-3.4.1 的 Windows ZIP 只带 Whisper CPU 后端。若连 `--version` 都以 `0xc0000142` 退出，先检查 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。本机的 14.34 无法初始化 ONNX Runtime，使用应用目录内的 14.44 后可以启动。
+3.4.1 和 3.4.2 的 Windows ZIP 只带 Whisper CPU 后端。若连 `--version` 都以 `0xc0000142` 退出，先检查 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。本机的 14.34 无法初始化 ONNX Runtime，使用应用目录内的 14.44 后可以启动。
 
 准备 Visual Studio 2022 的 C++ 桌面工具、Windows SDK 和 CUDA Toolkit，在 x64 开发者 PowerShell 里运行。以下命令使用本机显卡的计算能力，换显卡时应重新选择目标架构。
 

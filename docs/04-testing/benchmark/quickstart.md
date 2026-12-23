@@ -2,6 +2,23 @@
 
 [开发环境](../development.md) · [已有结果](../results.md) · [评分和来源隔离](../04-benchmark.md)
 
+## Windows PowerShell
+
+```powershell
+python tools/dev bench models --json
+python tools/dev bench suites
+$env:ASR_BENCH_BINARY = (Resolve-Path .\build\releases\whisper-test\asr-tool.exe).Path
+python tools/dev bench run --suite fleurs --case fleurs-cmn-00-replay-dev --model qwen-0.6b --devices cuda,cpu
+python tools/dev bench compare --suite mixed --case ascend-spk12-ses1-mixed-dev --models qwen-0.6b,qwen-1.7b --devices cuda
+python tools/dev bench run --suite mixed --model whisper-turbo --devices cuda
+```
+
+可指定[解压后的程序](../../05-usage/platforms.md#windows-上的-whisper-cuda-构建)或本地构建的可执行文件。使用默认构建时移除 `ASR_BENCH_BINARY`。Transformers 使用产品的 60 秒固定窗口，可指定 `--language zh|en|auto`。强制设备时按实际可用内存检查，Whisper 的设备列表不决定 PyTorch 的可用性。首次编译 meeteval 需从 x64 MSVC 开发者终端运行。
+
+原速回放需将 `ASR_BENCH_BINARY` 指向构建目录的 CLI 并额外构建同目录下的 `live_replay_candidate`。Windows 的 `--offline` 限制模型和数据准备，不提供 macOS sandbox-exec 的系统级断网保证。见[实测步骤](../../07-research/experiments/windows-nvidia.md)。
+
+## 通用命令
+
 从仓库根目录运行。首次运行需要 uv、Python 3.12、FFmpeg 和[构建工具](../development.md)。命令会按需准备评测环境、公开数据和模型。已有模型从共享缓存复用，准备好后加 `--offline` 可离线运行。
 
 ## 先跑一条录音
@@ -37,7 +54,7 @@ tools/dev bench run --pipeline meeting --suite alimeeting
 tools/dev bench regression --baseline v3.0.0 --suite mixed
 ```
 
-- `--model` 评原始转写，关闭说话人分析。默认用 Qwen 1.7B 8-bit、中文提示和 60 秒固定窗。两个 Qwen 模型都可指定 `--language zh|auto|en` 和 `--window-seconds 20|60|120`。英文录音建议显式选 `en` 或 `auto`。Whisper 保留原生自动语言和分段。两者的差异包含推理策略。
+- `--model` 评原始转写，关闭说话人分析。默认用 Qwen 1.7B 8-bit、中文提示和 60 秒固定窗。两个 MLX Qwen 模型都可指定 `--language zh|auto|en` 和 `--window-seconds 20|60|120`。英文录音建议显式选 `en` 或 `auto`。Whisper 保留原生自动语言和分段。两者的差异包含推理策略。
 - `cohere-2b-q8` 使用 [Cohere Transcribe 2.0 的 MLX 8-bit 版](https://huggingface.co/mlx-community/cohere-transcribe-2.0-8bit)。默认逐字转写，最长 35 秒，优先在末尾 5 秒内的安静处切分。加 `--word-timestamps` 可检查对齐，单条 JSON 的 `decoding_settings` 给出已对齐数、未对齐数和错误。覆盖率只表示模型返回了多少时间标记，回听误差需另评。
 - `--pipeline` 通过 CLI 提交任务，再取回稿件，计入对齐、存储和取稿。英文会议选自动语言，其余选中文。任务库隔离在本轮目录。文件流程要求有文字的录音，会议流程还需要说话人标注。Qwen、Cohere 和文件流程需要 Apple Silicon Mac。
 - `regression` 检查本机 `build/releases/v3.0.0` 文件清单和版本，用同一批音频依次跑基线包与当前源码。可用 `ASR_RELEASE_HOME` 指定发布目录。任一组可比较的汇总错误率升高时，写出报告并返回非零状态。性能仅报告，单条退化另列。产品硬指标见[验收标准](../01-acceptance-criteria.md)。
@@ -65,7 +82,7 @@ tools/dev bench live --suite mixed --models x-asr --review none --endpoint-ms 16
 tools/dev bench live --suite mixed --models x-asr --review none --endpoint-ms 800 --unpaced
 ```
 
-在 Mac 上用相同单声道录音比较 Zipformer 和 X-ASR。默认保留连续识别状态，`--restart` 在每个端点重置。首轮取每次断句时的文字。默认用 Whisper 复核两种首轮模型。产品里的 X-ASR 直接交付原稿，复现时选 `--models x-asr --review none`，此时不会准备或加载 Whisper。逐条看字符错误增减和英文 WER，检查复核是否误改。
+用相同单声道录音比较 Zipformer 和 X-ASR。默认保留连续识别状态，`--restart` 在每个端点重置。首轮取每次断句时的文字。默认用 Whisper 复核两种首轮模型。产品里的 X-ASR 直接交付原稿，复现时选 `--models x-asr --review none`，此时不会准备或加载 Whisper。逐条看字符错误增减和英文 WER，检查复核是否误改。
 
 `--endpoint-ms` 控制识别出文字后等待多少毫秒的尾部静音。默认值 1600 与产品保持一致。实验值 800 仅改变这一项，保留原有最长发言和无文字时的断句规则。两种回放都统计参考片段结束后，识别器还要接收多长的音频才触发覆盖该片段的最后一次断句。该指标包含模型前瞻，不能当作墙钟延迟。2 秒内断句比例的分母保留无输出片段。
 
