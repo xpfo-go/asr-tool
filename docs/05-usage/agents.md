@@ -1,6 +1,6 @@
 # Codex 和 Claude Code 接入指南
 
-[快速开始](../../README.zh-CN.md#快速开始) · [HTTP 服务](http.md) · [CLI](cli.md) · [MCP 数据格式](../03-design/01-runtime-contracts.md#mcp-读取稿件)
+[快速开始](../../README.md#快速开始) · [HTTP 服务](http.md) · [CLI](cli.md) · [MCP 数据格式](../03-design/01-runtime-contracts.md#mcp-读取稿件)
 
 ## 选择 Skill 还是 MCP
 

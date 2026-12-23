@@ -1,6 +1,6 @@
 # HTTP 转写服务
 
-[快速开始](../../README.zh-CN.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
+[快速开始](../../README.md#快速开始) · [Agent 接入](agents.md) · [Docker](platforms.md#docker-部署)
 
 工作站安装 asr-tool、uv 和 FFmpeg，笔记本用 curl 就能上传录音并取回稿件。使用 3.4.3 时先[配置访问令牌](#可选的访问令牌)。
 

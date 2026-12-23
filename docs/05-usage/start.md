@@ -1,6 +1,6 @@
 # From a recording to a transcript
 
-[English home](../../README.md) · [中文指南](cli.md) · [Agent examples](skill/examples.md)
+[English home](../../README.en.md) · [中文指南](cli.md) · [Agent examples](skill/examples.md)
 
 ## Install or upgrade
 
@@ -13,7 +13,7 @@ asr-tool --version
 
 Choose `--codex`, `--claude` or `--cli-only` for a smaller install. Run the same command to upgrade. Restart the client after changing a Skill. Use `bash install.sh --uninstall` with the same installer to remove managed files. Local edits, model caches, task history and recordings stay in place.
 
-[Choose a cache folder](../../README.md#1-install-the-skill) before installing. The 3.9.0 installer shows how much it needs to download for local transcription. Type `y` to download now or press Enter to defer until you transcribe a file. Upgrades and unattended installs skip this prompt.
+[Choose a cache folder](../../README.en.md#1-install-the-skill) before installing. The 3.9.0 installer shows how much it needs to download for local transcription. Type `y` to download now or press Enter to defer until you transcribe a file. Upgrades and unattended installs skip this prompt.
 
 With the 3.9.0 scripts, use `bash install.sh --both --download-models` or `.\install.ps1 -Client Both -DownloadModels` to prepare models immediately. To skip the download, use `--skip-models` or `-SkipModels`. If the download fails, the CLI and Skills stay installed. Retry with `asr-tool setup`.
 

@@ -24,7 +24,7 @@ python lab/metrics/quality.py asr baseline/report.json candidate/report.json
 
 ### 复现 MLX 对照
 
-macOS 使用独立评测环境和 MLX 推理环境。前者安装 `lab/requirements.txt`，后者见 [离线原稿入口](../../../README.zh-CN.md)。样本由已有 prepare 工具准备。以下路径对应本机缓存，换机时指定本地目录。每个条件使用不同标签。
+macOS 使用独立评测环境和 MLX 推理环境。前者安装 `lab/requirements.txt`，后者见 [离线原稿入口](../../../README.md)。样本由已有 prepare 工具准备。以下路径对应本机缓存，换机时指定本地目录。每个条件使用不同标签。
 
 ```bash
 d="$PWD/.cache/evaluation"
