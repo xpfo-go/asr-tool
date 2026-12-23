@@ -8,7 +8,7 @@
 
 [安装要求和模型缓存设置](README.md#1-安装-skill)
 
-**常规安装**（首次安装时可以选择是否下载模型）
+**常规安装**
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash

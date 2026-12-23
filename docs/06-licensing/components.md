@@ -7,6 +7,8 @@ Optional Windows CUDA builds also include cudart, cuBLAS and cuBLASLt from the
 Review the applicable redistribution terms before distributing a build.
 The NVIDIA display driver is supplied by the host.
 
+The installer can fetch [uv 0.14.0](https://github.com/astral-sh/uv/releases/tag/0.14.0) and [FFmpeg and ffprobe static builds](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1) directly from their publishers. It verifies each archive against its platform-specific SHA-256 digest. These executables are not bundled in the CLI ZIP.
+
 Models are downloaded separately on first use or during explicit preparation.
 The repository and application archives contain scripts and a [pinned registry](../../src/domains/models/registry/models.json).
 The official [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf) and

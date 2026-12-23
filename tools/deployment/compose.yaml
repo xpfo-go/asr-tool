@@ -3,6 +3,7 @@ x-server: &server
   init: true
   restart: unless-stopped
   environment:
+    ASR_OFFLINE: ${ASR_OFFLINE:-0}
     ASR_HTTP_TOKEN: ${ASR_HTTP_TOKEN:-}
   ports:
     - "127.0.0.1:${ASR_PORT:-8765}:8765"

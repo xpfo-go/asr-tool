@@ -106,7 +106,17 @@ asr-tool serve --audio "$audio"
 
 ## Docker 部署
 
-3.8.0 源码中提供 [Compose 配置](../../tools/deployment/compose.yaml)。从仓库根目录选择一个服务启动。
+先安装 [Docker](https://docs.docker.com/get-started/get-docker/) 和 Compose v2。使用 NVIDIA 显卡还需要宿主机驱动和 NVIDIA Container Toolkit。启动脚本会检查这些条件，不安装宿主机软件。
+
+从仓库根目录任选一条命令。加 `--download-models` 会在容器里准备默认模型，验证离线转写，再以离线模式启动服务。模型和推理环境保存在同一个命名卷中。
+
+```bash
+bash tools/deployment/start.sh
+bash tools/deployment/start.sh --download-models
+bash tools/deployment/start.sh --nvidia --download-models
+```
+
+也可以直接使用 [Compose 配置](../../tools/deployment/compose.yaml)。
 
 ```bash
 docker compose -f tools/deployment/compose.yaml --profile cpu up -d --build

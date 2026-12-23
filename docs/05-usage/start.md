@@ -4,7 +4,9 @@
 
 ## Install or upgrade
 
-Download [the installer](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run it with Bash. Use Python 3.11 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg including ffprobe. Use Git Bash on Windows. The installer verifies each download and installs the Skills without Git.
+From a checkout, run `bash install.sh` for automatic Skill detection. Add `--download-models` to prepare the default model and test offline inference, or `--remote-only` to prepare a client without local models or FFmpeg.
+
+For 3.9.0, download [the installer](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run it with Bash. Use Python 3.11 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg including ffprobe. Use Git Bash on Windows. The installer verifies each download and installs the Skills without Git.
 
 ```bash
 bash install.sh --both

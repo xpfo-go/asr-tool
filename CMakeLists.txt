@@ -17,7 +17,7 @@ cmake_minimum_required(VERSION 3.18)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
-project(asr-tool VERSION 3.9.0 LANGUAGES C CXX)
+project(asr-tool VERSION 3.10.0 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJC OBJCXX)

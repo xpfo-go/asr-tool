@@ -196,10 +196,10 @@ resolve_latest_release_tag() {
 }
 
 detect_skill_roots() {
-  local candidates entry
+  local candidates entry root
   candidates=(
-    "Claude|$HOME/.claude/skills"
-    "Codex|$HOME/.codex/skills"
+    "Claude|${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
+    "Codex|${CODEX_HOME:-$HOME/.codex}/skills"
     "Agents|$HOME/.agents/skills"
     "Gemini|$HOME/.gemini/skills"
     "OpenClaw|$HOME/.openclaw/skills"
@@ -207,192 +207,9 @@ detect_skill_roots() {
   )
 
   for entry in "${candidates[@]}"; do
-    if [[ -d "${entry#*|}" ]]; then
+    root="${entry#*|}"
+    if [[ -d "${root%/skills}" ]]; then
       printf '%s\n' "$entry"
-    fi
-  done
-}
-
-prompt_input_path() {
-  if [[ -n "${ASR_TOOL_PROMPT_INPUT:-}" ]]; then
-    printf '%s\n' "$ASR_TOOL_PROMPT_INPUT"
-    return
-  fi
-
-  if { true < /dev/tty; } 2>/dev/null; then
-    printf '%s\n' '/dev/tty'
-  fi
-}
-
-prompt_output_path() {
-  if [[ -n "${ASR_TOOL_PROMPT_OUTPUT:-}" ]]; then
-    printf '%s\n' "$ASR_TOOL_PROMPT_OUTPUT"
-    return
-  fi
-
-  if { true > /dev/tty; } 2>/dev/null; then
-    printf '%s\n' '/dev/tty'
-  fi
-}
-
-all_selected_indexes() {
-  local count index selected
-  count="$1"
-  selected=","
-
-  for ((index = 0; index < count; index++)); do
-    selected="${selected}${index},"
-  done
-
-  printf '%s\n' "$selected"
-}
-
-selection_contains() {
-  local index selected_indexes
-  index="$1"
-  selected_indexes="$2"
-  [[ "$selected_indexes" == *",$index,"* ]]
-}
-
-toggle_selection_index() {
-  local index selected_indexes
-  index="$1"
-  selected_indexes="$2"
-
-  if selection_contains "$index" "$selected_indexes"; then
-    selected_indexes="${selected_indexes//,$index,/,}"
-    printf '%s\n' "$selected_indexes"
-    return
-  fi
-
-  printf '%s%s,\n' "$selected_indexes" "$index"
-}
-
-toggle_all_selection_indexes() {
-  local count selected_indexes
-  count="$1"
-  selected_indexes="$2"
-
-  if [[ "$selected_indexes" == "$(all_selected_indexes "$count")" ]]; then
-    printf '%s\n' ','
-    return
-  fi
-
-  all_selected_indexes "$count"
-}
-
-prompt_for_targets() {
-  local -a detected=()
-  local selection prompt_in prompt_out current_index key key_2 key_3
-  local selected_indexes status_message='' menu_lines
-  local label root_dir marker cursor_prefix
-  local index prompt_tty_state
-
-  while IFS= read -r selection; do
-    detected+=("$selection")
-  done < <(detect_skill_roots)
-  if (( ${#detected[@]} == 0 )); then
-    log "No Skill folders found. Installing the CLI only." >&2
-    return 0
-  fi
-
-  if [[ "${ASR_TOOL_ASSUME_YES:-0}" == "1" || -n "${CI:-}" ]]; then
-    printf '%s\n' "${detected[@]}"
-    return
-  fi
-
-  prompt_in="$(prompt_input_path)"
-  prompt_out="$(prompt_output_path)"
-  if [[ -z "$prompt_in" || -z "$prompt_out" ]]; then
-    printf '%s\n' "${detected[@]}"
-    return
-  fi
-
-  current_index=0
-  selected_indexes="$(all_selected_indexes "${#detected[@]}")"
-  menu_lines=$((${#detected[@]} + 2))
-
-  prompt_tty_state="$(stty -g < "$prompt_in" 2>/dev/null || true)"
-  exec 3< "$prompt_in"
-  exec 4> "$prompt_out"
-  if [[ -n "$prompt_tty_state" ]]; then
-    stty -echo -icanon -echoctl min 1 time 0 < "$prompt_in"
-  fi
-
-  while true; do
-    printf '\r' >&4
-    printf '\033[J' >&4
-    printf 'Detected skill roots (default: all)\n' >&4
-    for index in "${!detected[@]}"; do
-      label="${detected[index]%%|*}"
-      root_dir="${detected[index]#*|}"
-      if selection_contains "$index" "$selected_indexes"; then
-        marker='x'
-      else
-        marker=' '
-      fi
-      if (( index == current_index )); then
-        cursor_prefix='>'
-      else
-        cursor_prefix=' '
-      fi
-      printf '%s [%s] %s (%s)\n' "$cursor_prefix" "$marker" "$label" "$root_dir" >&4
-    done
-    if [[ -n "$status_message" ]]; then
-      printf '%s\n' "$status_message" >&4
-    else
-      printf 'Use Up/Down to move, Space to toggle, a to toggle all, Enter to confirm.\n' >&4
-    fi
-
-    if ! IFS= read -r -s -n1 -u 3 key; then
-      break
-    fi
-
-    status_message=''
-    case "$key" in
-      ''|$'\n'|$'\r')
-        if [[ "$selected_indexes" == ',' ]]; then
-          status_message='Select at least one target before confirming.'
-        else
-          break
-        fi
-        ;;
-      ' ')
-        selected_indexes="$(toggle_selection_index "$current_index" "$selected_indexes")"
-        ;;
-      'a'|'A')
-        selected_indexes="$(toggle_all_selection_indexes "${#detected[@]}" "$selected_indexes")"
-        ;;
-      'j')
-        current_index=$(((current_index + 1) % ${#detected[@]}))
-        ;;
-      'k')
-        current_index=$(((current_index + ${#detected[@]} - 1) % ${#detected[@]}))
-        ;;
-      $'\033')
-        if IFS= read -r -s -n1 -u 3 key_2 && [[ "$key_2" == '[' ]] && \
-          IFS= read -r -s -n1 -u 3 key_3; then
-          case "$key_3" in
-            'A') current_index=$(((current_index + ${#detected[@]} - 1) % ${#detected[@]})) ;;
-            'B') current_index=$(((current_index + 1) % ${#detected[@]})) ;;
-          esac
-        fi
-        ;;
-    esac
-
-    printf '\033[%dA' "$menu_lines" >&4
-  done
-
-  if [[ -n "$prompt_tty_state" ]]; then
-    stty "$prompt_tty_state" < "$prompt_in" 2>/dev/null || true
-  fi
-  printf '\n' >&4
-  exec 3<&-
-  exec 4>&-
-
-  for index in "${!detected[@]}"; do
-    if selection_contains "$index" "$selected_indexes"; then
-      printf '%s\n' "${detected[index]}"
     fi
   done
 }
@@ -515,6 +332,10 @@ ensure_uv() {
 python_ready() {
   local python=python3
   if is_windows; then python=python; fi
+  # Avoid opening the Xcode installer via Apple's python3 stub.
+  if [[ "$(uname_s)" == Darwin && "$(command -v python3)" == /usr/bin/python3 ]]; then
+    xcode-select -p >/dev/null 2>&1 || return 1
+  fi
   command_exists "$python" && installer_python -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null 2>/dev/null
 }
 
@@ -528,23 +349,6 @@ ensure_python() {
     die 'Could not prepare Python. Install Python 3.11 or later and retry.'
   use_private_tools
   python_ready || die 'Could not start Python 3.11 or later.'
-}
-
-prepare_local_tools() {
-  local binary="$1"
-  if offline_install || [[ ! -s "$(binary_release_marker)" ]]; then return 0; fi
-  if ! command_exists uv; then
-    local need
-    need="$("$binary" setup --dry-run --json | installer_python -c 'import json,sys; print(any("Install uv" in reason for reason in json.load(sys.stdin)["blockers"]))')" ||
-      { error 'Could not check local dependencies. Run asr-tool doctor.'; return 1; }
-    if [[ "$need" == True ]]; then
-      ensure_uv || return 1
-    elif [[ "$(normalized_os)" != macOS ]] && "$binary" models plan portable 2>/dev/null |
-        installer_python -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["runtime_ready"] is False else 1)' 2>/dev/null; then
-      ensure_uv || return 1
-    fi
-  fi
-  ensure_ffmpeg
 }
 
 installer_python() {
@@ -766,7 +570,7 @@ link_cli() {
 # The released binary starts Python by name. Only asr-tool needs this PATH.
 persist_bootstrap() {
   local root="$HOME/.local/share/asr-tool/bootstrap" link="$HOME/.local/bin/asr-tool" tmp
-  [[ -x "$root/bin/uv" || -x "$root/python/bin/python3" || -x "$root/python/Scripts/python.exe" ]] || return 0
+  [[ -x "$root/bin/ffmpeg" || -x "$root/bin/ffprobe" || -x "$root/bin/uv" || -x "$root/python/bin/python3" || -x "$root/python/Scripts/python.exe" ]] || return 0
   if is_windows; then
     if [[ -d "$root/bin" ]]; then ensure_windows_user_path "$root/bin"; fi
     if [[ -d "$root/python/Scripts" ]]; then ensure_windows_user_path "$root/python/Scripts"; fi
@@ -862,87 +666,6 @@ install_or_update_binary() (
   log "Installed shared binary into $install_dir"
 )
 
-run_with_privilege() {
-  if [[ "$(id -u)" -eq 0 ]]; then
-    "$@"
-    return
-  fi
-
-  if command_exists sudo; then
-    sudo "$@"
-    return
-  fi
-
-  "$@"
-}
-
-install_ffmpeg_macos() {
-  command_exists brew || return 1
-  brew install ffmpeg
-}
-
-install_ffmpeg_linux() {
-  if command_exists apt-get; then
-    run_with_privilege apt-get update
-    run_with_privilege env DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg
-    return
-  fi
-
-  if command_exists apt; then
-    run_with_privilege apt update
-    run_with_privilege env DEBIAN_FRONTEND=noninteractive apt install -y ffmpeg
-    return
-  fi
-
-  return 1
-}
-
-install_ffmpeg_windows() {
-  if command_exists winget; then
-    winget install --id Gyan.FFmpeg -e \
-      --accept-package-agreements --accept-source-agreements
-    return
-  fi
-
-  if command_exists choco; then
-    choco install ffmpeg -y
-    return
-  fi
-
-  return 1
-}
-
-ensure_ffmpeg() {
-  local os_name arch_name
-  if command_exists ffmpeg && command_exists ffprobe; then
-    log 'FFmpeg and ffprobe already installed'
-    return
-  fi
-
-  read -r os_name arch_name < <(detect_os_arch)
-  log 'ffmpeg not found; attempting automatic installation'
-  case "$os_name" in
-    macOS)
-      install_ffmpeg_macos || \
-        warn 'Unable to install ffmpeg automatically. Please install it manually.'
-      ;;
-    Linux)
-      install_ffmpeg_linux || \
-        warn 'Unable to install ffmpeg automatically. Please install it manually.'
-      ;;
-    Windows)
-      install_ffmpeg_windows || \
-        warn 'Unable to install ffmpeg automatically. Please install it manually.'
-      ;;
-  esac
-
-  if command_exists ffmpeg && command_exists ffprobe; then
-    log 'ffmpeg is ready'
-  else
-    warn 'Install FFmpeg including ffprobe before local transcription.'
-  fi
-}
-
 ensure_windows_user_path() {
   local install_dir windows_install_dir
   install_dir="$1"
@@ -996,53 +719,160 @@ selected_skill_targets() {
     --claude) printf 'Claude|%s/skills\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ;;
     --both) selected_skill_targets --codex; selected_skill_targets --claude ;;
     --cli-only) return 0 ;;
-    "") prompt_for_targets ;;
+    "") detect_skill_roots ;;
     *) die "Unknown option. Use --codex, --claude, --both or --cli-only." ;;
   esac
 }
 
-prepare_install_models() {
-  local binary="$1" mode="$2" tag="$3" input output
-  if [[ "$mode" == remote ]]; then
-    ensure_uv || return 3
-    echo 'Remote client ready. Set ASR_SERVER or use --server to select your server.'
-    return 0
-  fi
-  if [[ "$tag" == v3.4.* ]]; then
-    if [[ "$mode" == now ]]; then
-      local profile=portable
-      if [[ "$(normalized_os)" == macOS ]]; then profile=transcription; fi
-      "$binary" models download "$profile" || {
-        error "CLI installed. Retry with asr-tool models download $profile."
-        return 3
-      }
-    else
-      echo '  Missing models will download when you transcribe a file.'
-    fi
-    return
-  fi
+prepare_runtime() {
+  installer_python - "$1" "$2" "$HOME/.local/share/asr-tool/bootstrap/bin" <<'PY'
+"""Shared by Bash and the generated PowerShell installer."""
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
 
-  if [[ "$mode" == auto && "$tag" != v3.[5-8].* && -z "${CI:-}" &&
-        "${ASR_TOOL_ASSUME_YES:-0}" != 1 ]]; then
-    input="$(prompt_input_path)"
-    output="$(prompt_output_path)"
-    if [[ -n "$input" && -n "$output" && ( -t 1 || -n "${ASR_TOOL_PROMPT_OUTPUT:-}" ) ]]; then
-      prepare_local_tools "$binary" || return 3
-      # With curl | bash, stdin contains the installer, not the user's reply.
-      "$binary" setup --ask < "$input" > "$output" && return 0
-      error "CLI installed. Retry model setup with asr-tool setup."
-      return 3
-    fi
-  fi
-  if [[ "$mode" == now ]]; then
-    prepare_local_tools "$binary" || return 3
-    "$binary" setup || {
-      error "CLI installed. Retry model setup with asr-tool setup."
-      return 3
-    }
-  else
-    echo 'Skipped local setup. To prepare local transcription, rerun with --download-models.'
-  fi
+# Release asset digests, in ffmpeg and ffprobe order.
+MEDIA = {
+    "darwin": ("darwin-arm64", "8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa",
+               "d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be"),
+    "linux": ("linux-x64", "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa",
+              "25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067"),
+    "win32": ("win32-x64", "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77",
+              "f309e6223ad89d2fe54bccd420a7709b66fd27540674e92309578ed491a43c8d"),
+}
+
+
+def media_tools(dest):
+    for index, name in enumerate(("ffmpeg", "ffprobe")):
+        if shutil.which(name):
+            subprocess.run([name, "-version"], check=True, stdout=subprocess.DEVNULL)
+            continue
+        if any(os.getenv(key, "").lower() in ("true", "1", "yes", "on")
+               for key in ("ASR_OFFLINE", "HF_HUB_OFFLINE", "UV_OFFLINE")):
+            raise RuntimeError(f"Offline setup requires {name}.")
+        if dest is None:
+            raise RuntimeError(f"Missing {name} in the Docker image. Rebuild the image.")
+        platform, *digests = MEDIA[sys.platform]
+        print(f"Preparing private {name}", flush=True)
+        dest.mkdir(parents=True, exist_ok=True)
+        url = f"https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/{name}-{platform}.gz"
+        with tempfile.TemporaryDirectory(dir=dest) as tmp:
+            archive = Path(tmp) / "download.gz"
+            if shutil.which("curl"):
+                subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", archive, url], check=True)
+            else:
+                with urllib.request.urlopen(url, timeout=90) as source, archive.open("wb") as out:
+                    shutil.copyfileobj(source, out)
+            with archive.open("rb") as source:
+                if hashlib.file_digest(source, "sha256").hexdigest() != digests[index]:
+                    raise RuntimeError(f"SHA-256 verification failed for {name}")
+            exe = Path(tmp) / (name + (".exe" if os.name == "nt" else ""))
+            with gzip.open(archive) as source, exe.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            exe.chmod(0o755)
+            subprocess.run([exe, "-version"], check=True, stdout=subprocess.DEVNULL)
+            exe.replace(dest / exe.name)
+        os.environ["PATH"] = str(dest) + os.pathsep + os.environ["PATH"]
+
+
+def prepare_agents(binary, remote, offline):
+    # Exercise the same uv script and Python version used on the first real call.
+    commands = [["mcp", "--help"], ["--server", "http://127.0.0.1", "--help"]]
+    if not remote:
+        commands.append(["serve", "--help"])
+    subprocess.run([binary, *commands[0]], stdout=subprocess.DEVNULL, check=True)
+    for args in commands:
+        subprocess.run([binary, *args], env=offline, stdout=subprocess.DEVNULL, check=True)
+
+
+def nvidia_present():
+    if shutil.which("nvidia-smi") or Path("/proc/driver/nvidia").exists():
+        return True
+    if sys.platform == "linux":
+        return any(p.read_text().strip() == "0x10de" for p in Path("/sys/bus/pci/devices").glob("*/vendor"))
+    if sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Enum\PCI") as pci:
+                return any(winreg.EnumKey(pci, i).startswith("VEN_10DE") for i in range(winreg.QueryInfoKey(pci)[0]))
+        except OSError:
+            return False
+    return False
+
+
+def local_setup(binary):
+    plan = json.loads(subprocess.check_output([binary, "setup", "--dry-run", "--json"]))
+    device = plan.get("device")
+    if device == "cuda":
+        # Do not silently install a CPU runtime after a failed CUDA installation.
+        os.environ["ASR_QWEN_DEVICE"] = "cuda"
+        print("Preparing Qwen with CUDA", flush=True)
+    elif os.getenv("ASR_QWEN_DEVICE") == "cuda":
+        raise RuntimeError("CUDA unavailable. Check the NVIDIA driver, available VRAM and GPU visibility.")
+    elif sys.platform != "darwin" and os.getenv("ASR_QWEN_DEVICE", "auto") == "auto":
+        if nvidia_present():
+            print("NVIDIA detected but CUDA not selected. Check the driver, nvidia-smi, GPU visibility "
+                  "and free memory. Using CPU.", file=sys.stderr)
+    try:
+        subprocess.run([binary, "setup"], check=True)
+    except subprocess.CalledProcessError:
+        if device == "cuda":
+            print("Check the NVIDIA driver for CUDA 12.8. To retry on CPU, set ASR_QWEN_DEVICE=cpu.",
+                  file=sys.stderr)
+        raise
+    return device
+
+
+def offline_test(binary, offline, device):
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp).resolve()
+        audio, result = work / "check.wav", work / "result.json"
+        # A generated signal exercises media decoding and inference without user recordings.
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=330:duration=2", "-ar", "16000", audio], check=True, env=offline)
+        subprocess.run([binary, audio, "-f", "json", "-o", result], check=True, cwd=work,
+                       env=dict(offline, ASR_TASK_DIRECTORY=str(work / "tasks")))
+        report = json.loads(result.read_bytes())
+        if not isinstance(report, dict) or not isinstance(report.get("text"), str):
+            raise RuntimeError("The offline test did not produce a transcript.")
+        settings = report.get("settings") or report.get("decoding_settings", {})
+        actual = settings.get("model_device") or settings.get("selected_backend")
+        if device == "cuda" and not (str(actual).split(":")[0] == "cuda" and settings.get("cuda_runtime")
+                                     and settings.get("generation_calls", 0) > 0):
+            raise RuntimeError("Offline transcription did not run on the selected NVIDIA GPU.")
+        print("Offline transcription verified", actual or device or "native")
+
+
+def prepare(binary, mode, dest):
+    os.environ.pop("ASR_SERVER", None)
+    if mode != "remote":
+        media_tools(dest)
+    if mode not in ("now", "remote"):
+        print("Missing models will download on first use.")
+        return
+    device = local_setup(binary) if mode == "now" else None
+    offline = dict(os.environ, ASR_OFFLINE="1", UV_OFFLINE="1", HF_HUB_OFFLINE="1",
+                   TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
+    prepare_agents(binary, mode == "remote", offline)
+    if mode == "remote":
+        print("Remote client ready. Set ASR_SERVER or use --server.")
+    else:
+        offline_test(binary, offline, device)
+
+
+if __name__ == "__main__":
+    try:
+        prepare(sys.argv[1], sys.argv[2], Path(sys.argv[3]) if len(sys.argv) > 3 else None)
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+        sys.exit(f"Installation incomplete: {error}\nCheck asr-tool doctor and retry the installer.")
+PY
 }
 
 main() {
@@ -1052,9 +882,9 @@ main() {
     case "$option" in
       --help|-h)
         echo 'Usage: bash install.sh [--codex | --claude | --both | --cli-only] [--download-models | --skip-models | --remote-only]'
-        echo 'First interactive install asks whether to download the default transcription models.'
-        echo 'Press Enter to defer. Upgrades and unattended installs defer unless --download-models is set.'
-        echo '--skip-models skips local setup. --remote-only prepares the remote CLI client without FFmpeg or models.'
+        echo 'Installs the CLI and Skills for detected agents without prompting.'
+        echo 'Use --download-models to prepare and verify offline transcription.'
+        echo '--remote-only prepares the remote client without local models or FFmpeg.'
         echo 'Run bash install.sh --uninstall to remove the CLI and Skills.'
         return 0 ;;
       --uninstall)
@@ -1093,11 +923,14 @@ main() {
 
   binary="$(binary_install_dir)/$(release_binary_name "$(normalized_os)")"
   if [[ "$models" == auto && -n "${ASR_SERVER:-}" ]]; then models=remote; fi
-  if [[ "$models" == auto && -f "$binary" ]]; then models=skip; fi
+  ensure_uv || return 3
   install_or_update_binary "$latest_tag"
   if ! is_windows; then link_cli; fi
   install_skills "$latest_tag" ${targets[@]+"${targets[@]}"}
   if is_windows; then ensure_path_configuration; fi
+  persist_bootstrap
+  prepare_runtime "$binary" "$models" || return 3
+  use_private_tools
   persist_bootstrap
 
   printf '\nCLI installed.\n'
@@ -1106,7 +939,6 @@ main() {
   printf '  Hugging Face Hub: %s\n' "$(hub_cache_dir)"
   printf '  Other sources and legacy models: %s\n' "$(model_cache_dir)"
   printf 'Open a new terminal or source your shell rc file if the PATH change is not visible yet.\n'
-  prepare_install_models "$binary" "$models" "$latest_tag"
 }
 
 if [[ -z "${ASR_TOOL_INSTALL_SOURCE_ONLY:-}" ]]; then

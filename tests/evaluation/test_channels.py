@@ -19,7 +19,8 @@ class Channels(unittest.TestCase):
                 with zipfile.ZipFile(dest / f"asr-tool-{name}.zip", "w") as archive:
                     archive.writestr("asr-tool.exe" if name.startswith("windows") else "asr-tool", name)
             (dest / "asr-tool-skill.zip").write_bytes(b"fixture")
-            channels.generate(dest, "v3.5.0")
+            channels.generate(dest, "v3.5.0", tap=dest / "tap")
+            self.assertEqual((dest / "tap/Formula/asr-tool.rb").read_bytes(), (dest / "asr-tool.rb").read_bytes())
             script = (dest / "install.ps1").read_text()
             winget = (dest / "xpfo-go.asr-tool.yaml").read_text()
             windows = channels.checksum(dest / "asr-tool-windows-x86_64.zip")
@@ -29,7 +30,10 @@ class Channels(unittest.TestCase):
             self.assertNotRegex(script, r"@[A-Z_]+@")
             self.assertIn("[switch]$DownloadModels", script)
             self.assertIn("[switch]$SkipModels", script)
-            self.assertIn("& $binary setup --ask", script)
+            self.assertNotIn("setup --ask", script)
+            self.assertIn('[string]$Client = "Auto"', script)
+            self.assertIn("[switch]$RemoteOnly", script)
+            self.assertIn("Offline transcription verified", script)
             self.assertIn(channels.checksum(dest / "asr-tool-macos-arm64.zip"), (dest / "asr-tool.rb").read_text())
             self.assertEqual(len(list(dest.glob("*.whl"))), len(channels.PLATFORMS) + 1)
             for wheel in dest.glob("*.whl"):

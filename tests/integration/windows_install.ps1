@@ -21,6 +21,11 @@ try {
     $null = [scriptblock]::Create($source)
     $install = [scriptblock]::Create($source.Replace('$HOME', '$workRoot'))
     $cli = Join-Path $workRoot '.local/share/asr-tool/cli/asr-tool.exe'
+    $hermes = Join-Path $workRoot '.hermes'
+    $null = New-Item -ItemType Directory -Path $hermes
+    & $install
+    if (!(Test-Path (Join-Path $hermes 'skills/asr-tool/SKILL.md'))) { throw 'Hermes was not detected' }
+    if (Test-Path $env:CLAUDE_CONFIG_DIR) { throw 'Created missing Claude config during auto install' }
     foreach ($attempt in 1,2) {
         & $install -Client Both
         if ((& $cli --version) -ne "asr-tool $Version") { throw 'Installed version mismatch' }
@@ -41,7 +46,7 @@ try {
     if ((& $cli --version) -ne "asr-tool $Version") { throw "Failed setup removed the CLI" }
     & $install -Uninstall
     if (Test-Path $cli) { throw 'Uninstall left the managed executable behind' }
-    foreach ($client in @($env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR)) {
+    foreach ($client in @($env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR, $hermes)) {
         if (Test-Path (Join-Path $client 'skills/asr-tool/SKILL.md')) { throw 'Uninstall left a managed Skill' }
     }
 } finally {

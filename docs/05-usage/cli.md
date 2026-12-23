@@ -49,7 +49,7 @@ unset ASR_SERVER
 
 ## 第一份稿件
 
-三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.9.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
+三端都支持保存任务。以下命令在仓库根目录执行，Windows 见 [PowerShell 示例](platforms.md#windows-听写预览)。以下示例使用[源码构建](../04-testing/development.md)的 `asr-tool`。如果已打包 macOS 应用，也可以用 `build/releases/v3.10.0/asr-file` 执行相同的 `models` 和 `task` 子命令。把示例录音名换成自己的文件。
 
 ```bash
 tools/dev build
@@ -128,7 +128,7 @@ MCP 的 `read_transcript` 和 [HTTP](http.md) 的 `GET /v1/transcripts/{document
 
 ## 模型
 
-3.9.0 可以[在安装时下载模型](install.md#安装时下载模型)，也可以运行 `asr-tool setup --ask` 查看下载量后再决定。转写时先查本机缓存，缺文件就自动下载。桌面版、CLI、MCP 按同一份[登记表](../../src/domains/models/registry/models.json)校验文件大小和 SHA-256。离线前先下载所需功能，再检查模型和 Python 依赖。
+用 [3.10.0 安装脚本](install.md#使用-3100-安装脚本)加 `--download-models` 可以提前下载模型和验证离线转写，也可以运行 `asr-tool setup --ask` 查看下载量后再决定。转写时先查本机缓存，缺文件就自动下载。桌面版、CLI、MCP 按同一份[登记表](../../src/domains/models/registry/models.json)校验文件大小和 SHA-256。离线前先下载所需功能，再检查模型和 Python 依赖。
 
 ```bash
 asr-tool doctor

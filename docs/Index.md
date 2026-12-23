@@ -1,6 +1,6 @@
 # asr-tool 文档
 
-[中文首页](../README.md) · [English](../README.en.md) · [3.9.0 版本说明](releases/v3.9.0.md) · [当前进度](08-progress/current.md) · [产品迭代](08-progress/product.md)
+[中文首页](../README.md) · [English](../README.en.md) · [3.10.0 版本说明](releases/v3.10.0.md) · [当前进度](08-progress/current.md) · [产品迭代](08-progress/product.md)
 
 ## 第一次来
 

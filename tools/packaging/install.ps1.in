@@ -1,7 +1,7 @@
 # Generated with the same release payload checks as install.sh.
 [CmdletBinding()]
 param(
-    [ValidateSet("CLI","Codex","Claude","Both")][string]$Client = "CLI",
+    [ValidateSet("Auto","CLI","Codex","Claude","Both")][string]$Client = "Auto",
     [switch]$DownloadModels,
     [switch]$SkipModels,
     [switch]$RemoteOnly,
@@ -16,8 +16,14 @@ $base = "https://github.com/xpfo-go/asr-tool/releases/download/$tag"
 $cli = Join-Path $HOME ".local/share/asr-tool/cli"
 $codex = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
 $claude = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
-$codex = Join-Path $codex "skills/asr-tool"
-$claude = Join-Path $claude "skills/asr-tool"
+$roots = @($codex, $claude, "$HOME/.agents", "$HOME/.gemini", "$HOME/.openclaw", "$HOME/.hermes")
+$clients = switch ($Client) {
+    "Auto"   { $roots | Where-Object { Test-Path -LiteralPath $_ -PathType Container } }
+    "Both"   { $codex; $claude }
+    "Codex"  { $codex }
+    "Claude" { $claude }
+}
+$targets = @($clients | Where-Object { $_ } | Select-Object -Unique | ForEach-Object { Join-Path $_ "skills/asr-tool" })
 if (![Environment]::Is64BitOperatingSystem) { throw "Requires 64-bit Windows" }
 $bootstrap = Join-Path $HOME ".local/share/asr-tool/bootstrap"
 $privatePython = Join-Path $bootstrap "python/Scripts/python.exe"
@@ -26,9 +32,8 @@ $offline = @($env:ASR_OFFLINE, $env:HF_HUB_OFFLINE, $env:UV_OFFLINE) -match '^(1
 
 function Set-AsrPath {
     $paths = @($cli)
-    foreach ($tool in @($privatePython, $privateUv)) {
-        if (Test-Path -LiteralPath $tool -PathType Leaf) { $paths += Split-Path $tool }
-    }
+    if (Test-Path -LiteralPath $privatePython -PathType Leaf) { $paths += Split-Path $privatePython }
+    if (Test-Path -LiteralPath (Split-Path $privateUv) -PathType Container) { $paths += Split-Path $privateUv }
     [Environment]::SetEnvironmentVariable("Path", (($paths + $rest) -join ";"), "User")
     $env:Path = ($paths -join ";") + ";" + $processPath
 }
@@ -73,31 +78,6 @@ function Get-AsrPython {
     return $privatePython
 }
 
-function Initialize-AsrLocalTools {
-    if ($offline) { return }
-    if (!(Test-Path -LiteralPath $privateUv) -and !(Get-Command uv.exe -ErrorAction SilentlyContinue)) {
-        $plan = & $binary setup --dry-run --json | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0 -or !$plan) { throw "Run asr-tool doctor to check local dependencies." }
-        $needsUv = $plan.blockers -like "Install uv*"
-        if (!$needsUv) {
-            $portable = & $binary models plan portable 2>$null
-            if ($LASTEXITCODE -eq 0) { $needsUv = !($portable | ConvertFrom-Json).runtime_ready }
-        }
-        if ($needsUv) {
-            $null = Get-AsrUv
-            Set-AsrPath
-        }
-    }
-    if ((Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -and (Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) { return }
-    if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
-        winget.exe install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements
-        $env:Path += ";" + [Environment]::GetEnvironmentVariable('Path', 'User')
-    }
-    if (!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {
-        throw "CLI installed. Install FFmpeg including ffprobe, reopen the terminal and run asr-tool setup."
-    }
-}
-
 $installerPython = Get-AsrPython
 
 function Get-AsrPackage($Name, $Hash) {
@@ -126,45 +106,32 @@ $processPath = $env:Path
 $managed = @($cli, (Split-Path $privatePython), (Split-Path $privateUv))
 $rest = @($userPath -split ";" | Where-Object { $_ -and $_ -notin $managed })
 if ($Uninstall) {
-    Invoke-AsrInstaller $remove @($cli, (Join-Path $HOME ".local/bin/asr-tool"), $codex, $claude)
+    $folders = @($cli, (Join-Path $HOME ".local/bin/asr-tool"))
+    foreach ($root in $roots) { $folders += Join-Path $root "skills/asr-tool" }
+    Invoke-AsrInstaller $remove $folders
     if (!(Test-Path -LiteralPath $cli)) {
         [Environment]::SetEnvironmentVariable("Path", ($rest -join ";"), "User")
     }
     return
 }
 $binary = Join-Path $cli "asr-tool.exe"
-$firstInstall = !(Test-Path -LiteralPath $binary -PathType Leaf)
+$null = Get-AsrUv
+$runtime = @'
+@PREPARE_RUNTIME@
+'@
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
 try {
     $archive = Get-AsrPackage "asr-tool-windows-x86_64.zip" '@CLI_SHA@'
-    if ($Client -ne "CLI") { $skills = Get-AsrPackage "asr-tool-skill.zip" '@SKILL_SHA@' }
+    if ($targets.Count) { $skills = Get-AsrPackage "asr-tool-skill.zip" '@SKILL_SHA@' }
     Invoke-AsrInstaller $payload @($archive, $cli, $tag)
     Set-AsrPath
-    if ($Client -in @("Codex","Both")) { Invoke-AsrInstaller $skill @($skills, $codex, $tag) }
-    if ($Client -in @("Claude","Both")) { Invoke-AsrInstaller $skill @($skills, $claude, $tag) }
-    Write-Host "Installed asr-tool $tag."
+    foreach ($target in $targets) { Invoke-AsrInstaller $skill @($skills, $target, $tag) }
 } finally {
     Remove-Item -LiteralPath $work.FullName -Recurse -Force
 }
 
-if ($RemoteOnly -or ($env:ASR_SERVER -and !$DownloadModels -and !$SkipModels)) {
-    $null = Get-AsrUv
-    Set-AsrPath
-    Write-Host "Remote client ready. Set ASR_SERVER or use --server to select your server."
-    return
-}
-if ($DownloadModels) {
-    Initialize-AsrLocalTools
-    & $binary setup
-} elseif ($firstInstall -and !$SkipModels -and !$env:CI -and $env:ASR_TOOL_ASSUME_YES -ne "1" -and
-          [Environment]::UserInteractive -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected -and
-          !([Environment]::GetCommandLineArgs() -match '^-(NonI|NonInteractive)$')) {
-    Initialize-AsrLocalTools
-    & $binary setup --ask
-} else {
-    Write-Host "Skipped local setup. To prepare local transcription, rerun with -DownloadModels."
-    return
-}
-if ($LASTEXITCODE -ne 0) {
-    throw "CLI installed. Retry model setup with asr-tool setup."
-}
+$mode = if ($DownloadModels) { "now" } elseif ($RemoteOnly -or ($env:ASR_SERVER -and !$SkipModels)) { "remote" } else { "auto" }
+$runtime | & $installerPython -I -X utf8 -B - $binary $mode (Split-Path $privateUv)
+if ($LASTEXITCODE -ne 0) { throw "CLI installed. Retry model setup by running the installer again." }
+Set-AsrPath
+Write-Host "Installed asr-tool $tag and $($targets.Count) Skills."

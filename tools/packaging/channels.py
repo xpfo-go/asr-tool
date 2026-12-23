@@ -24,7 +24,7 @@ def powershell(dest, tag, windows):
     template = (HERE / "install.ps1.in").read_text()
     script = (HERE.parents[1] / "install.sh").read_text()
     for token, name in (("INSTALL_PAYLOAD", "install_payload"), ("INSTALL_SKILL", "install_or_update_skill"),
-                        ("UNINSTALL_CLI", "uninstall_cli")):
+                        ("UNINSTALL_CLI", "uninstall_cli"), ("PREPARE_RUNTIME", "prepare_runtime")):
         code = script.split(name + "() {", 1)[1].split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         compile(code, name, "exec")
         if not code.isascii():
@@ -65,7 +65,7 @@ ManifestVersion: 1.9.0
     (dest / "xpfo-go.asr-tool.yaml").write_text(manifest)
 
 
-def homebrew(dest, version, archive):
+def homebrew(dest, version, archive, tap=None):
     formula = f'''class AsrTool < Formula
   desc "Transcribe audio and video with Qwen3-ASR and Whisper"
   homepage "{PROJECT}"
@@ -94,6 +94,10 @@ def homebrew(dest, version, archive):
 end
 '''
     (dest / "asr-tool.rb").write_text(formula)
+    if tap is not None:
+        folder = tap / "Formula"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "asr-tool.rb").write_text(formula)
 
 
 @contextmanager
@@ -156,7 +160,7 @@ def main():
         write(info + "entry_points.txt", b"[console_scripts]\nasr-tool = asr_tool:main\n")
 
 
-def generate(dest, tag):
+def generate(dest, tag, tap=None):
     if not re.fullmatch(r"v\d+\.\d+\.\d+(-rc(\.\d+)?)?", tag):
         raise ValueError("Invalid release tag")
     version = tag[1:]
@@ -171,12 +175,13 @@ def generate(dest, tag):
             powershell(dest, tag, archive)
             winget(dest, version, archive)
         if platform == "macos-arm64":
-            homebrew(dest, version, archive)
+            homebrew(dest, version, archive, tap)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
     parser.add_argument("tag")
+    parser.add_argument("--tap", type=Path, help="Also write Formula/asr-tool.rb to a local Homebrew tap")
     args = parser.parse_args()
-    generate(args.dest, args.tag)
+    generate(args.dest, args.tag, args.tap)

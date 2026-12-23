@@ -44,9 +44,9 @@ asr-tool 可以将音频和视频文件中的语音转成文字，也能实时�
 
 ### 1. 安装 Skill
 
-下面的命令用 Bash 和 curl 安装发布版。3.9.0 的安装脚本需要 Python 3.11 或更高版本。Windows 可用 Git Bash，Linux ARM64 请[从源码构建或用 Docker 部署](docs/05-usage/platforms.md#linux-服务)。
+仓库里的 [install.sh](install.sh) 会自动识别 Codex、Claude Code、Hermes 等客户端，共用一份 CLI。安装时会补齐缺少的 Python、uv 和 FFmpeg，不需要 Git。
 
-安装 Skill 不用预装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。首次配置 Qwen3-ASR、启动 MCP 或 HTTP 服务、用 CLI 连接远程服务时需要 uv。本机转写还需要 FFmpeg（含 ffprobe）。
+下面的下载链接指向 GitHub 发布版。**3.9.0 的安装脚本仍需 Python 3.11+**，本机转写请先装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 FFmpeg（含 ffprobe）。Linux ARM64 可用 [Docker](docs/05-usage/platforms.md#docker-部署)。
 
 <details>
 <summary>安装前更改模型缓存目录（例如 Windows 的 D 盘）</summary>
@@ -70,7 +70,7 @@ export XDG_CACHE_HOME="$PWD/cache"
 
 </details>
 
-**常规安装**
+**macOS / Linux**
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -82,21 +82,29 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash -s -- --download-models
 ```
 
-第一次安装时，选“常规安装”可以先查看缺少哪些模型、需要下载多少数据。输入 `y` 立即下载，直接回车则留到第一次本机转写时自动下载。Qwen3-ASR 等模型使用 Hugging Face 共享缓存，已有的文件不会重复下载。
+**Windows PowerShell**
 
-安装时可勾选 Codex、Claude Code 或 Hermes，多个客户端共用一份 CLI。只装 CLI 时，下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 并运行 `bash install.sh --cli-only`。
+```powershell
+irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1 | iex
+```
 
-下载 [Bash 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 或 [PowerShell 脚本](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1)，运行以下命令即可安装 CLI 以及 Codex 和 Claude Code 的 Skill。
+3.9.0 的 PowerShell 脚本默认只装 CLI。要同时安装 Codex 和 Claude Code 的 Skill 并下载模型，运行下面这条命令。
 
-| 何时下载模型 | Bash | Windows PowerShell |
-| --- | --- | --- |
-| 安装时下载 | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
-| 跳过模型下载 | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+```powershell
+& ([scriptblock]::Create((irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1))) -Client Both -DownloadModels
+```
 
-如果已克隆仓库，在项目根目录运行 `bash install.sh` 即可。仓库里的脚本会复用已有的 Python 3.11+，缺少时会自动准备 uv 和独立的 Python 环境。
+**从源码目录安装**
 
-- `bash install.sh --skip-models` 只装 CLI 和所选 Skill，跳过本机转写配置。
-- `bash install.sh --remote-only` 为远程调用补装缺少的 uv，跳过 FFmpeg 和模型。
+在仓库根目录任选一条命令。脚本会下载已编译的 CLI。
+
+```bash
+bash install.sh                    # 首次转写时再下载模型
+bash install.sh --download-models  # 现在下载，用两秒测试音频验证离线转写
+bash install.sh --remote-only      # 只连服务器，跳过本机模型和 FFmpeg
+```
+
+只装命令行可加 `--cli-only`。Qwen3-ASR 复用 Hugging Face 共享缓存。Windows 和 Linux 上，显存和驱动满足要求时，安装器会优先为 Qwen 准备 CUDA 运行库，并在离线测试中核对实际推理设备。
 
 重开终端，运行 `asr-tool --version` 查看版本。[Windows 安装与升级](docs/05-usage/platforms.md#windows-安装和升级)
 
@@ -207,7 +215,7 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ### 5. macOS App
 
-[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/download/v3.9.0/asr-desktop-macos-arm64.dmg)（Apple Silicon，macOS 15 及以上）
+[下载桌面版](https://github.com/xpfo-go/asr-tool/releases/latest/download/asr-desktop-macos-arm64.dmg)（Apple Silicon，macOS 15 及以上）
 
 - `ASR 文件转写.app` 导入录音或视频后，点击时间戳回听。按 ⇧⌘G 粘贴 Agent 返回的 `稿件ID#段落编号`，可跳到指定段落。
 - `ASR Dictation.app` 启动后常驻菜单栏。授权麦克风和辅助功能，按住右 Option 说话，松开后定稿。退出应用即释放模型。
@@ -219,14 +227,14 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ```bash
 tools/dev package
-open "build/releases/v3.9.0/ASR 文件转写.app"
+open "build/releases/v3.10.0/ASR 文件转写.app"
 ```
 
 </details>
 
 ## 平台与硬件
 
-[3.9.0 下载](https://github.com/xpfo-go/asr-tool/releases/tag/v3.9.0) · [版本说明](docs/releases/v3.9.0.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
+[下载发布版](https://github.com/xpfo-go/asr-tool/releases/latest) · [3.10.0 版本说明](docs/releases/v3.10.0.md) · [Windows 和 Linux 安装指南](docs/05-usage/platforms.md)
 
 | 平台 | 文件转写 | 桌面应用 |
 | --- | --- | --- |

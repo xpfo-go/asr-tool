@@ -19,7 +19,7 @@ assert_eq() {
   exit 1
 }
 
-unset CI ASR_TOOL_ASSUME_YES
+unset CI ASR_TOOL_ASSUME_YES CODEX_HOME CLAUDE_CONFIG_DIR ASR_SERVER
 ASR_TOOL_INSTALL_SOURCE_ONLY=1 source "$script_path"
 ASR_TOOL_INSTALL_SOURCE_ONLY=1 bash < "$script_path" >/dev/null
 
@@ -31,7 +31,8 @@ if (selected_skill_targets --unknown) 2>/dev/null; then exit 1; fi
 (
   resolve_latest_release_tag() { echo vtest; }
   ensure_path_configuration() { :; }
-  ensure_ffmpeg() { :; }
+  ensure_uv() { :; }
+  prepare_runtime() { [[ "$2" == skip ]]; }
   link_cli() { :; }
   install_or_update_binary() { echo 'CLI installed'; }
   install_or_update_skill() { echo 'Unexpected skill'; exit 1; }
@@ -80,132 +81,35 @@ assert_eq "3" "${#detected_roots[@]}"
 assert_eq "Claude|$temp_home/.claude/skills" "${detected_roots[0]}"
 assert_eq "OpenClaw|$temp_home/.openclaw/skills" "${detected_roots[1]}"
 assert_eq "Hermes|$temp_home/.hermes/skills" "${detected_roots[2]}"
-selected_targets=()
-while IFS= read -r selected_target; do
-  selected_targets+=("$selected_target")
-done < <(prompt_for_targets)
-assert_eq "3" "${#selected_targets[@]}"
-
-prompt_input_file="$(mktemp "${TMPDIR:-/tmp}/asr-tool-prompt-in.XXXXXX")"
-prompt_output_file="$(mktemp "${TMPDIR:-/tmp}/asr-tool-prompt-out.XXXXXX")"
-printf 'a\033[B \n' > "$prompt_input_file"
-interactive_targets=()
-while IFS= read -r interactive_target; do
-  interactive_targets+=("$interactive_target")
-done < <(
-  ASR_TOOL_PROMPT_INPUT="$prompt_input_file" \
-  ASR_TOOL_PROMPT_OUTPUT="$prompt_output_file" \
-  prompt_for_targets
-)
-assert_eq "1" "${#interactive_targets[@]}"
-assert_eq "OpenClaw|$temp_home/.openclaw/skills" "${interactive_targets[0]}"
-grep -F 'Detected skill roots (default: all)' "$prompt_output_file" >/dev/null
-grep -F 'Use Up/Down to move, Space to toggle, a to toggle all, Enter to confirm.' "$prompt_output_file" >/dev/null
+assert_eq "3" "$(selected_skill_targets "" </dev/null | grep -c '|')"
+mkdir -p "$temp_home/custom codex"
+assert_eq "Codex|$temp_home/custom codex/skills" "$(
+  CODEX_HOME="$temp_home/custom codex" selected_skill_targets "" | grep '^Codex|'
+)"
 (
   export HOME="$temp_home/first install"
-  export ASR_TOOL_PROMPT_INPUT="$prompt_input_file" ASR_TOOL_PROMPT_OUTPUT="$prompt_output_file"
-  export ASR_TOOL_TEST_OS=Darwin
+  mkdir -p "$HOME/.hermes"
   resolve_latest_release_tag() { echo v3.9.0; }
   ensure_path_configuration() { :; }
-  ensure_ffmpeg() { :; }
+  ensure_uv() { :; }
   link_cli() { :; }
-  install_or_update_binary() {
-    mkdir -p "$(binary_install_dir)"
-    cat > "$(binary_install_dir)/asr-tool" <<'SH'
-#!/bin/bash
-echo "$*" >> "$HOME/calls"
-exit "${TEST_SETUP_EXIT:-0}"
-SH
-    chmod +x "$(binary_install_dir)/asr-tool"
-  }
-  main --cli-only >/dev/null
-  assert_eq "setup --ask" "$(cat "$HOME/calls")"
+  install_or_update_binary() { :; }
+  install_skills() { echo "$*" >> "$HOME/clients"; }
+  prepare_runtime() { echo "$2" >> "$HOME/modes"; return "${TEST_SETUP_EXIT:-0}"; }
+  main </dev/null >/dev/null
+  assert_eq "v3.9.0 Hermes|$HOME/.hermes/skills" "$(cat "$HOME/clients")"
   main --cli-only >/dev/null
   main --skip-models --cli-only >/dev/null
-  assert_eq "setup --ask" "$(cat "$HOME/calls")"
   main --cli-only --download-models >/dev/null
-  assert_eq $'setup --ask\nsetup' "$(cat "$HOME/calls")"
+  main --remote-only >/dev/null
+  ASR_SERVER=http://localhost main >/dev/null
+  assert_eq $'auto\nauto\nskip\nnow\nremote\nremote' "$(cat "$HOME/modes")"
   if (main --download-models --skip-models) >/dev/null 2>&1; then exit 1; fi
+  if (main --remote-only --download-models) >/dev/null 2>&1; then exit 1; fi
   if (main --uninstall --download-models) >/dev/null 2>&1; then exit 1; fi
   TEST_SETUP_EXIT=3 main --download-models --cli-only >"$HOME/log" 2>&1 && exit 1
-  grep -F 'Retry model setup with asr-tool setup' "$HOME/log" >/dev/null
-  [[ -x "$(binary_install_dir)/asr-tool" ]]
-  rm "$(binary_install_dir)/asr-tool"
-  CI=true main --cli-only >/dev/null
-  assert_eq "3" "$(wc -l < "$HOME/calls" | tr -d ' ')"
+  if grep -q 'CLI installed' "$HOME/log"; then exit 1; fi
 )
-rm -f "$prompt_input_file" "$prompt_output_file"
-
-pty_capture_file="$(mktemp "${TMPDIR:-/tmp}/asr-tool-pty-capture.XXXXXX")"
-SCRIPT_PATH="$script_path" TEST_HOME="$temp_home" PTY_CAPTURE_FILE="$pty_capture_file" python3 <<'PY'
-import os
-import errno
-import pty
-import select
-import signal
-import sys
-import time
-
-script_path = os.environ["SCRIPT_PATH"]
-test_home = os.environ["TEST_HOME"]
-capture_file = os.environ["PTY_CAPTURE_FILE"]
-pid, master_fd = pty.fork()
-if pid == 0:
-    os.environ["HOME"] = test_home
-    os.execvpe(
-        "bash",
-        ["bash", "-c", f'set -euo pipefail; source "{script_path}"; prompt_for_targets >/dev/null'],
-        os.environ,
-    )
-
-output = bytearray()
-sent = False
-deadline = time.monotonic() + 10
-eof = False
-try:
-    while time.monotonic() < deadline:
-        rlist, _, _ = select.select([master_fd], [], [], 0.2)
-        if master_fd not in rlist:
-            continue
-        try:
-            chunk = os.read(master_fd, 4096)
-        except OSError as error:
-            # Linux PTY masters report EIO when the slave closes.
-            if error.errno != errno.EIO:
-                raise
-            chunk = b""
-        if not chunk:
-            eof = True
-            break
-        output.extend(chunk)
-        if (not sent) and b"Use Up/Down to move" in output:
-            os.write(master_fd, b"\x1b[B\r")
-            sent = True
-finally:
-    if not eof:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    _, status = os.waitpid(pid, 0)
-    os.close(master_fd)
-
-with open(capture_file, "wb") as fh:
-    fh.write(output)
-if not eof or not sent or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-    sys.stderr.write("pty menu did not display and exit successfully\n")
-    sys.exit(1)
-PY
-python3 - "$pty_capture_file" <<'PY'
-import pathlib
-import sys
-
-capture = pathlib.Path(sys.argv[1]).read_bytes()
-if b"^[[B" in capture:
-    sys.stderr.write("pty menu unexpectedly echoed raw down-arrow sequences\n")
-    sys.exit(1)
-PY
-rm -f "$pty_capture_file"
 
 assert_eq "$temp_home/model cache/asr-tool/models" "$(XDG_CACHE_HOME="$temp_home/model cache/" model_cache_dir)"
 assert_eq "$temp_home/.cache/asr-tool/models" "$(XDG_CACHE_HOME= model_cache_dir)"

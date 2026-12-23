@@ -69,3 +69,11 @@ Linux ARM64 CPU 容器断网启动后，两种模式的 Compose 健康检查都�
 Mac 上用临时用户目录、3.9.0 本地安装包和终端管道验证。空缓存下选中了 Qwen3-ASR 1.7B 和对齐模型，待下载权重共 3.74 GB。回车后没有写入模型。用本机已有权重模拟下载源，选择下载后通过离线校验。模拟下载失败时返回 3，恢复下载源后单独执行 `asr-tool setup` 成功。另用[安装回归](../../tests/acceptance/first_run.py)验证了安装、转写和卸载。
 
 本机通过 30 项 CTest、541 项 Python 测试、Bash 安装测试和文档检查。Windows 端验证了 PowerShell 脚本生成，实机测试见 [Windows CI 用例](../../tests/integration/windows_install.ps1)。
+
+## 3.10.0 · 自动安装与离线验证
+
+- 默认安装不再询问下载选项。脚本自动识别已有 Agent，按需准备 Python、uv、FFmpeg 和 ffprobe。
+- `--remote-only` 跳过本机模型和媒体工具。`--download-models` 额外准备本地推理环境和服务依赖，离线转写两秒测试音频。选中 CUDA 时检查实际推理设备、运行库和生成次数。
+- 在 Apple Silicon 上用隔离用户目录验证安装、升级、卸载和离线转写。Docker CPU 服务通过启动、健康检查和离线重启。PowerShell 用替代包验证安装流程，CUDA 选择和回退用模拟结果测试。
+
+[版本说明](../releases/v3.10.0.md)

@@ -45,9 +45,9 @@ On macOS, Windows, and Linux, you can run Qwen3-ASR or Whisper locally or host a
 
 ### 1. Install the Skill
 
-The commands below use Bash and curl. The 3.9.0 release installer requires Python 3.11 or later. On Windows, use Git Bash. On Linux ARM64, [build from source or use Docker](docs/05-usage/platforms.md#linux-服务).
+The [installer in this repository](install.sh) detects Codex, Claude Code, Hermes and other agents. They share one CLI. The installer supplies missing Python, uv and FFmpeg tools. You don’t need Git.
 
-You can install the Skill without [uv](https://docs.astral.sh/uv/getting-started/installation/). You’ll need uv to set up Qwen3-ASR, run MCP or HTTP services, or connect to a server through the CLI. Local transcription also requires FFmpeg with ffprobe.
+The download links below point to GitHub Releases. **The 3.9.0 installer still requires Python 3.11+**. For local transcription with that release, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and FFmpeg with ffprobe. On Linux ARM64, use [Docker](docs/05-usage/platforms.md#docker-部署).
 
 <details>
 <summary>Choose a cache folder before installing</summary>
@@ -71,7 +71,7 @@ Other programs that read these variables will use the new folders too. If set, `
 
 </details>
 
-**Standard install**
+**macOS / Linux**
 
 ```bash
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash
@@ -83,21 +83,27 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh | bash -s -- --download-models
 ```
 
-On first use, the standard installer lists missing models and their download sizes. Type `y` to download them now or press Enter to wait until your first local transcription. asr-tool checks the shared Hugging Face cache for Qwen3-ASR and other models and downloads only missing files.
+**Windows PowerShell**
 
-Select Codex, Claude Code, or Hermes. All three share one CLI. For a CLI-only install, download [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) and run `bash install.sh --cli-only`.
+```powershell
+irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1 | iex
+```
 
-To install the CLI and the Skills for both Codex and Claude Code, download the [Bash](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) or [PowerShell](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1) script and choose when to download the models.
+The 3.9.0 PowerShell installer installs just the CLI by default. To include both Codex and Claude Code Skills and download the models, run this instead.
 
-| Download models | Bash | Windows PowerShell |
-| --- | --- | --- |
-| During installation | `bash install.sh --both --download-models` | `.\install.ps1 -Client Both -DownloadModels` |
-| Skip model downloads | `bash install.sh --both --skip-models` | `.\install.ps1 -Client Both -SkipModels` |
+```powershell
+& ([scriptblock]::Create((irm https://github.com/xpfo-go/asr-tool/releases/latest/download/install.ps1))) -Client Both -DownloadModels
+```
 
-If you cloned the repository, run `bash install.sh` from its root. This script reuses Python 3.11+ or installs uv as needed to create a private Python environment.
+**From a source checkout**, choose one command at the repository root. No build is required.
 
-- `bash install.sh --skip-models` installs the CLI and selected Skills without setting up local transcription.
-- `bash install.sh --remote-only` prepares the remote client, installing uv if needed and skipping FFmpeg and models.
+```bash
+bash install.sh                    # Fetch models on first use
+bash install.sh --download-models  # Download now and test offline with two seconds of audio
+bash install.sh --remote-only      # Connect to a server without local models or FFmpeg
+```
+
+Add `--cli-only` to skip Skills. Qwen3-ASR reuses the Hugging Face cache. On Windows and Linux, the installer prefers CUDA for Qwen when the driver and available memory allow it. The offline test checks which device ran inference.
 
 Open a new terminal and run `asr-tool --version`. [Windows installation and upgrades](docs/05-usage/platforms.md#windows-安装和升级)
 
@@ -208,7 +214,7 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ### 5. macOS apps
 
-[Download the desktop apps](https://github.com/xpfo-go/asr-tool/releases/download/v3.9.0/asr-desktop-macos-arm64.dmg) for Apple Silicon running macOS 15 or later.
+[Download the desktop apps](https://github.com/xpfo-go/asr-tool/releases/latest/download/asr-desktop-macos-arm64.dmg) for Apple Silicon running macOS 15 or later.
 
 - Open an audio or video file in `ASR 文件转写.app` and click a timestamp to replay the original audio. Press ⇧⌘G and paste a `transcriptID#paragraphNumber` reference from your agent to jump to a passage.
 - Launch `ASR Dictation.app` and grant Microphone and Accessibility permissions. The app runs in the menu bar. Hold the right Option key to speak and release it to insert the text. Quitting the app unloads the model.
@@ -220,14 +226,14 @@ curl --fail-with-body -F file=@meeting.mp4 -F model=auto -F language=auto \
 
 ```bash
 tools/dev package
-open "build/releases/v3.9.0/ASR 文件转写.app"
+open "build/releases/v3.10.0/ASR 文件转写.app"
 ```
 
 </details>
 
 ## Platforms and hardware
 
-[Download 3.9.0](https://github.com/xpfo-go/asr-tool/releases/tag/v3.9.0) · [Release notes](docs/releases/v3.9.0.md) · [Windows and Linux setup](docs/05-usage/platforms.md)
+[Download the latest release](https://github.com/xpfo-go/asr-tool/releases/latest) · [3.10.0 release notes](docs/releases/v3.10.0.md) · [Windows and Linux setup](docs/05-usage/platforms.md)
 
 | Platform | File transcription | Desktop apps |
 | --- | --- | --- |

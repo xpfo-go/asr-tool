@@ -1,6 +1,23 @@
 # 安装与升级
 
-从同一版本选择一种安装方式，升级也沿用原渠道。安装包只带程序和运行脚本，模型放在共享缓存。从 [GitHub Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 下载对应平台的文件。
+## 使用 3.10.0 安装脚本
+
+在项目根目录执行 `bash install.sh`。脚本下载当前发布版，自动识别已有的 Agent 配置目录。没有检测到 Agent 时只装 CLI。Windows 可以使用 Git Bash。PowerShell 脚本由打包工具生成。
+
+| 用途 | Bash | PowerShell |
+| --- | --- | --- |
+| 首次本机转写时再下载模型 | `bash install.sh` | `.\install.ps1` |
+| 提前准备离线转写 | `bash install.sh --download-models` | `.\install.ps1 -DownloadModels` |
+| 使用远程服务器 | `bash install.sh --remote-only` | `.\install.ps1 -RemoteOnly` |
+| 只安装 CLI | `bash install.sh --cli-only` | `.\install.ps1 -Client CLI` |
+
+安装器会复用已有的 Python 3.11+、uv 和 FFmpeg，缺少时下载到用户目录。已有 `ASR_SERVER` 时默认按远程客户端安装，跳过本机模型和 FFmpeg。远程模式会提前准备 CLI 和 MCP 的文件上传依赖。
+
+提前准备会下载默认文件转写所需的模型和推理环境，准备 MCP 和 HTTP 依赖，再用临时生成的两秒音频跑一次离线推理。安装器检查结果文件和推理设备，不读取用户录音。选择 CUDA 后验证失败会返回非零状态。检查驱动和显存后重试，或显式设置 `ASR_QWEN_DEVICE=cpu`。翻译、其他识别模型等可选功能在使用时单独准备。
+
+## 使用 3.9.0 发布包
+
+安装包只带程序和运行脚本，模型放在共享缓存。从 [GitHub Releases](https://github.com/xpfo-go/asr-tool/releases/latest) 下载对应平台的文件。
 
 | 使用环境 | 安装方式 |
 | --- | --- |
@@ -8,7 +25,7 @@
 | Bash | 下载 `install.sh`，运行 `bash install.sh --both` 安装 CLI 和两个 Skill。仅安装命令行用 `--cli-only`。 |
 | Windows PowerShell | 安装 Python 3.11 或更高版本、FFmpeg 和 uv，运行 `.\install.ps1 -Client Both`。只装 CLI 时省略参数。 |
 | winget | 下载 `xpfo-go.asr-tool.yaml`，用 `winget install --manifest .\\xpfo-go.asr-tool.yaml` 安装。需要启用本地清单支持。 |
-| Homebrew | 在自己的 tap 的 Formula 目录放入同版的 `asr-tool.rb`，用 `brew install OWNER/TAP/asr-tool` 安装。 |
+| Homebrew | 见 [Homebrew](#homebrew)。 |
 | uv 或 pipx | 下载对应系统和架构的 wheel。在下载目录运行 `uv tool install ./asr_tool-3.9.0-py3-none-macosx_15_0_arm64.whl`，或将 `uv tool install` 替换成 `pipx install`。 |
 
 ## 安装时下载模型
@@ -26,16 +43,31 @@
 
 升级时运行新版脚本。Bash 脚本可迁移未修改的 Git 版 Skill。PowerShell 只替换带受管标记的 Skill，旧仓库可先移到客户端技能目录外保留。卸载前先[移除 MCP 注册](agents.md#一条命令注册-mcp)，随后运行 `bash install.sh --uninstall` 或 `.\install.ps1 -Uninstall`。包管理器安装的程序通过原包管理器卸载。
 
+## Homebrew
+
+Apple Silicon Mac 需要 macOS 15 或更新版本。项目提供配方文件。要用 Homebrew 安装 CLI，可以先创建自己的本地 Tap，再把配方放进去。
+
+```bash
+brew tap-new --no-git local/asr-tools
+curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/asr-tool.rb -o "$(brew --repo local/asr-tools)/Formula/asr-tool.rb"
+```
+
+```bash
+brew install local/asr-tools/asr-tool
+```
+
+Homebrew 安装 CLI、Python、uv 和 FFmpeg。运行 `asr-tool setup` 可提前准备默认模型。需要 Skill 时使用上面的脚本安装方式。
+
 ## 生成渠道文件
 
 从仓库根目录执行，示例使用 macOS 发布构建。
 
 ```bash
 tools/dev build
-out=build/releases/v3.9.0
+out=build/releases/v3.10.0
 python3 tools/packaging/package-cli.py "$(tools/dev path)" "$out"
 python3 tools/packaging/package-skill.py "$out"
-python3 tools/packaging/channels.py "$out" v3.9.0
+python3 tools/packaging/channels.py "$out" v3.10.0 --tap build/releases/homebrew-tap
 tools/dev package --output "$out/desktop"
 bash tools/packaging/dmg.sh "$out/desktop" "$out/asr-desktop-macos-arm64.dmg"
 ```
