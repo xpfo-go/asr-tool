@@ -20,7 +20,7 @@
 | 测试与验收 | [验收标准](04-testing/01-acceptance-criteria.md) · [用例](04-testing/02-test-cases.md) · [评测方案](04-testing/04-benchmark.md) · [普通录音评测](04-testing/05-mono-research.md) · [验收记录](04-testing/03-acceptance-records.md) |
 | 使用 | [Skill 与 MCP](05-usage/agents.md) · [CLI](05-usage/cli.md) · [HTTP](05-usage/http.md) · [macOS](05-usage/macOS.md) · [English](05-usage/README_en.md) |
 | 许可 | [主项目许可证](../LICENSE) · [第三方组件](06-licensing/components.md) · [分发声明](06-licensing/THIRD_PARTY_NOTICES.txt) |
-| 研究 | [单声道模型选型](07-research/model-selection.md) · [冻结方案与停止条件](07-research/convergence.md) · [实验记录](07-research/experiments.md) · [论文与实现取舍](07-research/literature.md) · [独立实验脚本](07-research/local-scripts.md) |
+| 研究 | [单声道模型选型](07-research/model-selection.md) · [冻结方案与停止条件](07-research/convergence.md) · [实验记录](07-research/experiments.md) · [Windows 与 NVIDIA 实测](07-research/experiments/windows-nvidia.md) · [论文与实现取舍](07-research/literature.md) · [独立实验脚本](07-research/local-scripts.md) |
 | 进度与版本 | [当前状态](08-progress/current.md) · [历次进度](08-progress/history.md) · [版本说明](releases) |
 
 ## 历史资料

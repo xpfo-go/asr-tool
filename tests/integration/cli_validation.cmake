@@ -3,7 +3,7 @@ file(WRITE "${TEST_DIRECTORY}/input.wav" "original audio sentinel")
 
 function(expect_exit expected message)
     execute_process(COMMAND "${ASR_BINARY}" ${ARGN}
-        RESULT_VARIABLE code OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 10)
+        RESULT_VARIABLE code OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 10 ENCODING UTF-8)
     if(NOT "${code}" STREQUAL "${expected}" OR NOT "${error}" MATCHES "${message}")
         message(FATAL_ERROR "Unexpected CLI result (${code}): ${output}\n${error}")
     endif()

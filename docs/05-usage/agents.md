@@ -10,6 +10,8 @@ Skill 告诉 Codex 或 Claude Code 如何调用本机 CLI 转写文件。macOS�
 
 ## 安装和更新 Skill
 
+Windows 下 Codex、Claude Code、Hermes 等客户端的 Skill 通过 PATH 使用[同一份私有 CLI](platforms.md#windows-安装和升级)。升级后重启客户端，使用相同的模型缓存和运行环境配置。显式配置了 MCP 可执行路径时，需同步更新该路径。
+
 在仓库根目录先运行 `tools/dev build`。项目级安装只在当前仓库为选定客户端链接 [SKILL.md](../../SKILL.md)，源码更新后重开会话即可。
 
 | 使用范围 | 命令 |

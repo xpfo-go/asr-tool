@@ -119,7 +119,10 @@ def native_hypothesis(raw, candidate="qwen"):
                          "speaker": None, "confidence": 0, "confidence_available": False,
                          "needs_review": True, "review_reasons": ["timing_approximate"]})
     from lab.experiments.recognition.mlx_qwen_candidate import LARGE_ID, Q8_ID
-    expected_model = {"qwen3-mlx-1.7b-8bit": LARGE_ID,
+    from src.domains.models.catalog import MODELS
+    expected_model = {**{k: MODELS[k]["repo"] + "@" + MODELS[k]["revision"]
+                         for k in ("qwen-0.6b", "qwen-1.7b")},
+                      "qwen3-mlx-1.7b-8bit": LARGE_ID,
                       "qwen3-mlx-8bit": Q8_ID,
                       "qwen": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
                       "qwen3-mlx": "mlx-community/Qwen3-ASR-0.6B-4bit@70ccd0ba0c24b0c78efc313ce81c1c78c64a3dd7",
@@ -128,7 +131,7 @@ def native_hypothesis(raw, candidate="qwen"):
                       "firered-ctc": "sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25",
                       "firered-aed": "sherpa-onnx-fire-red-asr2-zh_en-int8-2026-02-26",
                       "firered-aed-fp32": "sherpa-onnx-fire-red-asr2-zh_en-2026-02-26"}[candidate]
-    if raw.get("model") != expected_model and (candidate.startswith("qwen3-mlx") or "model" in raw):
+    if raw.get("model") != expected_model and (candidate.startswith(("qwen3-mlx", "qwen-")) or "model" in raw):
         raise ValueError("Native candidate model identity mismatch")
     return {"duration": duration, "language": next(iter(languages)) if len(languages) == 1 else "mixed",
             "model": expected_model,

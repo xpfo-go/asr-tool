@@ -97,6 +97,14 @@ jobs:
         run: |
           build_dir="$(python tools/dev path | tr -d '\r')"
           ctest --test-dir "$build_dir" -C Release --no-tests=error --output-on-failure
+      - name: Prepare media probing for Windows upload tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+          }
+          ffprobe -version
       - name: Verify Agent transports with an isolated task store
         shell: bash
         run: |
@@ -106,9 +114,7 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then cli="$build_dir/Release/asr-tool.exe"; fi
           "$cli" mcp --help
           python tests/integration/agent_transports.py "$cli"
-          if [[ "$RUNNER_OS" != "Windows" ]]; then
-            python tests/integration/remote_transcription.py "$cli"
-          fi
+          python tests/integration/remote_transcription.py "$cli"
       - name: Run macOS desktop tests
         if: runner.os == 'macOS'
         run: swift test --package-path src/apps/macos --scratch-path "$(tools/dev path)/swift" -c release --jobs 4
@@ -121,11 +127,14 @@ jobs:
           mkdir -p build/ci-artifacts
           ditto -c -k --keepParent build/releases/desktop build/ci-artifacts/asr-desktop-macos-arm64.zip
       - name: Package and smoke-test the installed CLI
-        if: inputs.package
+        if: inputs.package || runner.os == 'Windows'
         shell: bash
         run: |
           python tools/packaging/package-cli.py "$(python tools/dev path | tr -d '\r')" build/ci-artifacts
           test -s "build/ci-artifacts/asr-tool-${{ matrix.platform }}.zip"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            bash tests/integration/windows_install.sh build/ci-artifacts/asr-tool-windows-x86_64.zip "$(python tools/dev path | tr -d '\r')"
+          fi
       - uses: actions/upload-artifact@v6
         if: inputs.package
         with:

@@ -12,6 +12,7 @@ import sys
 from lab.benchmarks import evaluate
 from lab.benchmarks.candidates import validate_text
 from lab.benchmarks.plan import LANGUAGES, MODELS, Variant
+from lab.metrics.metrics import execution_identity
 from lab.validation.provenance import sha256
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +30,19 @@ class Backend:
     directory: Path
     candidate: str
     python: Path | None = None
+    devices: tuple = ()
+    runtimes: dict | None = None
+
+    @property
+    def portable(self):
+        return self.candidate in ("qwen-0.6b", "qwen-1.7b")
+
+    def environment(self):
+        if not self.portable:
+            return None
+        return dict(os.environ, ASR_QWEN_SIZE=self.variant.name.split("-")[1],
+                    ASR_QWEN_DEVICE=self.variant.device, ASR_QWEN_RUNTIME="transformers",
+                    ASR_OFFLINE="1", HF_HUB_OFFLINE="1")
 
     def weight_bytes(self, files):
         # The native view may also contain unrelated streaming or speaker models.
@@ -39,6 +53,10 @@ class Backend:
 
     def identity(self):
         info = {"name": self.variant.name, "variant": asdict(self.variant), "bridge_sha256": sha256(Path(__file__))}
+        if self.devices:
+            info["devices"] = list(self.devices)
+        if self.runtimes:
+            info["runtimes"] = self.runtimes
         if self.python:
             info["interpreter_sha256"] = sha256(self.python)
             info["runtime"] = json.loads(subprocess.check_output([
@@ -48,7 +66,35 @@ class Backend:
             ]))
         return info
 
+    def execution(self, settings):
+        """Keep observed placement separate from routing policy and live memory counters."""
+        actual = settings.get("selected_backend")
+        engine = settings.get("engine") or ("mlx" if self.python else self.candidate)
+        result = execution_identity(settings)
+        result.update(engine=engine, requested=self.variant.device or result["requested"])
+        if self.portable:
+            runtime = self.runtimes[actual]
+            if (runtime["torch"] != settings["torch_version"] or
+                    runtime["transformers"] != settings["transformers_version"]):
+                raise ValueError("Transformers runtime changed during evaluation")
+            if actual == "cuda":
+                gpu = dict(index=settings["gpu_index"], name=settings["gpu"],
+                           total_bytes=settings["gpu_total_bytes"], uuid=settings["gpu_uuid"])
+                if gpu not in runtime["devices"] or runtime["cuda"] != settings["cuda_runtime"]:
+                    raise ValueError("CUDA device or runtime changed during evaluation")
+                return result
+        if self.devices and actual:
+            match = next((d for d in self.devices if d["backend"] == actual and
+                          (actual == "cpu" or d["gpu_index"] == settings.get("gpu_index"))), None)
+            if not match:
+                raise ValueError("Inference device absent from hardware inventory")
+            result.update(name=match["name"], total_bytes=match["total_bytes"])
+        return result
+
     def command(self, command):
+        if self.portable:
+            return [command[0], command[1], "--qwen", "-l", self.variant.language,
+                    "-o", command[command.index("-o") + 1]]
         if self.variant.device:
             return [*command, "--whisper-device", self.variant.device]
         if not self.python:
@@ -75,11 +121,23 @@ class Backend:
                 raise ValueError("Unexpected Whisper accelerator")
 
     def validate(self, raw):
-        if self.variant.device:
+        if self.portable:
             settings = raw["decoding_settings"]
             selected = settings.get("selected_backend")
-            if (settings.get("engine") != "whisper.cpp" or not selected or
-                    self.variant.device not in ("auto", selected)):
+            if (settings != raw["settings"] or settings.get("engine") != "qwen-transformers"
+                    or selected not in ("cpu", "cuda") or self.variant.device not in ("auto", selected)
+                    or settings.get("requested_backend") != self.variant.device
+                    or settings.get("model_device") != ("cpu" if selected == "cpu" else f"cuda:{settings.get('gpu_index')}")
+                    or settings.get("language") != LANGUAGES[self.variant.language]
+                    or settings.get("window_seconds") != 60 or settings.get("temperature") != 0
+                    or settings.get("window_policy") != "fixed_nonoverlapping"):
+                raise ValueError("Unexpected Transformers engine, device or decoding settings")
+            return
+        if self.candidate == "whisper":
+            settings = raw["decoding_settings"]
+            selected = settings.get("selected_backend")
+            if (settings.get("engine") != "whisper.cpp" or selected not in ("cpu", "cuda", "metal") or
+                    self.variant.device not in (None, "auto", selected)):
                 raise ValueError("Unexpected Whisper engine or device")
         if self.python:
             settings = raw["decoding_settings"] if self.candidate == "standard" else raw["settings"]
@@ -124,6 +182,10 @@ def resolve(variant, binary, adapters):
             raise ValueError(f"Missing adapter executable or model directory for {variant.name}")
         return Backend(variant, executable, directory, "standard")
     model = MODELS[variant.name]
+    if model.family == "transformers":
+        env = dict(os.environ, ASR_QWEN_SIZE=variant.name.split("-")[1],
+                   ASR_QWEN_DEVICE=variant.device, ASR_QWEN_RUNTIME="transformers")
+        subprocess.run([binary, "models", "download", "portable"], env=env, check=True)
     view = prepare_models(binary, model.profile)
     directory = view / model.folder
     if model.mlx:

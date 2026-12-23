@@ -50,7 +50,7 @@ def aggregate(runs):
     stats = summarize([dict(row, domain="all") for row in rows])["all"]
     times = [sum(r["elapsed_seconds"] for r in run) for run in runs]
     quality_only = any(row.get("resources", {}).get("quality_only") for row in rows)
-    comparable = not stats["timing_inconsistent_cases"] and not quality_only
+    comparable = not stats["timing_inconsistent_cases"] and not quality_only and not stats["mixed_devices"]
     audio = stats["audio_seconds"] / len(runs)
     if len({r.get("model") for r in rows}) != 1 or len({r.get("binary_sha256") for r in rows}) != 1:
         raise ValueError("Model or executable changed between repetitions")
@@ -74,6 +74,7 @@ def aggregate(runs):
         return stats.get(key, {}).get("error_rate")
 
     return dict(quality_only=quality_only, model=rows[0].get("model"),
+                executions=stats["executions"], mixed_devices=stats["mixed_devices"],
         model_weight_bytes=rows[0].get("model_weight_bytes"),
                 cases=len(runs[0]), repeat=len(runs), audio_seconds=audio,
                 cer=rate("cer"), wer=rate("chronological_wer"), english_wer=rate("english_wer"),
@@ -206,6 +207,15 @@ def save(directory, comparisons):
                     " / ".join(_number(seconds.get(k)) for k in ("p50", "p95")),
                     _number((m["rtf"] or {}).get("p50")), _number(m["peak_rss_bytes"], 1 / 1024**3)]
             lines.append("|" + "|".join(cols) + "|")
+            if m["mixed_devices"]:
+                notes.append(f"- {name} 混合设备或运行环境，保留质量评分，不合并耗时、RTF 或解码速度。")
+            for item in m["executions"]:
+                device = item.get("model_device") or item.get("selected") or "未报告"
+                if not item.get("model_device") and item.get("gpu_index") is not None:
+                    device = f"{device}:{item['gpu_index']}"
+                details = " ".join(str(item[k]) for k in ("gpu", "name", "dtype", "torch_version") if item.get(k))
+                notes.append(f"- {name} 请求 {item.get('requested') or '默认'}，"
+                             f"实际 {item.get('engine') or '未报告'} {device} {details}，{item['count']} 次。")
             differences = entry["character_error_delta"]
             worse = sorted((k for k in differences if differences[k] > 0), key=differences.get, reverse=True)
             better = sum(d < 0 for d in differences.values())

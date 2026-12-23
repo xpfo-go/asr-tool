@@ -41,7 +41,7 @@ asr-tool 可以把手机录音、会议录音和视频里的语音转成文字�
 | Windows · x86-64 | Qwen3-ASR（Transformers）、Whisper | [托盘听写预览](docs/05-usage/platforms.md#windows-听写预览) | 支持 |
 | Linux · x86-64、ARM64 | Qwen3-ASR（Transformers）、Whisper | 无 | 支持，[Docker 部署](docs/05-usage/platforms.md#docker-部署) |
 
-Windows 和 Linux 会根据可用内存和显存选择 Qwen3-ASR 1.7B 或 0.6B。优先用 NVIDIA 显卡，也能在 CPU 上运行。资源不足时，默认转写会选 Whisper。运行 `asr-tool models plan portable` 查看 Qwen 的选择，`asr-tool hardware` 查看 Whisper 设备。
+Windows 和 Linux 会根据可用内存和显存选择 Qwen3-ASR 1.7B 或 0.6B。优先用 NVIDIA 显卡，也能在 CPU 上运行。资源不足时，默认转写会选 Whisper。运行 `asr-tool models plan portable` 查看 Qwen 的选择，`asr-tool hardware` 查看 Whisper 设备。Windows 正式包的 Whisper 使用 CPU。需要 `--whisper-device cuda` 时请按[平台指南](docs/05-usage/platforms.md#windows-上的-whisper-cuda-构建)单独构建并完整解压 CUDA 包。[Windows 与 NVIDIA 实测](docs/07-research/experiments/windows-nvidia.md)列出了速度、显存和混说退化样例。
 
 三端共用 60 秒分窗、静音跳过和超长输出重试策略。需要标注发言人时，Windows 和 Linux 用 `--whisper`，Mac 还可以用 `--qwen-meeting`。[选型与构建](docs/05-usage/platforms.md) · [推理引擎对比](docs/04-testing/benchmark/quickstart.md#对比推理引擎)
 
@@ -59,7 +59,7 @@ curl -fsSL https://github.com/xpfo-go/asr-tool/releases/latest/download/install.
 
 只装 CLI 时，下载 [install.sh](https://github.com/xpfo-go/asr-tool/releases/latest/download/install.sh) 后运行 `bash install.sh --cli-only`。
 
-重新打开终端，运行 `asr-tool --version` 检查安装结果。把示例路径换成自己的录音，在新的 Agent 会话中试一下。
+重新打开终端，运行 `asr-tool --version` 检查安装结果。Windows 从旧版升级后请[核对私有安装目录](docs/05-usage/platforms.md#windows-安装和升级)。把示例路径换成自己的录音，在新的 Agent 会话中试一下。
 
 - Codex　`$asr-tool 请把 datasets/会议.m4a 转成中文稿，保留英文术语。`
 - Claude Code　`/asr-tool 把 datasets/会议.m4a 转成 SRT 字幕。`

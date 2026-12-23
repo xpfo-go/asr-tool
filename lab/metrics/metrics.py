@@ -130,6 +130,24 @@ def covered_seconds(segments, predicate):
     return total
 
 
+def execution_identity(settings):
+    """Keep only stable placement fields. Memory peaks and load times vary per recording."""
+    return dict(selected=settings.get("selected_backend"), requested=settings.get("requested_backend"),
+                **{key: settings[key] for key in ("engine", "model_device", "gpu_index", "gpu", "gpu_uuid",
+                   "gpu_total_bytes", "torch_version", "transformers_version", "cuda_runtime", "dtype")
+                   if key in settings})
+
+
+def execution_counts(rows):
+    """Group stable execution properties, including older reports without an execution field."""
+    counts = {}
+    for row in rows:
+        identity = row.get("execution") or execution_identity(row.get("decoding_settings") or {})
+        key = tuple(sorted(identity.items()))
+        counts[key] = counts.get(key, 0) + 1
+    return [dict(fields, count=count) for fields, count in counts.items()]
+
+
 def summarize(reports):
     domains = {}
     for domain in sorted({r["domain"] for r in reports}):
@@ -177,7 +195,9 @@ def summarize(reports):
                                                     "error_rate_including_unattributed"] if worst else None}
         result["peak_sampled_tree_rss_bytes"] = max(
             (r.get("resources", {}).get("peak_sampled_tree_rss_bytes", 0) for r in cases), default=0)
-        result["elapsed_seconds"] = sum(r.get("elapsed_seconds", 0) for r in cases)
+        result["executions"] = execution_counts(cases)
+        result["mixed_devices"] = len(result["executions"]) > 1
+        result["elapsed_seconds"] = None if result["mixed_devices"] else sum(r.get("elapsed_seconds", 0) for r in cases)
         result["timing_inconsistent_cases"] = [r["id"] for r in cases
             if r.get("resources", {}).get("timing_consistent") is False]
         result["timing_unchecked_cases"] = [r["id"] for r in cases

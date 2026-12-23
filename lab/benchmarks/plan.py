@@ -31,7 +31,8 @@ class Model:
     def capabilities(self):
         from src.domains.models.catalog import MODELS as registry, required
         keys = required([self.profile])
-        return dict(runtime="mlx-audio" if self.mlx else "whisper.cpp",
+        runtime = "transformers" if self.family == "transformers" else "mlx-audio" if self.mlx else "whisper.cpp"
+        return dict(runtime=runtime,
                     language_options=self.languages, windows=self.windows, timestamps=self.timing,
                     warm_replay=self.mlx, streaming=False, speakers=False,
                     weights_bytes=sum(size for key in keys for name, (size, _) in registry[key]["files"].items()
@@ -45,6 +46,8 @@ def qwen(candidate, profile, folder):
 
 
 MODELS = {
+    **{name: Model(name, profile, name, "transformers", ("zh", "auto", "en"), (60,), "window")
+       for name, profile in (("qwen-0.6b", "portable-small"), ("qwen-1.7b", "portable-large"))},
     "qwen-1.7b-q8": qwen("qwen3-mlx-1.7b-8bit", "qwen", "qwen/model"),
     "qwen-0.6b-q8": qwen("qwen3-mlx-8bit", "live-qwen", "qwen-live/model"),
     "cohere-2b-q8": Model("standard", "bench-cohere", "cohere-2-q8/model",
@@ -68,7 +71,8 @@ class Variant:
         if self.pipeline:
             return f"{self.pipeline}-{self.name}"
         if self.device:
-            return f"{self.name}-{self.device}"
+            suffix = f"-{self.language}" if self.language else ""
+            return f"{self.name}-{self.device}{suffix}"
         if self.window:
             return (f"{self.name}-{self.window}s-{self.language}" + ("-words" if self.words else "")
                     + (f"-warm{self.warm_runs}" if self.warm_runs else ""))
@@ -123,6 +127,13 @@ def expand(spec, external=()):
         if name in MODELS or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name):
             raise ValueError(f"Invalid or reserved adapter name: {name}")
     names = options(spec.get("models", ["qwen-1.7b-q8"]), [*MODELS, *external])
+    if all(name in MODELS and MODELS[name].family == "transformers" for name in names):
+        if words or warm or "window_seconds" in parameters:
+            raise ValueError("Transformers uses the product's fixed 60-second windows")
+        devices = options(parameters.get("devices", ["auto"]), ["cpu", "cuda", "auto"])
+        languages = options(parameters.get("language", ["zh"]), LANGUAGES)
+        return [Variant(name, 60, lang, device=device)
+                for name, device, lang in product(names, devices, languages)]
     if "devices" in parameters:
         if names != ["whisper-turbo"] or len(parameters) != 1 or words or warm:
             raise ValueError("Device comparison requires whisper-turbo alone without MLX options")
@@ -130,6 +141,9 @@ def expand(spec, external=()):
                 for d in options(parameters["devices"], ["cpu", "metal", "cuda", "auto"])]
     variants = []
     for name in names:
+        if name in MODELS and MODELS[name].family == "transformers" and not (parameters or warm or words):
+            variants.append(Variant(name, 60, "zh", device="auto"))
+            continue
         if name not in MODELS or not MODELS[name].mlx:
             if parameters or warm or words:
                 raise ValueError(f"{name} does not support these overrides")

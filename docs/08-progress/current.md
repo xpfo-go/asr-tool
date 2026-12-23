@@ -1,5 +1,7 @@
 # 当前进度
 
+[Windows 与 NVIDIA 实测](../07-research/experiments/windows-nvidia.md)覆盖可选 Whisper CUDA 包、Transformers 设备对照和 X-ASR 原速回放。
+
 [3.4.2 版本说明](../releases/v3.4.2.md) · [统一评测入口](../04-testing/benchmark/quickstart.md)支持单条回放、批量对照、参数实验和本机版本回归。
 
 ## 3.4.2

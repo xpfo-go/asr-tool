@@ -1,7 +1,7 @@
 """Reproducible, sequential development benchmarks for asr-tool."""
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from importlib.metadata import version
 import json
@@ -73,7 +73,7 @@ def parser():
             group.add_argument("--model", help="Default: qwen-1.7b-q8")
             group.add_argument("--pipeline", choices=["transcription", "meeting"])
             group.add_argument("--experiment", type=local, help="TOML experiment matrix")
-        p.add_argument("--devices", help="Run whisper-turbo on comma-separated devices, e.g. metal,cpu")
+        p.add_argument("--devices", help="Run Whisper or Transformers on comma-separated devices, e.g. cpu,cuda")
         p.add_argument("--window-seconds", type=int)
         p.add_argument("--language", choices=["zh", "en", "auto"])
     return cmd
@@ -172,7 +172,9 @@ def setup(variants, adapters, output):
             if subprocess.check_output([launcher, "--version"], text=True).strip() != f"asr-tool {v.name[1:]}":
                 raise ValueError("Baseline version mismatch")
     binary = None
-    if any(v.name not in adapters for v in variants):
+    if os.getenv("ASR_BENCH_BINARY") and any(v.name not in adapters for v in variants):
+        binary = local(os.environ["ASR_BENCH_BINARY"]).resolve(strict=True)
+    elif any(v.name not in adapters for v in variants):
         with (output / "build.log").open("w") as log:
             subprocess.run([sys.executable, DEV, "build"], check=True, stdout=log, stderr=subprocess.STDOUT)
         build = Path(subprocess.check_output([sys.executable, DEV, "path"], text=True).strip())
@@ -212,6 +214,29 @@ def _plan_record(spec, variants):
     )
 
 
+def resource_identity(binary):
+    """Ask the CLI which modelctl.py it actually launched, including multi-config builds."""
+    from lab.validation.provenance import sha256
+
+    paths = json.loads(subprocess.check_output([binary, "models", "path"]))
+    if paths.get("resources"):
+        root = Path(paths["resources"])
+    else:
+        # Compatibility with releases predating the resources field in models path.
+        folder = binary.resolve().parent
+        root = folder / "asr-resources"
+        if sys.platform == "darwin" and folder.name == "MacOS":
+            root = folder.parent / "Resources/asr-resources"
+        elif not root.is_dir():
+            root = folder.parent / "asr-resources"
+    key = root / "resource.key"
+    if not key.is_file() or not key.read_bytes().strip():
+        raise ValueError("Missing runtime resource.key. Rebuild or re-extract the complete CLI package.")
+    # A locally edited worker can differ even when the CMake-generated key is stale.
+    return {p.relative_to(root).as_posix(): sha256(p) for p in root.rglob("*")
+            if p.is_file() and (p == key or p.suffix in (".py", ".sh", ".json"))}
+
+
 def _prepare_runners(spec, variants, adapters, output, resume):
     from lab.validation.provenance import sha256
 
@@ -221,14 +246,16 @@ def _prepare_runners(spec, variants, adapters, output, resume):
     plan_path = output / "plan.json"
     if resume:
         previous = json.loads(plan_path.read_text())
-        for key in ("spec", "variants", "sources", "scoring", "profiles", "machine", "cpu", "memory_bytes"):
+        for key in ("spec", "variants", "sources", "scoring", "profiles", "machine", "cpu", "memory_bytes",
+                    "platform", "python"):
             if previous[key] != json.loads(json.dumps(plan_record[key])):
                 raise ValueError(f"Cannot resume with changed {key}")
     else:
         plan_path.write_text(json.dumps(plan_record, indent=2) + "\n")
     runners, binary = setup(variants, adapters, output)
     if binary:
-        if any(v.name == "whisper-turbo" for v in variants):
+        from lab.benchmarks.backends import Backend
+        if any(v.name in MODELS and not MODELS[v.name].mlx for v in variants):
             hardware = json.loads(subprocess.check_output([binary, "hardware"], text=True))
             identity = [{k: d.get(k) for k in ("backend", "name", "gpu_index", "ready", "total_bytes")}
                         for d in hardware["devices"]]
@@ -236,11 +263,36 @@ def _prepare_runners(spec, variants, adapters, output, resume):
                 raise ValueError("Cannot resume with different inference devices")
             plan_record.update(devices=identity, hardware=hardware)
             available = {d["backend"] for d in identity if d["ready"]}
+            inventories = {}
             for variant in variants:
-                if variant.device and variant.device != "auto" and variant.device not in available:
+                if (variant.name == "whisper-turbo" and variant.device not in (None, "auto")
+                        and variant.device not in available):
                     raise ValueError(f"Unavailable Whisper device: {variant.device}")
+                runner = runners[variant]
+                if not isinstance(runner, Backend) or variant.name not in MODELS or runner.python:
+                    continue
+                runtimes = None
+                if runner.portable:
+                    if variant.device not in inventories:
+                        env = dict(runner.environment(), ASR_BENCH_INVENTORY="1")
+                        plan = json.loads(subprocess.check_output([binary, "models", "plan", "portable"], env=env))
+                        if not plan.get("runtimes"):
+                            raise ValueError("Missing Transformers runtime inventory. Rebuild the benchmark CLI.")
+                        inventories[variant.device] = plan["runtimes"]
+                    runtimes = inventories[variant.device]
+                runners[variant] = replace(runner, devices=tuple(identity), runtimes=runtimes)
+            plan_record["runtimes"] = inventories
+            if resume and previous.get("runtimes") != inventories:
+                raise ValueError("Cannot resume with changed Transformers runtime or visible devices")
         plan_record["version"] = subprocess.check_output([binary, "--version"], text=True).strip()
         plan_record["runners"] = {v.label: sha256(runner.binary) for v, runner in runners.items()}
+        if os.name == "nt":
+            plan_record["libraries"] = {p.name: sha256(p) for p in binary.parent.glob("*.dll")}
+            if resume and previous.get("libraries") != plan_record["libraries"]:
+                raise ValueError("Cannot resume with changed runtime libraries")
+        plan_record["resources"] = resource_identity(binary)
+        if resume and previous.get("resources") != plan_record["resources"]:
+            raise ValueError("Cannot resume with changed or unverified runtime resources (resource.key or scripts)")
         if resume and previous.get("runners") != plan_record["runners"]:
             raise ValueError("Cannot resume with different executables")
         if not resume:
@@ -278,6 +330,8 @@ def execute(spec, variants, adapters, output, *, resume=False):
 
 
 def main():
+    # Benchmark only local execution, even in a shell configured for remote clients.
+    os.environ.pop("ASR_SERVER", None)
     cmd = parser()
     args = cmd.parse_args()
     if args.action == "models":
@@ -287,7 +341,7 @@ def main():
         for name, model in MODELS.items():
             info = model.capabilities()
             print(name, info["runtime"], f"{info['weights_bytes']/1e9:.2f} GB",
-                  f"{model.windows[0]}s zh" if model.mlx else "native auto", model.timing)
+                  f"{model.windows[0]}s zh" if model.windows else "native auto", model.timing)
         return
     if args.action == "suites":
         for name, datasets in sorted(SUITES.items()):

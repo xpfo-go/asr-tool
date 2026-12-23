@@ -17,6 +17,102 @@ def parse(*args):
 
 
 class PlanTests(unittest.TestCase):
+    def test_transformers_resume_checks_worker_inventory_independently_of_whisper(self):
+        spec, variants, adapters = parse("run", "--model", "qwen-0.6b", "--devices", "auto")
+        binary = Path(__file__)
+        runner = Backend(variants[0], binary, Path("weights"), "qwen-0.6b")
+        runtime = dict(torch="2.10", transformers="5.27", cuda="12.8",
+                       devices=[dict(index=0, name="test", total_bytes=100, uuid="a")])
+        plan = dict(device="cuda", runtimes={"cuda": runtime})
+
+        def probe(command, **kwargs):
+            if command[1] == "hardware":
+                return json.dumps(dict(devices=[dict(backend="cpu", name="test", ready=True)]))
+            if command[1] == "models":
+                return json.dumps(plan)
+            return "asr-tool test"
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(cli, "resource_identity", return_value={}), \
+                patch.object(cli, "setup", return_value=({variants[0]: runner}, binary)), \
+                patch.object(cli.subprocess, "check_output", side_effect=probe):
+            def prepare(resume):
+                return cli._prepare_runners(spec, variants, adapters, Path(temp), resume)[variants[0]]
+
+            prepared = prepare(False)
+            settings = dict(engine="qwen-transformers", selected_backend="cuda", gpu="test", gpu_index=0,
+                            gpu_total_bytes=100, gpu_uuid="a", torch_version="2.10",
+                            transformers_version="5.27", cuda_runtime="12.8")
+            self.assertEqual(prepared.execution(settings)["selected"], "cuda")
+            with self.assertRaisesRegex(ValueError, "CUDA device"):
+                prepared.execution(dict(settings, gpu_index=1))
+            plan["device"] = "cpu"  # Routing can change without changing the inventory.
+            prepare(True)
+            runtime["torch"] = "changed"
+            with self.assertRaisesRegex(ValueError, "runtime"):
+                prepare(True)
+            runtime["torch"] = "2.10"
+            runtime["devices"][0]["uuid"] = "b"
+            with self.assertRaisesRegex(ValueError, "runtime"):
+                prepare(True)
+
+    def test_external_adapter_does_not_require_product_resources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(sys.executable)
+            spec, variants, adapters = parse("run", "--model", "fixture", "--adapter", "fixture",
+                                             str(binary), temp)
+            with patch.object(cli, "resource_identity", side_effect=AssertionError):
+                for resume in (False, True):
+                    runners = cli._prepare_runners(spec, variants, adapters, Path(temp), resume)
+                    self.assertEqual(runners[variants[0]].binary, binary)
+
+    def test_runtime_resources_follow_product_layout_and_detect_stale_key(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(
+                cli.subprocess, "check_output", return_value=b"{}") as paths:
+            root = Path(temp)
+            binary = root / "Release/asr-tool.exe"
+            binary.parent.mkdir()
+            key = root / "asr-resources/resource.key"
+            key.parent.mkdir()
+            key.write_bytes(b"first")
+            before = cli.resource_identity(binary)
+            self.assertEqual(before, cli.resource_identity(root / "asr-tool"))
+            key.write_bytes(b"second")
+            self.assertNotEqual(before, cli.resource_identity(binary))
+            local = binary.parent / "asr-resources"
+            local.mkdir()
+            with self.assertRaisesRegex(ValueError, "resource.key"):
+                cli.resource_identity(binary)
+            (local / "resource.key").write_bytes(b"first")
+            self.assertEqual(before, cli.resource_identity(binary))
+            (local / "worker.py").write_bytes(b"changed")
+            self.assertNotEqual(before, cli.resource_identity(binary))
+            paths.return_value = json.dumps({"resources": str(key.parent)})
+            self.assertEqual(cli.resource_identity(binary), cli.resource_identity(root / "asr-tool"))
+
+    def test_transformers_matrix_uses_product_cli_and_checks_device(self):
+        _, variants, _ = parse("compare", "--models", "qwen-0.6b,qwen-1.7b",
+                               "--devices", "cuda,cpu", "--language", "en")
+        self.assertEqual([v.label for v in variants], [
+            "qwen-0.6b-cuda-en", "qwen-0.6b-cpu-en", "qwen-1.7b-cuda-en", "qwen-1.7b-cpu-en"])
+        runner = Backend(variants[0], Path("cli"), Path("model"), "qwen-0.6b")
+        self.assertEqual(runner.command(["cli", "audio.wav", "-o", "out.json"]),
+                         ["cli", "audio.wav", "--qwen", "-l", "en", "-o", "out.json"])
+        env = runner.environment()
+        self.assertEqual((env["ASR_QWEN_DEVICE"], env["ASR_QWEN_SIZE"]), ("cuda", "0.6b"))
+        settings = dict(engine="qwen-transformers", selected_backend="cuda", language="English",
+                        requested_backend="cuda", model_device="cuda:0", gpu_index=0,
+                        window_seconds=60, window_policy="fixed_nonoverlapping", temperature=0)
+        runner.validate(dict(settings=settings, decoding_settings=settings))
+        settings["model_device"] = "cpu"
+        with self.assertRaises(ValueError):
+            runner.validate(dict(settings=settings, decoding_settings=settings))
+        settings["selected_backend"] = "cpu"
+        with self.assertRaises(ValueError):
+            runner.validate(dict(settings=settings, decoding_settings=settings))
+        for option in (["--devices", "metal"], ["--window-seconds", "30"]):
+            with self.assertRaises(ValueError):
+                parse("run", "--model", "qwen-0.6b", *option)
+
     def test_resume_ignores_free_memory_but_rejects_a_different_device(self):
         spec, variants, adapters = parse("run", "--model", "whisper-turbo")
         record = cli._plan_record(spec, variants)
@@ -33,12 +129,16 @@ class PlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
                 cli, "_plan_record", side_effect=lambda *_: record.copy()), patch.object(
                 cli, "setup", return_value=(runners, binary)), patch.object(
+                cli, "resource_identity", return_value={"resource.key": "first"}) as resources, patch.object(
                 cli.subprocess, "check_output", side_effect=probe):
             output = Path(tmp)
             cli._prepare_runners(spec, variants, adapters, output, resume=False)
             original = (output / "plan.json").read_bytes()
             device["free_bytes"] = 50
             cli._prepare_runners(spec, variants, adapters, output, resume=True)
+            resources.return_value = {"resource.key": "changed"}
+            with self.assertRaisesRegex(ValueError, "runtime resources"):
+                cli._prepare_runners(spec, variants, adapters, output, resume=True)
             device["name"] = "second"
             with self.assertRaisesRegex(ValueError, "different inference devices"):
                 cli._prepare_runners(spec, variants, adapters, output, resume=True)
@@ -130,6 +230,27 @@ def row(name, length, errors, seconds=2):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_mixed_auto_placement_preserves_quality_without_blending_speed(self):
+        cpu = dict(row("a", 10, 2, 20), decoding_settings=dict(
+            engine="qwen-transformers", requested_backend="auto", selected_backend="cpu"))
+        gpu = dict(row("a", 10, 1, 2), decoding_settings=dict(
+            engine="qwen-transformers", requested_backend="auto", selected_backend="cuda", gpu_index=0))
+        result = compare({"auto": [[cpu], [gpu]]})
+        metrics = result["auto"]["metrics"]
+        self.assertTrue(metrics["mixed_devices"])
+        self.assertEqual(metrics["cer"], .15)
+        self.assertEqual({e["selected"]: e["count"] for e in metrics["executions"]}, {"cpu": 1, "cuda": 1})
+        for key in ("seconds", "rtf", "load_seconds", "decode_seconds", "warm_seconds", "warm_rtf"):
+            self.assertIsNone(metrics[key])
+        with tempfile.TemporaryDirectory() as folder:
+            save(Path(folder), {"test": result})
+            self.assertIn("混合设备", (Path(folder) / "comparison.md").read_text())
+        for field, value in (("gpu_index", 1), ("torch_version", "changed"), ("dtype", "float32")):
+            changed = dict(gpu, decoding_settings=dict(gpu["decoding_settings"], **{field: value}))
+            self.assertIsNone(compare({"auto": [[gpu], [changed]]})["auto"]["metrics"]["seconds"])
+        same = dict(gpu, decoding_settings=dict(gpu["decoding_settings"], peak_allocated_bytes=123))
+        self.assertEqual(compare({"auto": [[gpu], [same]]})["auto"]["metrics"]["seconds"]["p50"], 2)
+
     def test_weighted_paired_results_and_outliers(self):
         a, b = row("a", 10, 2), row("b", 90, 3)
         c, d = row("a", 10, 3), row("b", 90, 0, 4)
@@ -283,6 +404,7 @@ class ReplayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             rows = [dict(id="a", reference_sha256="same")]
+            (root / "live_replay_candidate").touch()
             with (patch.object(streaming.sys, "platform", "darwin"),
                   patch.object(streaming.subprocess, "check_output", return_value=temp),
                   patch.object(streaming, "hardware", side_effect=[{"memory_pressure": "normal"},
@@ -312,7 +434,6 @@ class ReplayTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "selection changed"):
                     streaming.run(args, root)
 
-    @unittest.skipIf(sys.platform == "win32", "POSIX process groups")
     def test_pressure_grace_never_applies_to_critical_pressure(self):
         from lab.validation.provenance import run_measured, wait_for_memory
         with tempfile.TemporaryFile(mode="w+") as log, patch(

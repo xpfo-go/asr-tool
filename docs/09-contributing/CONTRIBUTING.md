@@ -21,6 +21,8 @@ python3 -B tests/integration/check_layout.py
 
 ## 修改和验证
 
+修改 Windows 安装逻辑时，在 Git Bash 用本机生成的 ZIP 运行 `bash tests/integration/windows_install.sh build/releases/cuda/asr-tool-windows-x86_64.zip build/cache/windows-cuda`。也可传 CPU 包和对应构建目录。测试在构建缓存内使用独立 HOME，记录临时目录，检查重复安装、版本错误、升级和第三方 DLL 哈希，不写用户注册表。常规 Windows CI 仅使用 CPU 包。设备对照与续跑规则见[评测指南](../04-testing/benchmark/quickstart.md#同一模型对比设备)。
+
 研究模型从[本地推理适配器](../04-testing/benchmark/quickstart.md#接入研究模型)开始。提交实验结果请附上模型修订号、运行参数及逐条退化，保留原始评分。
 
 从当前开发版本创建分支。先用测试或一组操作重现问题，再修改对应模块。一次 PR 解决一个用户能观察到的问题，方便评审者核对前后差异。

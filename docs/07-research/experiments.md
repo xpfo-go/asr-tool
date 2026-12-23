@@ -1,5 +1,7 @@
 # 公开评测与研究记录
 
+[Windows 与 NVIDIA 实测](experiments/windows-nvidia.md)覆盖可选 Whisper CUDA 包、Transformers 设备对照和 X-ASR 原速回放。
+
 This repository keeps developer-only public evaluations for local ASR and
 speaker diarization. Data, models, generated transcripts, and reports stay in
 the ignored `datasets/` directory. Earlier reports refer to the original `.cache/evaluation/` location. The current acceptance thresholds

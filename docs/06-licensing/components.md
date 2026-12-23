@@ -1,5 +1,12 @@
 # Third-Party Components
 
+Windows packages built with MSVC include the release CRT from the
+[Visual C++ redistributable](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files).
+Optional Windows CUDA builds also include cudart, cuBLAS and cuBLASLt from the
+[NVIDIA CUDA Toolkit](https://docs.nvidia.com/cuda/eula/index.html).
+Review the applicable redistribution terms before distributing a build.
+The NVIDIA display driver is supplied by the host.
+
 Models are downloaded separately on first use or during explicit preparation.
 The repository and application archives contain scripts and a [pinned registry](../../src/domains/models/registry/models.json).
 The official [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf) and

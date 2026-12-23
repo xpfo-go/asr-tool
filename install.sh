@@ -101,7 +101,11 @@ release_binary_name() {
 }
 
 binary_install_dir() {
-  printf '%s\n' "$HOME/.local/bin"
+  if is_windows; then
+    printf '%s\n' "$HOME/.local/share/asr-tool/cli"
+  else
+    printf '%s\n' "$HOME/.local/bin"
+  fi
 }
 
 binary_release_marker() {
@@ -581,21 +585,56 @@ remove_old_binary_payload() {
   find "$install_dir" -maxdepth 1 -type f \
     \( -name 'asr-tool' -o -name 'asr-tool.exe' -o -name 'asr_windows_dictation.exe' -o \
        -name 'libwhisper*.so*' -o -name 'libggml*.so*' -o \
-       -name 'libsherpa-onnx*.so*' -o -name 'libonnxruntime*.so*' -o \
-       -name 'sherpa-onnx*.dll' -o -name 'onnxruntime*.dll' -o \
-       -name 'whisper*.dll' -o -name 'ggml*.dll' \) -delete
+       -name 'libsherpa-onnx*.so*' -o -name 'libonnxruntime*.so*' \) -delete
 }
 
-write_windows_shim() {
-  local install_dir shim_path
-  install_dir="$1"
-  shim_path="$install_dir/asr-tool"
+install_windows_payload() {
+  # Keep staging and rollback on the destination volume. Windows may lock a running EXE.
+  python -I -X utf8 -B - "$1" "$2" "$3" <<'PY'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
 
-  cat > "$shim_path" <<'SHIM'
-#!/usr/bin/env bash
-exec "$(dirname "$0")/asr-tool.exe" "$@"
-SHIM
-  chmod +x "$shim_path"
+archive, destination, tag = sys.argv[1:]
+target = Path(destination)
+target.parent.mkdir(parents=True, exist_ok=True)
+marker = ".asr-tool-release"
+if target.exists() and (target.is_symlink() or not (target / marker).is_file()):
+    sys.exit(f"Refusing to replace unmanaged installation: {target}")
+with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+    stage = Path(tmp) / "payload"
+    with zipfile.ZipFile(archive) as package:
+        package.extractall(stage)
+    for name in ("asr-tool.exe", "asr_windows_dictation.exe", "THIRD_PARTY_NOTICES.txt",
+                 "asr-resources/modelctl.py", "asr-resources/resource.key",
+                 "asr-resources/domains/models/registry/models.json"):
+        if not (stage / name).is_file() or not (stage / name).stat().st_size:
+            sys.exit(f"Incomplete Windows package: {name}")
+    env = dict(os.environ, PATH=str(Path(os.environ["SystemRoot"]) / "System32"), ASR_OFFLINE="1")
+    def run(command):
+        return subprocess.check_output([stage / "asr-tool.exe", command], cwd=stage, env=env, timeout=30)
+    if run("--version").decode().strip() != "asr-tool " + tag.removeprefix("v"):
+        sys.exit("Windows package version mismatch")
+    if not any(d["backend"] == "cpu" and d["ready"] for d in json.loads(run("hardware"))["devices"]):
+        sys.exit("Windows CPU backend unavailable")
+    (stage / marker).write_bytes((tag + "\n").encode())
+    # Keep the previous tree outside the temporary directory, even if rollback fails.
+    backup = target.with_name("previous-" + Path(tmp).name)
+    if target.exists():
+        target.rename(backup)
+    try:
+        stage.rename(target)
+    except BaseException:
+        if backup.exists():
+            backup.rename(target)
+        raise
+    if backup.exists():
+        print(f"Previous installation retained at {backup}")
+PY
 }
 
 install_or_update_binary() (
@@ -613,33 +652,35 @@ install_or_update_binary() (
         -s "$install_dir/asr-resources/modelctl.py" &&
         -s "$install_dir/asr-resources/domains/models/registry/models.json" &&
         -s "$install_dir/asr-resources/resource.key" && -s "$install_dir/THIRD_PARTY_NOTICES.txt" ]]; then
-    if [[ "$os_name" == 'Windows' ]]; then
-      write_windows_shim "$install_dir"
+    if [[ "$os_name" != Windows ]] ||
+       { [[ -s "$install_dir/asr_windows_dictation.exe" ]] &&
+         [[ "$("$install_dir/$binary_name" --version | tr -d '\r')" == "asr-tool ${1#v}" ]] &&
+         "$install_dir/$binary_name" hardware >/dev/null; }; then
+      log "Shared binary already at $1"
+      return
     fi
-    log "Shared binary already at $1"
-    return
   fi
 
   temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/asr-tool-installer.XXXXXX")"
   trap 'rm -rf "$temp_dir"' EXIT
   download_url="$(release_download_url "$1" "$asset_name")"
-  mkdir -p "$install_dir"
   extract_dir="$temp_dir/extracted"
   mkdir -p "$extract_dir"
 
   archive_path="$temp_dir/$asset_name"
   log "Downloading ${asset_name}"
   download_file "$download_url" "$archive_path" || return 1
+  if [[ "$os_name" == 'Windows' ]]; then
+    install_windows_payload "$archive_path" "$install_dir" "$1" || return 1
+    log "Installed shared binary into $install_dir"
+    return
+  fi
   extract_zip_archive "$archive_path" "$extract_dir" || return 1
   [[ -s "$extract_dir/$binary_name" && -s "$extract_dir/THIRD_PARTY_NOTICES.txt" &&
      -s "$extract_dir/asr-resources/modelctl.py" && -s "$extract_dir/asr-resources/resource.key" &&
      -s "$extract_dir/asr-resources/domains/models/registry/models.json" ]] ||
     die 'Release payload is missing its binary, notices or model resources'
-  if [[ "$os_name" == 'Windows' ]]; then
-    write_windows_shim "$extract_dir"
-  else
-    chmod +x "$extract_dir/asr-tool"
-  fi
+  chmod +x "$extract_dir/asr-tool"
   remove_old_binary_payload "$install_dir"
   cp -fR "$extract_dir"/. "$install_dir"/ || return 1
   printf '%s\n' "$1" > "$marker_path"
@@ -745,13 +786,12 @@ ensure_windows_user_path() {
       if ($current) {
         $parts += ($current -split ";")
       }
-      if (-not ($parts -contains $bin)) {
-        $newPath = (@($bin) + $parts | Where-Object { $_ -and $_.Trim() -ne "" } | Select-Object -Unique) -join ";"
+      if (-not $parts.Count -or $parts[0] -ne $bin) {
+        $newPath = (@($bin) + @($parts | Where-Object { $_ -ne $bin })) -join ";"
         [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
       }
     '
 
-  ensure_line_in_file "$HOME/.bashrc" "$PATH_EXPORT_LINE"
 }
 
 ensure_path_configuration() {
@@ -763,8 +803,9 @@ ensure_path_configuration() {
   fi
 
   if is_windows; then
+    ensure_line_in_file "$HOME/.bashrc" 'export PATH="$HOME/.local/share/asr-tool/cli:$PATH"'
     ensure_windows_user_path "$install_dir"
-    log 'Ensured PATH contains ~/.local/bin for Git Bash, PowerShell, and cmd'
+    log "Windows CLI directory: $install_dir"
     return
   fi
 
@@ -813,7 +854,7 @@ main() {
     command_exists python3 || die 'Python 3 is required for model preparation'
   fi
   command_exists uv || log 'Install uv for automatic Hugging Face downloads and macOS MLX runtime setup.'
-  ensure_path_configuration
+  if ! is_windows; then ensure_path_configuration; fi
   ensure_ffmpeg
 
   for target_entry in ${targets[@]+"${targets[@]}"}; do
@@ -823,10 +864,11 @@ main() {
   done
 
   install_or_update_binary "$latest_tag"
+  if is_windows; then ensure_path_configuration; fi
 
   printf '\nInstall complete.\n'
   printf '  Skills installed: %d\n' "${#targets[@]}"
-  printf '  Shared binary: %s\n' "$(binary_install_dir)/asr-tool"
+  printf '  Shared binary: %s\n' "$(binary_install_dir)/$(release_binary_name "$(normalized_os)")"
   printf '  Hugging Face Hub: %s\n' "$(hub_cache_dir)"
   printf '  Other sources and legacy models: %s\n' "$(model_cache_dir)"
   printf '  Missing models download on first use. Preview offline import with asr-tool models migrate --dry-run.\n'

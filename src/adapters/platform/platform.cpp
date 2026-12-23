@@ -124,7 +124,22 @@ Selection whisper_device(std::string_view request, uint64_t weight_bytes) {
     // In this build whisper.cpp may load a Core ML encoder even with use_gpu=false.
     if (request != "auto") throw std::runtime_error("Device pinning requires a build without Core ML");
 #endif
-    const auto selection = select_device(probe_whisper_hardware(request != "cpu"), request, weight_bytes);
+    const auto hardware = probe_whisper_hardware(request != "cpu");
+#ifdef _WIN32
+    if (request == "cuda") {
+        bool ready = false;
+        for (const auto& device : hardware.devices)
+            if (device.backend == Backend::CUDA && device.ready) ready = true;
+        if (!ready) {
+            if (!std::filesystem::is_regular_file(asr::runtime::executable_directory() / L"ggml-cuda.dll"))
+                throw std::runtime_error("Whisper CUDA plugin ggml-cuda.dll is missing. Use a CUDA package "
+                                         "or build with -DASR_ENABLE_CUDA=ON. For CPU use --whisper-device cpu.");
+            throw std::runtime_error("Whisper CUDA could not initialize. Check the NVIDIA driver, visible GPUs "
+                                     "and cudart, cublas and cublasLt DLLs next to asr-tool.exe.");
+        }
+    }
+#endif
+    const auto selection = select_device(hardware, request, weight_bytes);
     std::fprintf(stderr, "[INFO] whisper.cpp: %s (%s)\n", name(selection.backend), selection.reason.c_str());
     return selection;
 }

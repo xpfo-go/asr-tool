@@ -82,7 +82,9 @@ def main():
     started = time.perf_counter()
     model = load_model(str(args.m))
     mx.eval(model.parameters())
-    settings = dict(backend="mlx", model_load_seconds=time.perf_counter() - started,
+    settings = dict(backend="mlx", requested_backend="auto",
+                    selected_backend="metal" if mx.default_device().type == mx.gpu else "cpu",
+                    model_load_seconds=time.perf_counter() - started,
                     language=args.language, transcript_mode="verbatim", window_seconds=35,
                     window_policy="quiet", word_timestamps=args.word_timestamps, warm_seconds=[])
 

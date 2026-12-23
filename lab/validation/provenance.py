@@ -129,17 +129,21 @@ def _stop_process_tree(process, root):
         except psutil.NoSuchProcess:
             pass
     try:
-        os.killpg(process.pid, signal.SIGKILL)
+        if sys.platform == "win32":
+            process.kill()
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
     process.wait()
 
 
 def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_pressure=False,
-                 warning_grace_seconds=0):
+                 warning_grace_seconds=0, env=None):
     measured = command
     if sys.platform == "darwin":
         measured = ["/usr/bin/time", "-l"] + command
+    wall_start = time.time()
     started = time.monotonic()
     peak = 0
     samples = 0
@@ -147,7 +151,7 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
     pressure_samples = 0
     warning_start = None
     next_pressure_check = started
-    with subprocess.Popen(measured, stdout=log, stderr=log, start_new_session=True) as process:
+    with subprocess.Popen(measured, stdout=log, stderr=log, start_new_session=sys.platform != "win32", env=env) as process:
         root = psutil.Process(process.pid)
         try:
             while process.poll() is None:
@@ -185,6 +189,7 @@ def run_measured(command, log, timeout, max_rss_bytes=None, stop_on_memory_press
             _stop_process_tree(process, root)
             raise
     return {"elapsed_seconds": time.monotonic() - started,
+            "wall_seconds": time.time() - wall_start,
             "peak_sampled_tree_rss_bytes": peak, "sample_interval_seconds": .05,
             "max_rss_bytes": max_rss_bytes,
             "memory_pressure_peak_level": pressure_peak, "memory_pressure_samples": pressure_samples,
@@ -206,7 +211,9 @@ def finalize_resources(resources, log_text):
     if len(records) > 1:
         raise ValueError("Ambiguous system timing records")
     monotonic_seconds = resources["elapsed_seconds"]
-    system_seconds = float(records[0]) if records else None
+    # Windows lacks BSD time -l. Compare the wall clock with QueryPerformanceCounter.
+    system_seconds = float(records[0]) if records else (
+        resources.get("wall_seconds") if sys.platform != "darwin" else None)
     result = dict(resources, monotonic_elapsed_seconds=monotonic_seconds,
                   system_elapsed_seconds=system_seconds, timing_consistent=None,
                   kernel_peak_process_rss_bytes=kernel_peak_rss(log_text))

@@ -34,6 +34,10 @@ def package(build, output):
         files = [exe, payload / "THIRD_PARTY_NOTICES.txt"]
         if system == "windows":
             files.append(payload / "asr_windows_dictation.exe")
+            if "ASR_PACKAGE_MSVC_RUNTIME:INTERNAL=ON" in cache:
+                for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+                    if not (payload / name).is_file():
+                        raise ValueError(f"Missing {name}. Install the x64 MSVC redistributable build components.")
         files.extend(payload.glob("*.dll" if system == "windows" else "*.so*"))
         resources = payload / "asr-resources"
         for name in ("resource.key", "agent.py", "apps/mcp/launch.sh", "modelctl.py", "portable_qwen.py",
@@ -53,12 +57,16 @@ def package(build, output):
         if "ASR_ENABLE_CUDA:BOOL=ON" in cache and system != "macos":
             if not any("ggml-cuda" in path.name for path in files):
                 raise ValueError("Missing ggml CUDA backend")
+            if system == "windows":
+                for component in ("cudart", "cublas", "cublasLt"):
+                    if not any(path.match(component + "64_*.dll") for path in files):
+                        raise ValueError(f"Missing CUDA runtime component: {component}")
         with zipfile.ZipFile(prefix / artifact.name, "x", zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(files):
                 archive.write(path, path.relative_to(payload))
 
         # Run the extracted payload outside the build tree and library search paths.
-        check = prefix / "unpacked"
+        check = prefix / ("解压 test" if system == "windows" else "unpacked")
         with zipfile.ZipFile(prefix / artifact.name) as archive:
             archive.extractall(check)
         binary = check / exe.name
@@ -70,7 +78,15 @@ def package(build, output):
         def run(*args):
             return subprocess.check_output([binary, *args], cwd=check, env=env, encoding="utf-8")
 
+        if system == "windows":
+            # Keep build tools and developer DLL directories out of this launch.
+            env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
         actual = run("--version").strip()
+        devices = json.loads(run("hardware"))["devices"]
+        if not any(d["backend"] == "cpu" and d["ready"] for d in devices):
+            raise ValueError("CPU backend unavailable")
+        if system == "windows":
+            env["PATH"] = os.environ["PATH"]
         if actual != f"asr-tool {version}":
             raise ValueError(f"Expected asr-tool {version}, got {actual!r}")
         env["ASR_TASK_DIRECTORY"] = str(prefix / "tasks")
@@ -85,8 +101,6 @@ def package(build, output):
         plan = json.loads(run("models", "migrate", "--dry-run"))
         if plan["files"] or plan["errors"] or (prefix / "empty-cache").exists():
             raise ValueError("Cache migration preview must be read-only")
-        if not any(d["backend"] == "cpu" and d["ready"] for d in json.loads(run("hardware"))["devices"]):
-            raise ValueError("CPU backend unavailable")
         (prefix / artifact.name).replace(artifact)
         print(artifact)
 
