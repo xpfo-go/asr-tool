@@ -9,9 +9,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['docs/**/*.md', 'docs/05-usage/assets/**', '*.md']
+    paths-ignore: ['docs/**/*.md', 'docs/05-usage/assets/**', '*.md', '.github/*.md']
   pull_request:
-    paths-ignore: ['docs/**/*.md', 'docs/05-usage/assets/**', '*.md']
 
 # A tagged release must never be cancelled by a newer branch push.
 concurrency:
@@ -26,11 +25,42 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
+  scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        name: Compare the PR merge commit with its base
+        run: |
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . \
+            ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' \
+            ':(exclude,glob)docs/05-usage/assets/**' ':(exclude,glob).github/*.md'; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check documentation and repository layout
+        if: steps.diff.outputs.docs_only == 'true'
+        run: python3 -B tests/integration/check_layout.py
+
   checks:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -49,6 +79,8 @@ jobs:
           python tests/integration/test_extract_paragraph.py
 
   build:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only == 'false') }}
     name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -67,6 +99,8 @@ jobs:
             platform: windows-x86_64
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -172,3 +206,23 @@ jobs:
             build/ci-artifacts/asr-desktop-macos-arm64.*
           if-no-files-found: error
           compression-level: 0
+
+  pr-ready:
+    name: PR ready
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, checks, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require all applicable checks
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
+          CHECKS: ${{ needs.checks.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          case "$SCOPE:$DOCS_ONLY:$CHECKS:$BUILD" in
+            success:true:skipped:skipped|success:false:success:success) exit 0 ;;
+            *) echo "scope=$SCOPE docs_only=$DOCS_ONLY checks=$CHECKS build=$BUILD"; exit 1 ;;
+          esac

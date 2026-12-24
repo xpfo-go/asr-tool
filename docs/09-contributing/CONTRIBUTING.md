@@ -31,7 +31,7 @@ bash tests/integration/windows_install.sh build/releases/cuda/asr-tool-windows-x
 
 研究模型从[本地推理适配器](../04-testing/benchmark/quickstart.md#接入研究模型)开始。提交实验结果请附上模型修订号、运行参数及逐条退化，保留原始评分。设备对照与续跑规则见[评测指南](../04-testing/benchmark/quickstart.md#同一模型对比设备)。
 
-从当前开发版本创建分支。先用测试或一组操作重现问题，再修改对应模块。一次 PR 解决一个用户能观察到的问题，方便评审者核对前后差异。
+先 [Fork 仓库](https://github.com/xpfo-go/asr-tool/fork)，从最新的 `main` 创建分支。用测试或一组操作重现问题，再修改对应模块。把分支推到自己的 Fork，向 `xpfo-go/asr-tool` 的 `main` 提交 PR。一次 PR 尽量解决一个问题。
 
 | 改动 | 建议验证 |
 | --- | --- |
@@ -51,9 +51,13 @@ bash tests/integration/windows_install.sh build/releases/cuda/asr-tool-windows-x
 
 ## 提交 Issue 或 Pull Request
 
+涉及录音泄露、访问权限或凭据的安全问题请按[安全报告指南](../../.github/SECURITY.md)私下提交。
+
 **报告问题**时写明系统、芯片、版本、操作步骤、期望结果和实际结果。涉及识别时，补充语言设置、音频格式和出错时间段。使用公开样本的来源与片段范围，或提供合成步骤。日志和截图先移除个人路径、会议正文、账号和凭据。
 
 **提交 PR** 时说明用户会看到什么变化、如何复现、跑过哪些测试。性能和准确率改动附前后数据及测试条件。界面改动可附使用示例数据的截图。
+
+外部贡献者的工作流由维护者批准运行。等 [PR ready 检查](../04-testing/development.md#版本发布)通过、讨论解决并获得代码所有者批准后，使用 Squash Merge 合并。推送新的代码改动后需要重新审核。PR 提交信息里不要加 `[skip ci]`，否则 GitHub 会一直等待检查结果。
 
 ```bash
 git status --short
