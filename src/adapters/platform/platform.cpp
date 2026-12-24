@@ -66,6 +66,14 @@ void read_memory(Hardware& hw) {
 }
 }  // namespace
 
+// Even enumerating ggml devices can compile the Metal library on macOS.
+Hardware probe_host_hardware() {
+    Hardware hw;
+    hw.threads = std::thread::hardware_concurrency();
+    read_memory(hw);
+    return hw;
+}
+
 Hardware probe_whisper_hardware(bool include_gpu) {
 #if defined(__linux__) || defined(_WIN32)
     static std::once_flag initialized;
@@ -75,9 +83,7 @@ Hardware probe_whisper_hardware(bool include_gpu) {
         ggml_backend_load_all_from_path(directory.c_str());
     });
 #endif
-    Hardware hw;
-    hw.threads = std::thread::hardware_concurrency();
-    read_memory(hw);
+    auto hw = probe_host_hardware();
     int ordinal = 0;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         auto* dev = ggml_backend_dev_get(i);

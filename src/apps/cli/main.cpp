@@ -134,7 +134,7 @@ void print_help(const char* prog) {
             "First run\n"
             "  setup [PROFILE] [--dry-run]    Prepare transcribe, meeting, dictation or native\n"
             "  doctor [PROFILE] [--json]      Check hardware, dependencies, storage and models\n"
-            "  hardware                       List available Whisper devices as JSON\n"
+            "  hardware [--host-only]         Show CPU and memory, skip Whisper devices with --host-only\n"
             "  models inventory|list|status|plan|download|repair|verify|path|migrate|clean --dry-run\n"
             "  --prepare-models               Prepare basic offline models\n\n"
             "Transcription\n"
@@ -217,7 +217,7 @@ void print_help(const char* prog) {
                   "  --server URL             上传到指定服务器转写（可选 ASR_TOKEN）\n"
                   "  models migrate [--dry-run]  离线迁移旧版权重到 Hugging Face 缓存\n"
                   "  models plan portable     查看 Transformers 将使用的模型和设备\n"
-                  "  hardware                 列出 Whisper 本机设备和内存预算，输出 JSON\n"
+                  "  hardware [--host-only]   列出设备和内存预算，加 --host-only 只查 CPU 和内存\n"
                   "  --whisper-device <名称>   文件使用 Whisper，选择 auto/cpu/metal/cuda\n"
                   "  setup [功能] [--dry-run]   准备转写、会议或听写所需的模型和环境\n"
                   "  doctor [功能] [--json]     检查设备、模型和运行环境\n"
@@ -439,11 +439,13 @@ int run_live(const std::string& output_path, const std::string& language,
 
 int main(int argc, char* argv[]) try {
     if (argc >= 2 && std::string_view(argv[1]) == "hardware") {
-        if (argc != 2) {
-            std::fprintf(stderr, "[ERROR] Usage: asr-tool hardware\n");
+        const bool host_only = argc == 3 && std::string_view(argv[2]) == "--host-only";
+        if (argc != 2 && !host_only) {
+            std::fprintf(stderr, "[ERROR] Usage: asr-tool hardware [--host-only]\n");
             return 1;
         }
-        print_hardware(asr::inference::probe_whisper_hardware());
+        print_hardware(host_only ? asr::inference::probe_host_hardware()
+                                 : asr::inference::probe_whisper_hardware(), host_only);
         return 0;
     }
     if (argc >= 2 && (std::string_view(argv[1]) == "models" || std::string_view(argv[1]) == "setup" ||

@@ -221,8 +221,11 @@ asr-tool datasets/video.mp4 --whisper-device auto --no-speakers -o build/user-da
 
 ```bash
 asr-tool hardware
+asr-tool hardware --host-only
 asr-tool datasets/meeting.m4a --whisper-device cpu --no-speakers -o build/user-data/cpu.json
 ```
+
+`hardware --host-only` 只查逻辑 CPU 数量、内存和内存压力，跳过推理设备初始化，`devices` 为空。Qwen 选型用这个方式读取主机资源，CUDA 显存另行查询。
 
 `hardware` 返回 JSON，列出 whisper.cpp 能初始化的 CPU、Metal 和 CUDA 设备及内存快照。它会短暂初始化后端，无需音频、权重或网络。设备的 `ready` 只表示后端初始化成功。macOS 的 `available_bytes` 按空闲页和非活跃页估算，Metal 的 `free_bytes` 是当前进程的建议工作集余量，与主存共享。Linux 读取主机的 MemAvailable，容器内还会按 cgroup v2 根目录的剩余内存和 CPU 配额限制预算。Windows 读取可用物理内存。无法测量的值为 `null`，不支持的压力等级为 `unknown`。
 

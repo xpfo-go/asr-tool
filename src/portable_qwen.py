@@ -134,7 +134,7 @@ def choose_profile(hardware, size, device, accurate=False):
 
 def main():
     binary, *args = sys.argv[1:]
-    hardware = json.loads(subprocess.check_output([binary, "hardware"]))
+    hardware = json.loads(subprocess.check_output([binary, "hardware", "--host-only"]))
     device = os.environ.get("ASR_QWEN_DEVICE", "auto")
     size = os.environ.get("ASR_QWEN_SIZE", "auto")
     if "--fast" in args:

@@ -118,7 +118,7 @@ void select_file_engine(FileOptions& options) {
     options.transformers = options.qwen && !options.check_facts && engine && std::string_view(engine) == "transformers";
     if (options.qwen && !options.accurate && !options.fast && !options.transformers &&
         !options.check_facts && options.language != "zh-en" &&
-        asr::inference::probe_whisper_hardware(false).pressure == "critical") {
+        asr::inference::probe_host_hardware().pressure == "critical") {
         options.fast = true;
     }
 #else
