@@ -1,0 +1,30 @@
+name: 报告问题 / Bug report
+description: 安装、转写、字幕、Agent 接入或其他功能异常
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        内容会公开。请移除令牌、个人路径和会议内容。安全问题请[私下报告](https://github.com/xpfo-go/asr-tool/security/advisories/new)。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      description: 版本、操作系统、硬件和使用方式。能运行命令时请附上 asr-tool --version 的输出。
+      placeholder: 例如 Windows 11、RTX 3060、PowerShell 安装、Codex Skill
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 贴出执行的命令或操作步骤。识别问题请补充语言、音频格式和出错时间段。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果 / Expected and actual results
+      description: 如果有报错，请附上脱敏后的原文。只使用可公开分享的样本。
+    validations:
+      required: true

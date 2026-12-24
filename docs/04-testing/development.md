@@ -74,11 +74,15 @@ python3 tools/packaging/package-cli.py "$(tools/dev path)" build/releases/v3.10.
 ditto -c -k --keepParent build/releases/v3.10.0 build/releases/v3.10.0-assets/asr-desktop-macos-arm64.zip
 ```
 
-[GitHub CI](../../.github/workflows/ci-build-all.yml) 在 PR、推送到 `main` 和手动运行时执行三平台 CTest、macOS Swift 测试、Python 评测测试和集成测试，并检查目录、文档和安装脚本。只改根目录或 `docs` 下的 Markdown、使用指南的配图时跳过自动构建。
+[GitHub CI](../../.github/workflows/ci-build-all.yml) 对代码 PR、推送到 `main` 的代码和手动运行执行三平台 CTest、macOS Swift 测试、Python 评测测试和集成测试，并检查目录、文档和安装脚本。
+
+只改根目录或 `.github` 直属的 Markdown、`docs` 下的 Markdown 或 `docs/05-usage/assets/` 里的配图时，推送到 `main` 不触发 CI，PR 只检查文档和目录。每个 PR 都用 `PR ready` 汇总结果。代码 PR 要求通用检查和三个平台的构建测试全部通过。
 
 Linux 和 Windows 使用 CPU，macOS 启用 Metal。三平台缓存 CMake 拉取的依赖源码和预编译库。Linux 和 macOS 复用编译缓存，macOS 还缓存 Swift 包。Windows 还会打包 CLI，用生成的 ZIP [验证安装与升级](../09-contributing/CONTRIBUTING.md#修改和验证)。常规 CI 不上传安装包。构建故障示例见[代码审查与 CI 排障](../09-contributing/code-review.md)。
 
-推送 `v*` 标签才会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签须与 CMake 版本一致，指向已合入 `main` 的提交，并有对应的版本说明，如 [v3.10.0](../releases/v3.10.0.md)。工作流对标签提交重新运行 CI，打包三平台 CLI 和 macOS 桌面应用。解压 CLI 检查版本、模型清单和 CPU 后端后，将压缩包、磁盘映像、源码归档、[渠道文件](../05-usage/install.md)、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。重复运行可更新草稿，已公开的版本保持原样。
+仓库管理员推送 `v*` 标签会触发[发布流程](../../.github/workflows/release-from-artifacts.yml)。标签创建后不能移动或删除，推送前请确认版本与 CMake 一致、提交已合入 `main`，并有对应的版本说明，如 [v3.10.0](../releases/v3.10.0.md)。
+
+工作流对标签提交重新运行 CI，打包三平台 CLI 和 macOS 桌面应用。解压 CLI 检查版本、模型清单和 CPU 后端后，将压缩包、磁盘映像、源码归档、[渠道文件](../05-usage/install.md)、安装脚本、许可声明和 SHA-256 清单放入 GitHub Release 草稿。发布前可以重新运行工作流更新草稿。启用不可变发布后，新版本一经公开就不能替换附件，修复时请发布新版本。
 
 ## 验证 Agent 入口
 

@@ -1,0 +1,18 @@
+name: 功能建议 / Feature request
+description: 描述使用场景和希望改善的地方
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你想做什么？ / Use case
+      description: 你在什么设备或客户端上使用？现在卡在哪一步？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望得到什么结果？ / Desired outcome
+      description: 可以举一个具体例子，请勿附上私人录音或真实会议内容。
+    validations:
+      required: true
