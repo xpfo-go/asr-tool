@@ -51,6 +51,7 @@ print("staging complete", file=sys.stderr)
 
         failed = run("run", recording, "--qwen", limited=True)
         assert failed.returncode == 4, failed
+        assert b"ggml_metal_" not in failed.stderr, failed.stderr
         assert (b"staging complete" in failed.stderr) == (not stage), failed.stderr
         events = list(map(json.loads, failed.stdout.splitlines()))
         assert events[0]["state"] == "queued"

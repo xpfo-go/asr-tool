@@ -9,6 +9,14 @@ import tempfile
 
 
 def check(binary, root):
+    probe = subprocess.run([binary, "hardware", "--host-only"], check=True, capture_output=True,
+                           encoding="utf-8", timeout=10)
+    host = json.loads(probe.stdout)
+    assert host["logical_cpus"] > 0 and host["devices"] == [], host
+    assert "engine" not in host and "mixed_dictation_calibrated" not in host, host
+    assert {"available_bytes", "memory_bytes", "memory_pressure"} <= host.keys(), host
+    assert "ggml_metal_" not in probe.stderr, probe.stderr
+
     recording = root / "项目 会议.wav"
     recording.write_bytes(b"original")
     env = dict(os.environ, ASR_TASK_DIRECTORY=str(root / "用户 任务"), ASR_OFFLINE="1",
@@ -22,6 +30,7 @@ def check(binary, root):
 
     def unavailable(*args):
         rows, error = task(*args)
+        assert "ggml_metal_" not in error, error
         assert "ASR_QWEN_SIZE" in error, error
         assert [row["state"] for row in rows] == ["queued", "failed"], rows
         assert rows[0]["id"] == rows[1]["id"] and rows[1]["error_code"] == "qwen_unavailable"
